@@ -30,11 +30,11 @@ air = "air.__main__:main"
 Homepage = "https://github.com/wjl3285857571/agent-intelligence-radar"
 
 [tool.setuptools.packages.find]
-include = ["air*", "ed*"]
+include = ["air*", "everything_distill*"]
 
 [tool.setuptools.package-data]
 air = ["*.yaml"]
-ed = ["templates/*.md"]
+everything_distill = ["templates/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

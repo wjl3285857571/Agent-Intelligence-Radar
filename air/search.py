@@ -89,7 +89,7 @@ def default_summary_client():
         if not is_loopback_base_url(base_url):
             return None
         key = LOCAL_GATEWAY_KEY
-    from ed.runner import OpenAICompatibleRunner
+    from everything_distill.runner import OpenAICompatibleRunner
 
     return OpenAICompatibleRunner(base_url=base_url, api_key=key, model=model,
                                   timeout=SUMMARY_TIMEOUT_S)
@@ -112,7 +112,7 @@ def summarize(query, candidates, *, client=None):
     if client is None:
         return {"status": "not_configured", "text": "", "note": SUMMARY_NOT_CONFIGURED}
     prompt = build_summary_prompt(query, candidates)
-    from ed.runner import RunnerError
+    from everything_distill.runner import RunnerError
 
     # 归纳是 1 次真实请求：成功失败都计一次（请求确实发出去了）。
     note_http_request(str(getattr(client, "base_url", "") or "") + "/chat/completions")

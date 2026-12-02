@@ -9,7 +9,7 @@ from air.config import need_credential_reason, resolve_credential
 from air.distill import prepare_distill
 from air.doctor import doctor
 from air.health import HealthStore
-from ed.config import get_all_env, get_env
+from everything_distill.config import get_all_env, get_env
 
 
 def test_prepare_distill_works_with_zero_keys_and_no_config(monkeypatch, tmp_path):

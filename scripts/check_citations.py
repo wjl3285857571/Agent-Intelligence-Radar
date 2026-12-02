@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from ed.distill.stage1 import anchor_hit
+from everything_distill.distill.stage1 import anchor_hit
 
 
 def main(argv=None):

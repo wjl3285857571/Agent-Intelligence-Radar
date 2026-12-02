@@ -93,14 +93,14 @@ REQUIRED_PROVENANCE = (
     "pipeline_version", "content_chars", "distill_input_chars", "truncated_for_distill",
     "title_source", "title_patched",
 )
-# 蒸馏深度与采样判定：ed/distill/brief.py 的 _digest() 在 quick 深度把超过
+# 蒸馏深度与采样判定：everything_distill/distill/brief.py 的 _digest() 在 quick 深度把超过
 # 1400 字的块截成「头 700 + …… + 尾 700」（产物只覆盖首尾），full 深度不截断。
 # 因此 quick 属于采样模式（distill_sampled=True），full 不属于。归档必须
 # 如实携带该标注，读者才能分辨产物是全文蒸馏还是首尾采样。
 DISTILL_DEPTH = "quick"
 DISTILL_SAMPLING = {"quick": True, "full": False}
 
-# ed 侧「长文只覆盖首尾」的判定依据（来源 ed/distill/brief.py）：
+# everything_distill 侧「长文只覆盖首尾」的判定依据（来源 everything_distill/distill/brief.py）：
 #   - run_brief()：`if fast and total > 2000:` 才切到 _digest() 采样摘要；
 #     否则走「单次」路径（_user_prompt 把整篇正文交给模型），一个字都不丢。
 #     AIR 的 _distill() 始终带 --fast，所以分水岭就是 ed 看到的正文长度。
@@ -272,7 +272,7 @@ def _fetch_subtitle(url, params):
 
 def _fetch_subtitle_invidious(url, params):
     """Use the existing ed Invidious subtitle adapter without changing ed."""
-    from ed.ingest.invidious import fetch_subtitle_invidious
+    from everything_distill.ingest.invidious import fetch_subtitle_invidious
 
     result = fetch_subtitle_invidious(url)
     if not result.get("ok"):
@@ -463,7 +463,7 @@ def _run_ed(text, *, run_dir, run_id, title, model=None,
         output = workdir / "output.md"
         source.write_text(text, encoding="utf-8")
         command = [
-            sys.executable, "-m", "ed", "run", str(source), "--workdir", str(workdir),
+            sys.executable, "-m", "everything_distill", "run", str(source), "--workdir", str(workdir),
             "--out", str(output), "--runner", "openai", "--base-url", str(gateway),
             "--api-key-env", key_env,
             "--model", model, "--depth", depth,
@@ -496,7 +496,7 @@ def _run_ed(text, *, run_dir, run_id, title, model=None,
         if on_title_patched:
             on_title_patched(title_patched)
         if title_patched:
-            from ed.render.document import clean_title
+            from everything_distill.render.document import clean_title
 
             lines[0] = f"# {clean_title(title)}"
             distilled = "\n".join(lines)

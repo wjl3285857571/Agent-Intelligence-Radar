@@ -85,7 +85,7 @@ def _fake_urlopen_factory(fail=()):
 
 class TestXMirrorFallback(unittest.TestCase):
     def _load(self, fail=()):
-        from ed.ingest.base import load_url
+        from everything_distill.ingest.base import load_url
         fake, calls = _fake_urlopen_factory(fail)
         with patch.object(urllib.request, "urlopen", fake):
             doc = load_url(POST_URL)
@@ -126,7 +126,7 @@ class TestXMirrorFallback(unittest.TestCase):
 
     def test_all_three_mirrors_are_tried_in_order_then_the_error_surfaces(self):
         """三站依次回退：每站各试一次，全挂就把最后一个错误抛出来（不吞）。"""
-        from ed.ingest.base import load_url
+        from everything_distill.ingest.base import load_url
         fake, calls = _fake_urlopen_factory(fail=("fx", "vx", "sy"))
         with patch.object(urllib.request, "urlopen", fake):
             with self.assertRaises(Exception) as caught:
@@ -141,7 +141,7 @@ class TestXMirrorFallback(unittest.TestCase):
         """ed 独立抓 X 不读写 AIR 健康文件：既有文件不动，不存在的路径也不会被创建。"""
         import os
         import tempfile
-        from ed.ingest.base import load_url
+        from everything_distill.ingest.base import load_url
 
         with tempfile.TemporaryDirectory() as tmp:
             existing = os.path.join(tmp, "existing-health.json")

@@ -25,7 +25,7 @@ def test_gitgrep_finds_no_credential_material_in_air_files():
 
 def test_gitgrep_finds_no_credential_material_in_worktree():
     """全仓代码与文档不许出现敏感凭据字样（测试目录与抖音游客 ttwid 注册工具除外）。"""
-    allowed = {"ed/ingest/cn_platforms.py"}
+    allowed = {"everything_distill/ingest/cn_platforms.py"}
     scoped = [path for path in _worktree_files()
               if not path.startswith("tests/") and path not in allowed]
     result = _run("git", "grep", "--no-index", "-nE", PATTERN, "--", *scoped)
@@ -38,8 +38,8 @@ def test_credential_paths_are_gitignored():
         assert result.returncode == 0, path
 
 
-def test_ed_has_no_dependency_on_air():
-    """ed 独立：ed/ 里不许出现任何对 air 的 import。"""
+def test_everything_distill_has_no_dependency_on_air():
+    """everything_distill 独立：everything_distill/ 里不许出现任何对 air 的 import。"""
     result = _run("git", "grep", "-nE", r"^[[:space:]]*(from|import)[[:space:]]+air\b|air\.",
-                  "--", "ed")
+                  "--", "everything_distill")
     assert result.returncode == 1, result.stdout

@@ -11,7 +11,7 @@ Two bodies come out of one page load:
   pipeline distills by default;
 * the media handles the page exposes (video stream + music stream), which can
   be handed to the existing audio transcription chain
-  (``ed.ingest.video.transcribe``) when the channel is configured with
+  (``everything_distill.ingest.video.transcribe``) when the channel is configured with
   ``transcribe: true``.
 """
 
@@ -84,13 +84,13 @@ def _download_media(video_url, workdir):
 def transcribe_media(video_url, params=None):
     """Hand the captured media to the existing audio transcription chain.
 
-    Uses ``ed.ingest.video.transcribe`` (the Groq cloud leg of the existing
+    Uses ``everything_distill.ingest.video.transcribe`` (the Groq cloud leg of the existing
     Supadata→Groq funnel).  Returns the transcript text, or None when the
     chain cannot produce one — the caller then keeps the description text.
     """
     params = params or {}
     try:
-        from ed.ingest.video import transcribe
+        from everything_distill.ingest.video import transcribe
     except ImportError:
         return None
     with tempfile.TemporaryDirectory(prefix="air-douyin-media-") as workdir:

@@ -7,7 +7,7 @@
   ``runs/<run_id>/<名>-洞察版.md``。它是给 AI 用的那版：每条洞察挂着原文依据、
   所在块（位置）与编号，ed 的渲染器负责把这些字段写出来。
 
-本地文件能读哪些格式由 ``ed.ingest`` 决定（epub / pdf / docx / html / txt / md /
+本地文件能读哪些格式由 ``everything_distill.ingest`` 决定（epub / pdf / docx / html / txt / md /
 srt / vtt / 逐字稿 json）；这里不另造一套读文件的逻辑。
 """
 
@@ -78,7 +78,7 @@ def load_target(target):
     """把目标变成 ``{text, title, url, channel, complete, fetched_at}``。
 
     URL 走现有的抓取面（``fetch_candidate`` + 注册表通道链）；本地文件走
-    ``ed.ingest.base.load``，格式支持面由 ed 决定，这里不重复实现。
+    ``everything_distill.ingest.base.load``，格式支持面由 everything_distill 决定，这里不重复实现。
     """
     if not str(target or "").strip():
         raise ValueError("target is required")
@@ -98,7 +98,7 @@ def load_target(target):
     path = Path(str(target)).expanduser()
     if not path.is_file():
         raise ValueError(f"file not found: {target}")
-    from ed.ingest.base import load as ingest_load
+    from everything_distill.ingest.base import load as ingest_load
 
     try:
         document = ingest_load(str(path))
@@ -190,7 +190,7 @@ def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEP
 
 def _template_paths(*, insights=False, depth=DEFAULT_DISTILL_DEPTH):
     """定位内置提示词模板路径，供宿主 agent 直接读取并按模板成文。"""
-    from ed.distill.narrate import TEMPLATE_DIR
+    from everything_distill.distill.narrate import TEMPLATE_DIR
 
     root = Path(TEMPLATE_DIR)
     names = ["brief_system.md"] if depth == "quick" else ["brief_system.md", "narrate_system.md"]

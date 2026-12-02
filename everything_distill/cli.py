@@ -10,7 +10,7 @@
     ed verify  --workdir <目录>               校验
     ed run     <输入> --out <md>              全流程
 
-模型不锁死：自动探测 OpenAI 兼容端点或外部 CLI，也可以用 --runner 显式指定，见 ed/runner.py。
+模型不锁死：自动探测 OpenAI 兼容端点或外部 CLI，也可以用 --runner 显式指定，见 everything_distill/runner.py。
 """
 
 import argparse
@@ -456,7 +456,7 @@ def cmd_plan(args) -> int:
         print(f"  第 {it['batch']:>2} 批  块 {it['blocks'][0]}–{it['blocks'][-1]}"
               f"  prompt: {it['prompt']}")
         print(f"           返回写到: {it['output']}")
-    print(f"\n派完子 Agent 后运行： python3 -m ed collect --workdir {args.workdir}")
+    print(f"\n派完子 Agent 后运行： python3 -m everything_distill collect --workdir {args.workdir}")
     return 0
 
 
@@ -697,7 +697,7 @@ def cmd_run(args) -> int:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    ap = argparse.ArgumentParser(prog="ed", description="万物皆可蒸")
+    ap = argparse.ArgumentParser(prog="everything_distill", description="万物皆可蒸")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p):

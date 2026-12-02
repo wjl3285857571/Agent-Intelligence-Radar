@@ -167,7 +167,7 @@ def test_an_empty_pool_does_not_call_the_model(monkeypatch, tmp_path):
 
 def test_a_model_failure_is_reported_but_the_list_survives(monkeypatch, tmp_path):
     from air import search
-    from ed.runner import RunnerError
+    from everything_distill.runner import RunnerError
 
     _install(monkeypatch, _pool(2))
     report = search.run_search("记忆系统", top=10, output_dir=tmp_path,

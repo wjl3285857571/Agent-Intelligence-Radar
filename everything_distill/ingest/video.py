@@ -414,7 +414,7 @@ def _transcribe_groq(audio_path: str, model: str,
 def _groq_keys() -> List[str]:
     """全部 Groq key（GROQ_API_KEY, GROQ_API_KEY2..9 + 环境变量），429 时轮换。
 
-    路径交给 ed.config：ED_ENV_FILE → 项目根目录 → 当前目录 → 环境变量。
+    路径交给 everything_distill.config：ED_ENV_FILE → 项目根目录 → 当前目录 → 环境变量 → 统一配置文件。
     """
     return get_all_env("GROQ_API_KEY")
 

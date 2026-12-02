@@ -16,19 +16,19 @@ from unittest.mock import patch
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from ed.distill.stage1 import (  # noqa: E402
+from everything_distill.distill.stage1 import (  # noqa: E402
     anchor_hit, build_system_prompt, check_batch_receipts, normalize,
     run_stage1, verify_stage1)
-from ed.distill.stage2 import quote_in_source, verify_stage2  # noqa: E402
-from ed.ingest.base import (Block, Document, extract_main_text,  # noqa: E402
+from everything_distill.distill.stage2 import quote_in_source, verify_stage2  # noqa: E402
+from everything_distill.ingest.base import (Block, Document, extract_main_text,  # noqa: E402
                             load_xhs, read_docx, read_transcript_json)
-from ed.ingest.supadata import build_request_url  # noqa: E402
-from ed.ingest.video import _fmt, vtt_to_timed_text  # noqa: E402
-from ed.orchestrate import collect, plan  # noqa: E402
-from ed.runner import Runner  # noqa: E402
-from ed.schema import (Basis, Insight, Locator, Source,  # noqa: E402
+from everything_distill.ingest.supadata import build_request_url  # noqa: E402
+from everything_distill.ingest.video import _fmt, vtt_to_timed_text  # noqa: E402
+from everything_distill.orchestrate import collect, plan  # noqa: E402
+from everything_distill.runner import Runner  # noqa: E402
+from everything_distill.schema import (Basis, Insight, Locator, Source,  # noqa: E402
                        Stage1, Stage2)
-from ed.workspace import save_document  # noqa: E402
+from everything_distill.workspace import save_document  # noqa: E402
 
 TEXT = "这是一段长度足够的真实原文，验证正常摘录。"
 
@@ -111,8 +111,8 @@ class TestStage1Failures(unittest.TestCase):
 class TestPruneUnlocatable(unittest.TestCase):
     def test_fabricated_entry_is_removed(self):
         """对不上原文的条目要整条删掉，而不是留在结果里。"""
-        from ed.distill.stage1 import prune_unlocatable
-        from ed.schema import Stage1
+        from everything_distill.distill.stage1 import prune_unlocatable
+        from everything_distill.schema import Stage1
         doc = make_doc()
         good = Insight(id="I1", claim="ok", support=TEXT,
                        locator=Locator(block=1))
@@ -142,7 +142,7 @@ class TestQuoteCoverage(unittest.TestCase):
 
 class TestBasisSnap(unittest.TestCase):
     def test_paraphrase_snapped_to_real_sentence(self):
-        from ed.distill.stage2 import snap_basis_to_sources
+        from everything_distill.distill.stage2 import snap_basis_to_sources
         ctx = _Ctx(memories={"USER.md": (
             "他喜欢读书。**求职期的项目策略**：倾向把现成工具拆开重写，"
             "作为简历项目（原话「扒一扒」）。")})
@@ -158,7 +158,7 @@ class TestBasisSnap(unittest.TestCase):
 
     def test_multi_sentence_quote_kept(self):
         """跨句引用不该因为单句比对找不到就被误杀。"""
-        from ed.distill.stage2 import snap_basis_to_sources
+        from everything_distill.distill.stage2 import snap_basis_to_sources
         ctx = _Ctx(memories={"USER.md": (
             "希望掌控自己的生活。财富自由最吸引他的是免于生计约束。")})
         s2 = Stage2(
@@ -171,7 +171,7 @@ class TestBasisSnap(unittest.TestCase):
         self.assertIn("财富自由", s2.basis[0].quote)
 
     def test_unmatchable_basis_removed_with_relevance(self):
-        from ed.distill.stage2 import snap_basis_to_sources
+        from everything_distill.distill.stage2 import snap_basis_to_sources
         ctx = _Ctx(memories={"USER.md": "他喜欢读书和健身。"})
         s2 = Stage2(
             relevant=[{"insight_id": "I1", "why": "x", "basis": [1]}],
@@ -407,7 +407,7 @@ class TestXhsText(unittest.TestCase):
                 "desc": "这是笔记正文，讲了一个具体的方法。",
                 "tags": ["效率", "笔记"], "images": ["http://img"],
                 "video_url": ""}
-        with patch("ed.ingest.cn_platforms.xhs_parse_note", return_value=info):
+        with patch("everything_distill.ingest.cn_platforms.xhs_parse_note", return_value=info):
             doc = load_xhs("https://www.xiaohongshu.com/explore/abc")
         self.assertIn("这是笔记正文", doc.text)
         self.assertIn("#效率", doc.text)
@@ -416,21 +416,21 @@ class TestXhsText(unittest.TestCase):
     def test_empty_image_note_raises(self):
         info = {"ok": True, "title": "", "desc": "", "tags": [],
                 "images": ["http://img"], "video_url": ""}
-        with patch("ed.ingest.cn_platforms.xhs_parse_note", return_value=info):
+        with patch("everything_distill.ingest.cn_platforms.xhs_parse_note", return_value=info):
             with self.assertRaises(ValueError):
                 load_xhs("https://www.xiaohongshu.com/explore/abc")
 
     def test_load_url_routes_xhs_to_text_loader(self):
-        from ed.ingest.base import load_url
-        with patch("ed.ingest.base.load_xhs", return_value="DOC") as m:
+        from everything_distill.ingest.base import load_url
+        with patch("everything_distill.ingest.base.load_xhs", return_value="DOC") as m:
             got = load_url("https://www.xiaohongshu.com/explore/abc")
         self.assertEqual(got, "DOC")
         m.assert_called_once()
 
     def test_xhslink_cn_is_recognized(self):
         """真实分享短链是 xhslink.cn，以前只认 .com，会掉进通用网页分支。"""
-        from ed.ingest.base import load_url
-        with patch("ed.ingest.base.load_xhs", return_value="DOC") as m:
+        from everything_distill.ingest.base import load_url
+        with patch("everything_distill.ingest.base.load_xhs", return_value="DOC") as m:
             got = load_url("https://xhslink.cn/o/352xomSfhNY")
         self.assertEqual(got, "DOC")
         m.assert_called_once()
@@ -446,7 +446,7 @@ class TestPdfLayout(unittest.TestCase):
         return {"width": w, "height": h, "blocks": blocks}
 
     def test_two_column_reading_order(self):
-        from ed.ingest.base import _order_page_blocks
+        from everything_distill.ingest.base import _order_page_blocks
         page = self._page([
             {"lines": [self._line("Title", 50, 40, 550, 60)],
              "bbox": [50, 40, 550, 60]},
@@ -463,7 +463,7 @@ class TestPdfLayout(unittest.TestCase):
         self.assertEqual(order, ["Title", "L1", "L2", "R1", "R2"])
 
     def test_repeated_header_and_page_number_removed(self):
-        from ed.ingest.base import _pdf_pages_to_text, _strip_page_margins
+        from everything_distill.ingest.base import _pdf_pages_to_text, _strip_page_margins
         pages = []
         for i in range(3):
             pages.append(self._page([
@@ -481,7 +481,7 @@ class TestPdfLayout(unittest.TestCase):
         self.assertIn("Body paragraph 0", text)
 
     def test_hyphenated_line_break_is_joined(self):
-        from ed.ingest.base import _pdf_pages_to_text
+        from everything_distill.ingest.base import _pdf_pages_to_text
         page = self._page([
             {"lines": [self._line("the trans-", 50, 100, 280, 120),
                        self._line("former architecture", 50, 120, 280, 140)],
@@ -492,7 +492,7 @@ class TestPdfLayout(unittest.TestCase):
 
 class TestRomanHeadings(unittest.TestCase):
     def test_ieee_roman_sections(self):
-        from ed.ingest.base import promote_pdf_headings
+        from everything_distill.ingest.base import promote_pdf_headings
         text = ("I. INTRODUCTION\n\nSome text.\n\n"
                 "II. RELATED WORK\n\nMore text.\n\n"
                 "III. METHOD\n\nMethod text.\n\n"
@@ -505,7 +505,7 @@ class TestRomanHeadings(unittest.TestCase):
 
     def test_table_cell_word_not_promoted(self):
         """表格里的「Model」表头不能被当成章节标题。"""
-        from ed.ingest.base import promote_pdf_headings
+        from everything_distill.ingest.base import promote_pdf_headings
         body = "正文内容在这里，足够长才能被当成段落。" * 4
         text = (f"Introduction\n\n{body}\n\n"
                 f"Model\n\nEN-DE EN-FR 23.75 39.2 2.3 1.4\n\n"
@@ -517,7 +517,7 @@ class TestRomanHeadings(unittest.TestCase):
         self.assertIn("# Method", out)
 
     def test_author_line_not_promoted(self):
-        from ed.ingest.base import promote_pdf_headings
+        from everything_distill.ingest.base import promote_pdf_headings
         text = ("I. INTRODUCTION\n\ntext\n\nII. METHOD\n\ntext\n\n"
                 "III. RESULTS\n\ntext\n\nA. Smith, B. Jones")
         out, _ = promote_pdf_headings(text)
@@ -526,7 +526,7 @@ class TestRomanHeadings(unittest.TestCase):
 
 class TestArxivTables(unittest.TestCase):
     def test_th_and_td_become_markdown(self):
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         html = ('<article class="ltx_document"><table>'
                 '<tr><th>Model</th><th>BLEU</th></tr>'
                 '<tr><td>Ours</td><td>28.4</td></tr>'
@@ -536,7 +536,7 @@ class TestArxivTables(unittest.TestCase):
         self.assertIn("| Ours | 28.4 |", t)
 
     def test_colspan_keeps_column_alignment(self):
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         html = ('<article class="ltx_document"><table>'
                 '<tr><td colspan="2">Wide</td><td>C</td></tr>'
                 '<tr><td>A</td><td>B</td><td>C</td></tr>'
@@ -547,7 +547,7 @@ class TestArxivTables(unittest.TestCase):
 
     def test_rowspan_repeats_group_label(self):
         """跨行的分组标签要在每一行都出现，否则 Markdown 表读不出归属。"""
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         html = ('<article class="ltx_document"><table>'
                 '<tr><td rowspan="2">Group</td><td>A</td></tr>'
                 '<tr><td>B</td></tr>'
@@ -557,7 +557,7 @@ class TestArxivTables(unittest.TestCase):
         self.assertIn("| Group | B |", t)
 
     def test_equation_table_becomes_formula_not_table(self):
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         html = ('<article class="ltx_document">'
                 '<table class="ltx_equation ltx_eqn_table"><tr>'
                 '<td><math alttext="h_{t}"></math>h_t</td><td>(1)</td>'
@@ -567,7 +567,7 @@ class TestArxivTables(unittest.TestCase):
         self.assertNotIn("| --- |", t)
 
     def test_long_table_is_capped(self):
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         rows = "".join(
             f"<tr><td>row{i}</td><td>{i}</td></tr>" for i in range(40))
         t = latexml_to_text(
@@ -586,7 +586,7 @@ class TestSelectPaperTypes(unittest.TestCase):
 
     def test_paper_prefers_result_over_term(self):
         """论文超过上限时，不能先裁掉方法/结果，留下术语。"""
-        from ed.distill.select import select
+        from everything_distill.distill.select import select
         s1 = Stage1(source=Source(kind="paper", origin="p", title="p"),
                     insights=[self._mk("term", "T"),
                               self._mk("result", "R")])
@@ -594,7 +594,7 @@ class TestSelectPaperTypes(unittest.TestCase):
         self.assertEqual(r["insights"][0].id, "R")
 
     def test_book_still_prefers_principle(self):
-        from ed.distill.select import select
+        from everything_distill.distill.select import select
         s1 = Stage1(source=Source(kind="text", origin="b", title="b"),
                     insights=[self._mk("case", "C"),
                               self._mk("principle", "P")])
@@ -605,7 +605,7 @@ class TestSelectPaperTypes(unittest.TestCase):
 class TestLaterTier(unittest.TestCase):
     def test_later_has_own_section(self):
         """later 不该被悄悄归进「值得想」。"""
-        from ed.render.document import render
+        from everything_distill.render.document import render
         s2 = Stage2(
             relevant=[{"insight_id": "I1", "why": "LATER_SENTINEL",
                        "basis": [1], "horizon": "later"}],
@@ -618,7 +618,7 @@ class TestLaterTier(unittest.TestCase):
 
 class TestRelevanceCap(unittest.TestCase):
     def test_today_respects_total_cap(self):
-        from ed.render.document import _pick_relevant
+        from everything_distill.render.document import _pick_relevant
         items = [{"insight_id": f"I{i}", "horizon": "today",
                   "why": f"item {i}"} for i in range(35)]
         self.assertEqual(len(_pick_relevant(items, cap=30)), 30)
@@ -634,12 +634,12 @@ class TestNarrate(unittest.TestCase):
         )
 
     def test_group_blocks_splits_on_heading(self):
-        from ed.distill.narrate import group_blocks
+        from everything_distill.distill.narrate import group_blocks
         groups = group_blocks(self._doc(), min_chars=3000, max_chars=100000)
         self.assertEqual([[b.index for b in g] for g in groups], [[1], [2]])
 
     def test_run_narrate_checks_quotes(self):
-        from ed.distill.narrate import run_narrate
+        from everything_distill.distill.narrate import run_narrate
         payload = {"title": "第一章", "summary": "讲了甲",
                    "prose": "第一段。\n\n第二段。",
                    "quotes": [{"text": "甲" * 20, "block": 1, "why": "因为"}]}
@@ -654,7 +654,7 @@ class TestNarrate(unittest.TestCase):
         self.assertIn("第一段", notes[0].prose)
 
     def test_external_title_flagged(self):
-        from ed.distill.narrate import _make_note
+        from everything_distill.distill.narrate import _make_note
         blocks = [Block(index=1, text="阿莉莎走进花园。", heading="第一章", words=9)]
         note = _make_note(
             {"title": "t", "prose": "《窄门》讲的是阿莉莎；《红与黑》是另一本书。",
@@ -664,7 +664,7 @@ class TestNarrate(unittest.TestCase):
         self.assertNotIn("窄门", note.external_refs)
 
     def test_external_ref_warning_rendered(self):
-        from ed.render.document import render
+        from everything_distill.render.document import render
         md = render(Stage1(source=Source(kind="text", origin="x", title="x")),
                     None, narration=[{
                         "title": "第一章", "summary": "s",
@@ -675,7 +675,7 @@ class TestNarrate(unittest.TestCase):
         self.assertIn("红与黑", md)
 
     def test_render_narration_hides_insight_cards(self):
-        from ed.render.document import render
+        from everything_distill.render.document import render
         s1 = Stage1(source=Source(kind="text", origin="x", title="x"),
                     insights=[Insight(id="I1", claim="卡片式洞察",
                                       support="x", locator=Locator(block=1))])
@@ -693,16 +693,16 @@ class TestNarrate(unittest.TestCase):
 
 class TestRenderMode(unittest.TestCase):
     def test_insights_mode_drops_narration(self):
-        from ed.cli import _choose_narration
+        from everything_distill.cli import _choose_narration
         self.assertIsNone(_choose_narration("insights", object()))
 
     def test_narrative_mode_requires_narration(self):
-        from ed.cli import _choose_narration
+        from everything_distill.cli import _choose_narration
         with self.assertRaises(ValueError):
             _choose_narration("narrative", None)
 
     def test_auto_keeps_narration(self):
-        from ed.cli import _choose_narration
+        from everything_distill.cli import _choose_narration
         marker = object()
         self.assertIs(_choose_narration("auto", marker), marker)
 
@@ -710,12 +710,12 @@ class TestRenderMode(unittest.TestCase):
 class TestFooter(unittest.TestCase):
     def test_no_personal_claim_without_stage2(self):
         """没有个人化内容时，页脚不该说「个人化结论均挂依据」。"""
-        from ed.render.document import render
+        from everything_distill.render.document import render
         md = render(Stage1(source=Source(kind="text", origin="x", title="x")), None)
         self.assertNotIn("个人化结论均挂依据", md)
 
     def test_personal_claim_with_stage2(self):
-        from ed.render.document import render
+        from everything_distill.render.document import render
         s2 = Stage2(
             relevant=[{"insight_id": "I1", "why": "x", "basis": [1]}],
             basis=[Basis(id=1, kind="content", source="s", quote="q")],
@@ -745,8 +745,8 @@ class TestBrief(unittest.TestCase):
                         stats={})
 
     def test_single_pass(self):
-        from ed.distill.brief import run_brief
-        from ed.render.brief import render_brief
+        from everything_distill.distill.brief import run_brief
+        from everything_distill.render.brief import render_brief
         doc = self._doc()
         gist = "这是一段足够长的概述。" * 20
         r = FakeRunner([json.dumps({"gist": gist, "sections": []},
@@ -761,7 +761,7 @@ class TestBrief(unittest.TestCase):
         self.assertNotIn("跟你有关", md)
 
     def test_long_uses_sections_and_synthesis(self):
-        from ed.distill.brief import run_brief
+        from everything_distill.distill.brief import run_brief
         b1 = Block(index=1, text="甲" * 2000, heading="第一章")
         b2 = Block(index=2, text="乙" * 2000, heading="第二章")
         doc = self._doc(text="甲" * 2000 + "乙" * 2000,
@@ -780,19 +780,19 @@ class TestBrief(unittest.TestCase):
         self.assertEqual(len(r.prompts), 3)
 
     def test_empty_gist_fails(self):
-        from ed.distill.brief import run_brief
+        from everything_distill.distill.brief import run_brief
         r = FakeRunner([json.dumps({"gist": ""})])
         brief, report = run_brief(self._doc(), r)
         self.assertFalse(report["通过"])
         self.assertTrue(brief.error)
 
     def test_short_doc_skips_personal(self):
-        from ed.cli import _is_short
+        from everything_distill.cli import _is_short
         self.assertTrue(_is_short("短" * 100))
         self.assertFalse(_is_short("长" * 3001))
 
     def test_large_single_block_is_split(self):
-        from ed.distill.brief import _brief_groups
+        from everything_distill.distill.brief import _brief_groups
         text = "一句原文。\n" * 2000
         block = Block(index=1, text=text, heading="全文")
         doc = self._doc(text=text, blocks=[block])
@@ -802,7 +802,7 @@ class TestBrief(unittest.TestCase):
             self.assertLessEqual(sum(len(b.text) for b in g), 5500)
 
     def test_brief_becomes_narrative_overview(self):
-        from ed.render.document import render
+        from everything_distill.render.document import render
         s1 = Stage1(source=Source(kind="text", origin="x", title="书"))
         md = render(s1, None,
                     narration=[{"title": "第一章", "prose": "正文",
@@ -811,7 +811,7 @@ class TestBrief(unittest.TestCase):
         self.assertIn("这是先讲一遍的概述。", md)
 
     def test_filename_title_falls_back_to_heading(self):
-        from ed.distill.brief import run_brief
+        from everything_distill.distill.brief import run_brief
         doc = self._doc(title="note.txt")
         r = FakeRunner([json.dumps({"gist": "足够长的概述。" * 30},
                                    ensure_ascii=False)])
@@ -819,7 +819,7 @@ class TestBrief(unittest.TestCase):
         self.assertEqual(brief.title, "第一章")
 
     def test_fast_mode_uses_one_call(self):
-        from ed.distill.brief import run_brief
+        from everything_distill.distill.brief import run_brief
         b1 = Block(index=1, text="甲" * 8000, heading="第一章")
         b2 = Block(index=2, text="乙" * 8000, heading="第二章")
         doc = self._doc(text="甲" * 8000 + "乙" * 8000,
@@ -834,7 +834,7 @@ class TestBrief(unittest.TestCase):
 
 class TestNarrateGuard(unittest.TestCase):
     def test_long_prose_is_reported(self):
-        from ed.distill.narrate import run_narrate
+        from everything_distill.distill.narrate import run_narrate
         block = Block(index=1, text="原文" * 100, heading="第一章")
         doc = Document(text=block.text, blocks=[block],
                        source=Source(kind="text", origin="x", title="书"),
@@ -850,7 +850,7 @@ class TestNarrateGuard(unittest.TestCase):
 class TestRunners(unittest.TestCase):
     def test_openai_compatible_payload(self):
         import urllib.request
-        from ed.runner import OpenAICompatibleRunner
+        from everything_distill.runner import OpenAICompatibleRunner
 
         class Resp:
             def __enter__(self):
@@ -883,22 +883,22 @@ class TestRunners(unittest.TestCase):
 
 class TestMediaRouting(unittest.TestCase):
     def test_youtube_is_media(self):
-        from ed.cli import _media_platform
+        from everything_distill.cli import _media_platform
         self.assertEqual(_media_platform("https://youtu.be/x"), "YouTube")
         self.assertEqual(_media_platform("https://example.com/a"), "")
 
     def test_local_media_ext(self):
-        from ed.cli import _is_media_input
+        from everything_distill.cli import _is_media_input
         self.assertTrue(_is_media_input("/tmp/a.mp3"))
         self.assertFalse(_is_media_input("/tmp/a.txt"))
 
     def test_load_media_builds_document(self):
         from types import SimpleNamespace
-        from ed.cli import _load_media
-        with patch("ed.ingest.video.to_transcript", return_value={
+        from everything_distill.cli import _load_media
+        with patch("everything_distill.ingest.video.to_transcript", return_value={
                 "ok": True, "text": "[00:00:00] 你好\n[00:00:03] 世界",
                 "platform": "YouTube", "via": "subtitle", "attempts": []}):
-            with patch("ed.ingest.metadata.metadata",
+            with patch("everything_distill.ingest.metadata.metadata",
                        return_value={"title": "视频标题"}):
                 doc = _load_media("https://youtu.be/x", SimpleNamespace())
         self.assertEqual(doc.source.kind, "video")
@@ -908,7 +908,7 @@ class TestMediaRouting(unittest.TestCase):
 
 class TestYouTubeFallbackOrder(unittest.TestCase):
     def test_invidious_is_last(self):
-        from ed.ingest import video as v
+        from everything_distill.ingest import video as v
         calls = []
 
         def mk(name, ret):
@@ -918,13 +918,13 @@ class TestYouTubeFallbackOrder(unittest.TestCase):
             return f
 
         fail = {"ok": False, "reason": "x"}
-        with patch("ed.ingest.supadata.fetch_transcript_supadata",
+        with patch("everything_distill.ingest.supadata.fetch_transcript_supadata",
                    mk("supadata", fail)), \
              patch.object(v, "fetch_subtitle", mk("yt_sub", fail)), \
              patch.object(v, "download_audio", mk("yt_audio", fail)), \
-             patch("ed.ingest.invidious.fetch_subtitle_invidious",
+             patch("everything_distill.ingest.invidious.fetch_subtitle_invidious",
                    mk("inv_sub", fail)), \
-             patch("ed.ingest.invidious.download_audio_invidious",
+             patch("everything_distill.ingest.invidious.download_audio_invidious",
                    mk("inv_audio", fail)):
             r = v.to_transcript("https://youtu.be/abcdefghijk")
         self.assertEqual(calls,
@@ -935,12 +935,12 @@ class TestYouTubeFallbackOrder(unittest.TestCase):
 
 class TestRunnerFactory(unittest.TestCase):
     def test_file_runner_takes_path_kwarg(self):
-        from ed.runner import FileRunner, default_runner
+        from everything_distill.runner import FileRunner, default_runner
         self.assertIsInstance(default_runner("file", path="/tmp/x"),
                               FileRunner)
 
     def test_command_runner_takes_template_kwarg(self):
-        from ed.runner import CommandRunner, default_runner
+        from everything_distill.runner import CommandRunner, default_runner
         self.assertIsInstance(
             default_runner("command", template=["echo", "{prompt}"]),
             CommandRunner)
@@ -960,21 +960,21 @@ class TestSocialPlatforms(unittest.TestCase):
     """
 
     def test_load_url_routes_v2ex(self):
-        from ed.ingest.base import load_url
-        with patch("ed.ingest.base.load_v2ex", return_value="DOC") as m:
+        from everything_distill.ingest.base import load_url
+        with patch("everything_distill.ingest.base.load_v2ex", return_value="DOC") as m:
             self.assertEqual(load_url("https://www.v2ex.com/t/1255299"), "DOC")
         m.assert_called_once()
 
     def test_load_url_routes_reddit_both_url_forms(self):
-        from ed.ingest.base import load_url
+        from everything_distill.ingest.base import load_url
         for u in ("https://www.reddit.com/r/books/comments/abc123/",
                   "https://redd.it/abc123"):
-            with patch("ed.ingest.base.load_reddit", return_value="DOC") as m:
+            with patch("everything_distill.ingest.base.load_reddit", return_value="DOC") as m:
                 self.assertEqual(load_url(u), "DOC")
             m.assert_called_once()
 
     def test_v2ex_document_has_body_and_replies(self):
-        from ed.ingest.base import load_v2ex
+        from everything_distill.ingest.base import load_v2ex
         topic = [{"title": "标题", "content": "正文\r\n第二行",
                   "member": {"username": "u1"}, "node": {"title": "macOS"}, "created": 1}]
         replies = [{"content": "回一句", "member": {"username": "u2"}}]
@@ -982,7 +982,7 @@ class TestSocialPlatforms(unittest.TestCase):
         def fake(url, timeout=25, as_json=False):
             return replies if "replies" in url else topic
 
-        with patch("ed.ingest.base._http_get", side_effect=fake):
+        with patch("everything_distill.ingest.base._http_get", side_effect=fake):
             doc = load_v2ex("https://www.v2ex.com/t/1")
         self.assertEqual(doc.source.kind, "v2ex")
         self.assertIn("正文", doc.text)
@@ -993,26 +993,26 @@ class TestSocialPlatforms(unittest.TestCase):
 
     def test_v2ex_reply_failure_keeps_body(self):
         """回复接口挂掉不能把整篇带崩——正文还在就还能蒸。"""
-        from ed.ingest.base import load_v2ex
+        from everything_distill.ingest.base import load_v2ex
 
         def fake(url, timeout=25, as_json=False):
             if "replies" in url:
                 raise ValueError("回复接口挂了")
             return [{"title": "T", "content": "正文", "member": {"username": "u1"}}]
 
-        with patch("ed.ingest.base._http_get", side_effect=fake):
+        with patch("everything_distill.ingest.base._http_get", side_effect=fake):
             doc = load_v2ex("https://www.v2ex.com/t/1")
         self.assertIn("正文", doc.text)
         self.assertEqual(doc.source.meta["reply_count"], 0)
 
     def test_v2ex_missing_topic_raises(self):
-        from ed.ingest.base import load_v2ex
-        with patch("ed.ingest.base._http_get", return_value=[]):
+        from everything_distill.ingest.base import load_v2ex
+        with patch("everything_distill.ingest.base._http_get", return_value=[]):
             with self.assertRaises(ValueError):
                 load_v2ex("https://www.v2ex.com/t/1")
 
     def test_reddit_json_backend_walks_nested_comments(self):
-        from ed.ingest.base import _reddit_from_json
+        from everything_distill.ingest.base import _reddit_from_json
         payload = [
             {"data": {"children": [{"data": {"title": "标题", "author": "op",
                                              "selftext": "正文", "score": 9,
@@ -1024,7 +1024,7 @@ class TestSocialPlatforms(unittest.TestCase):
                 {"kind": "more", "data": {}},
             ]}},
         ]
-        with patch("ed.ingest.base._http_get", return_value=payload):
+        with patch("everything_distill.ingest.base._http_get", return_value=payload):
             doc = _reddit_from_json("u", "abc123")
         self.assertIn("评论一", doc.text)
         self.assertIn("嵌套回复", doc.text)      # 嵌套回复不能丢
@@ -1033,7 +1033,7 @@ class TestSocialPlatforms(unittest.TestCase):
 
     def test_reddit_redlib_title_ignores_nav_popup(self):
         """redlib 导航栏弹窗也是 h1：取第一个 h1 会拿到跳转提示。"""
-        from ed.ingest.base import _reddit_from_redlib
+        from everything_distill.ingest.base import _reddit_from_redlib
         html = (
             '<div class="popup"><h1>You are about to leave Redlib</h1></div>'
             '<p class="post_header"><a class="post_author " href="/user/op">u/op</a>'
@@ -1044,7 +1044,7 @@ class TestSocialPlatforms(unittest.TestCase):
             '<div class="comment_body "><div class="md"><p>第一条评论</p></div></div>'
             '</div></div>'
         )
-        with patch("ed.ingest.base._http_get", return_value=html):
+        with patch("everything_distill.ingest.base._http_get", return_value=html):
             doc = _reddit_from_redlib("u", "abc123", "https://mirror.example")
         self.assertEqual(doc.source.title, "真标题")
         self.assertEqual(doc.source.author, "op")
@@ -1053,7 +1053,7 @@ class TestSocialPlatforms(unittest.TestCase):
         self.assertEqual(doc.source.meta["subreddit"], "books")
 
     def test_reddit_falls_back_to_redlib_when_official_blocked(self):
-        from ed.ingest.base import load_reddit
+        from everything_distill.ingest.base import load_reddit
         html = ('<h1 class="post_title">镜</h1><div class="post_body">'
                 '<div class="md"><p>镜像正文</p></div></div>')
 
@@ -1062,15 +1062,15 @@ class TestSocialPlatforms(unittest.TestCase):
                 raise ValueError("拒绝访问（HTTP 403）")
             return html
 
-        with patch("ed.ingest.base._http_get", side_effect=fake):
+        with patch("everything_distill.ingest.base._http_get", side_effect=fake):
             doc = load_reddit("https://www.reddit.com/r/books/comments/abc123/")
         self.assertIn("镜像正文", doc.text)
         self.assertTrue(doc.source.meta["backend"].startswith("https://"))
 
     def test_reddit_error_names_every_backend(self):
         """全挂时必须把每条路的原因都写出来，不能只说「失败」。"""
-        from ed.ingest.base import load_reddit
-        with patch("ed.ingest.base._http_get", side_effect=ValueError("拒绝访问（HTTP 403）")):
+        from everything_distill.ingest.base import load_reddit
+        with patch("everything_distill.ingest.base._http_get", side_effect=ValueError("拒绝访问（HTTP 403）")):
             with self.assertRaises(ValueError) as ctx:
                 load_reddit("https://www.reddit.com/r/books/comments/abc123/")
         msg = str(ctx.exception)
@@ -1078,16 +1078,16 @@ class TestSocialPlatforms(unittest.TestCase):
         self.assertIn("safereddit", msg)
 
     def test_redlib_anubis_challenge_is_reported_not_silent(self):
-        from ed.ingest.base import _reddit_from_redlib
+        from everything_distill.ingest.base import _reddit_from_redlib
         page = "<html><title>Verifying your browser…</title></html>"
-        with patch("ed.ingest.base._http_get", return_value=page):
+        with patch("everything_distill.ingest.base._http_get", return_value=page):
             with self.assertRaises(ValueError) as ctx:
                 _reddit_from_redlib("u", "id", "https://mirror.example")
         self.assertIn("Anubis", str(ctx.exception))
 
     def test_balanced_div_stops_at_own_close_tag(self):
         """评论里嵌 div 时不能一路吃到页面底部。"""
-        from ed.ingest.base import _balanced_div
+        from everything_distill.ingest.base import _balanced_div
         raw = '<div class="a"><div class="b">X</div>Y</div>Z'
         start = raw.index("<div")
         self.assertEqual(_balanced_div(raw, start), '<div class="b">X</div>Y')

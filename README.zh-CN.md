@@ -162,7 +162,7 @@ groq_api_key = "gsk_..."       # https://console.groq.com/keys
 
 ## 相关
 
-`ed/` 是内置的文档解析与蒸馏引擎，负责支撑 `air distill` 与 `air search` 的归纳能力，同时也可以作为独立的深度阅读 CLI（`python3 -m ed`）单独使用。本地文件（PDF / EPUB / DOCX 等）由 `ed.ingest` 解析（部分格式如 PDF 依赖系统工具如 `pdftotext`）。
+`everything_distill/` 是内置的文档解析与蒸馏引擎，负责支撑 `air distill` 与 `air search` 的归纳能力，同时也可以作为独立的深度阅读 CLI（`python3 -m everything_distill`）单独使用。本地文件（PDF / EPUB / DOCX 等）由 `everything_distill.ingest` 解析（部分格式如 PDF 依赖系统工具如 `pdftotext`）。
 
 ## 许可证
 
@@ -170,4 +170,4 @@ MIT，见 [LICENSE](LICENSE)。© 2026 LeoooWan
 
 ## 反馈与漏洞报告
 
-有好的建议、发现了 bug，或者想提个问题，欢迎发邮件到 **wjl3285857571@gmail.com**。涉及安全性的问题也请直接 email 我，不要公开提 issue。另外，暂不支持的那些平台（小宇宙翻页、LinkedIn、BOSS 直聘、Facebook、Instagram），如果你有办法打通，非常欢迎你来一起补上。
+有好的建议、发现了 bug，或者想提个问题，欢迎发邮件到 **wjl3285857571@gmail.com**。涉及安全性的问题也请直接 email 我，不要公开提 issue。另外，暂不支持的那些平台（小宇宙翻页、LinkedIn、BOSS 直聘、Facebook、Instagram），如果你有意愿打通，非常欢迎你一起来补上。
