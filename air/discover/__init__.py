@@ -1,0 +1,1 @@
+"""AIR discovery adapters."""

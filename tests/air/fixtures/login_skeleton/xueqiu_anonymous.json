@@ -1,0 +1,13 @@
+{
+  "_fixture": "captured_anonymous",
+  "_source": {
+    "url": "https://www.xueqiu.com/k?q=%E8%8C%85%E5%8F%B0",
+    "captured_at": "2026-12-02",
+    "http_status": 200,
+    "note": "游客访问雪球搜索页：服务端直出的 HTML 里就是登录墙（「登录后即可使用搜索」），没有任何结果条目；同页声明 ANTI_CRAWL.search=true。以下为原样节选。"
+  },
+  "body_excerpt": {
+    "anti_crawl_script": "<script>window.SNOWMAN_ANTI_CRAWL = {\"article\":true,\"topic\":true,\"stock\":true,\"column\":true,\"profile\":true,\"search\":true};</script>",
+    "search_container": "<div class=\"search__container\"><div class=\"search__hd\"></div><div class=\"search__timeline__empty search__anonymous\"><div class=\"isEmpty\"></div><p>登录后即可使用搜索</p></div></div>"
+  }
+}

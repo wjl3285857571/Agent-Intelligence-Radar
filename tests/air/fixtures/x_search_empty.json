@@ -1,0 +1,27 @@
+{
+ "data": {
+  "search_by_raw_query": {
+   "search_timeline": {
+    "timeline": {
+     "instructions": [
+      {
+       "type": "TimelineAddEntries",
+       "entries": []
+      },
+      {
+       "type": "TimelineTerminateTimeline",
+       "entry": {
+        "entryId": "cursor-Bottom",
+        "content": {
+         "entryType": "TimelineTimelineCursor",
+         "cursorType": "Bottom",
+         "value": "EMPTY"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

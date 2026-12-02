@@ -1,0 +1,747 @@
+{
+ "data": {
+  "search_by_raw_query": {
+   "search_timeline": {
+    "timeline": {
+     "instructions": [
+      {
+       "type": "TimelineAddEntries",
+       "entries": [
+        {
+         "entryId": "tweet-2127423205627646133",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646133",
+             "legacy": {
+              "full_text": "Agent memory systems that persist context across sessions need durable storage",
+              "created_at": "Mon Nov 30 15:23:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "vectorstore",
+                 "name": "Vectorstore"
+                },
+                "legacy": {
+                 "screen_name": "vectorstore"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646134",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646134",
+             "legacy": {
+              "full_text": "New paper: hierarchical memory for long-horizon agents",
+              "created_at": "Mon Nov 30 15:24:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1,
+              "extended_entities": {
+               "media": [
+                {
+                 "type": "photo",
+                 "media_url_https": "https://pbs.twimg.com/2127423205627646134.jpg"
+                }
+               ]
+              }
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "agentlab",
+                 "name": "Agentlab"
+                },
+                "legacy": {
+                 "screen_name": "agentlab"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646135",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646135",
+             "legacy": {
+              "full_text": "RAG is not memory and here is why that distinction matters",
+              "created_at": "Mon Nov 30 15:25:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1,
+              "card": {
+               "binding_values": {}
+              }
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "kb",
+                 "name": "Kb"
+                },
+                "legacy": {
+                 "screen_name": "kb"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646136",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646136",
+             "legacy": {
+              "full_text": "MUSE memory paper released, code and checkpoints included",
+              "created_at": "Mon Nov 30 15:26:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1,
+              "extended_entities": {
+               "media": [
+                {
+                 "type": "photo",
+                 "media_url_https": "https://pbs.twimg.com/2127423205627646136.jpg"
+                },
+                {
+                 "type": "video",
+                 "media_url_https": "https://pbs.twimg.com/2127423205627646136.jpg"
+                }
+               ]
+              }
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "muse_ai",
+                 "name": "Muse_Ai"
+                },
+                "legacy": {
+                 "screen_name": "muse_ai"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646137",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646137",
+             "legacy": {
+              "full_text": "We cut p99 latency by 40 percent after moving agent state off the hot path",
+              "created_at": "Mon Nov 30 15:27:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "infra_guy",
+                 "name": "Infra_Guy"
+                },
+                "legacy": {
+                 "screen_name": "infra_guy"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646138",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646138",
+             "legacy": {
+              "full_text": "Context window tricks do not survive tool calls",
+              "created_at": "Mon Nov 30 15:28:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "researcher_a",
+                 "name": "Researcher_A"
+                },
+                "legacy": {
+                 "screen_name": "researcher_a"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646139",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646139",
+             "legacy": {
+              "full_text": "Episodic vs semantic memory, a practical taxonomy",
+              "created_at": "Mon Nov 30 15:29:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "kb",
+                 "name": "Kb"
+                },
+                "legacy": {
+                 "screen_name": "kb"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646140",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646140",
+             "legacy": {
+              "full_text": "Memory leak in long-running agents is a state management bug",
+              "created_at": "Mon Nov 30 15:30:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "infra_guy",
+                 "name": "Infra_Guy"
+                },
+                "legacy": {
+                 "screen_name": "infra_guy"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646141",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646141",
+             "legacy": {
+              "full_text": "Anyone else seeing tool-calling loops with no termination?",
+              "created_at": "Mon Nov 30 15:31:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "dev_relief",
+                 "name": "Dev_Relief"
+                },
+                "legacy": {
+                 "screen_name": "dev_relief"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646142",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646142",
+             "legacy": {
+              "full_text": "A 2GB agent memory file is not a knowledge base",
+              "created_at": "Mon Nov 30 15:32:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1,
+              "extended_entities": {
+               "media": [
+                {
+                 "type": "photo",
+                 "media_url_https": "https://pbs.twimg.com/2127423205627646142.jpg"
+                }
+               ]
+              }
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "storage_now",
+                 "name": "Storage_Now"
+                },
+                "legacy": {
+                 "screen_name": "storage_now"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646143",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646143",
+             "legacy": {
+              "full_text": "Benchmarking agent memory retrieval across 5 embeddings",
+              "created_at": "Mon Nov 30 15:33:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "benchmarks",
+                 "name": "Benchmarks"
+                },
+                "legacy": {
+                 "screen_name": "benchmarks"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646144",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646144",
+             "legacy": {
+              "full_text": "Prompt caching changed our cost model completely",
+              "created_at": "Mon Nov 30 15:34:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "cost_nerd",
+                 "name": "Cost_Nerd"
+                },
+                "legacy": {
+                 "screen_name": "cost_nerd"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646145",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646145",
+             "legacy": {
+              "full_text": "The hardest part of agent memory is forgetting",
+              "created_at": "Mon Nov 30 15:35:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "philosophy_ai",
+                 "name": "Philosophy_Ai"
+                },
+                "legacy": {
+                 "screen_name": "philosophy_ai"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646146",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646146",
+             "legacy": {
+              "full_text": "Shipped: session replay for debugging agent trajectories",
+              "created_at": "Mon Nov 30 15:36:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "devtools_daily",
+                 "name": "Devtools_Daily"
+                },
+                "legacy": {
+                 "screen_name": "devtools_daily"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646147",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646147",
+             "legacy": {
+              "full_text": "Why your agent forgets the last thing it was told",
+              "created_at": "Mon Nov 30 15:37:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "kb",
+                 "name": "Kb"
+                },
+                "legacy": {
+                 "screen_name": "kb"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646148",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646148",
+             "legacy": {
+              "full_text": "Graph memory outperforms flat vector stores for multi-hop QA",
+              "created_at": "Mon Nov 30 15:38:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "muse_ai",
+                 "name": "Muse_Ai"
+                },
+                "legacy": {
+                 "screen_name": "muse_ai"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646149",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646149",
+             "legacy": {
+              "full_text": "Context rot is real and measurable",
+              "created_at": "Mon Nov 30 15:39:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "researcher_a",
+                 "name": "Researcher_A"
+                },
+                "legacy": {
+                 "screen_name": "researcher_a"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646150",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646150",
+             "legacy": {
+              "full_text": "Our support agent finally remembers customers across channels",
+              "created_at": "Mon Nov 30 15:40:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "support_ops",
+                 "name": "Support_Ops"
+                },
+                "legacy": {
+                 "screen_name": "support_ops"
+                }
+               }
+              }
+             },
+             "quoted_status_result": {
+              "result": {
+               "rest_id": "999",
+               "legacy": {
+                "full_text": "quoted"
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646151",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646151",
+             "legacy": {
+              "full_text": "Agent memory design patterns, a field guide",
+              "created_at": "Mon Nov 30 15:41:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "fieldguide",
+                 "name": "Fieldguide"
+                },
+                "legacy": {
+                 "screen_name": "fieldguide"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "entryId": "tweet-2127423205627646152",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "rest_id": "2127423205627646152",
+             "legacy": {
+              "full_text": "Stop storing full transcripts, store decisions",
+              "created_at": "Mon Nov 30 15:42:12 +0000 2026",
+              "favorite_count": 12,
+              "retweet_count": 3,
+              "reply_count": 1
+             },
+             "core": {
+              "user_results": {
+               "result": {
+                "core": {
+                 "screen_name": "infra_guy",
+                 "name": "Infra_Guy"
+                },
+                "legacy": {
+                 "screen_name": "infra_guy"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       ]
+      },
+      {
+       "type": "TimelineTerminateTimeline",
+       "entry": {
+        "entryId": "cursor-Bottom",
+        "content": {
+         "entryType": "TimelineTimelineCursor",
+         "cursorType": "Bottom",
+         "value": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

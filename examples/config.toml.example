@@ -1,0 +1,23 @@
+# AIR 蒸馏配置模板 —— 复制到**仓库外**再改，真实值一律不要提交：
+#
+#   mkdir -p ~/.config/air
+#   cp examples/config.toml.example ~/.config/air/config.toml
+#
+# 想放别处就用 AIR_CONFIG 指向它。环境变量 AIR_DISTILL_MODEL /
+# AIR_DISTILL_BASE_URL 优先于本文件。
+# 钥匙不写在这里：只认 OPENAI_API_KEY 环境变量（详见 README「配置蒸馏」）。
+
+[distill]
+# 任何 OpenAI 兼容端点上的模型 id。
+model = "gpt-4o-mini"
+# OpenAI 兼容端点。换服务商就换成它家的 /v1 地址。
+base_url = "https://api.openai.com/v1"
+
+# 浏览器桥（登录态通道路线）。整段不写就是 mode = "playwright" + 默认 profile。
+# 解析顺序：AIR_BRIDGE_CMD / AIR_BRIDGE_BIN 环境变量 → 本段 → 默认 playwright。
+# [browser]
+# mode = "playwright"            # playwright | cdp | custom-bridge
+# profile = "~/.air/browser-profile"
+# cdp_url = "http://127.0.0.1:9222"
+# channel = "chrome"             # 用本机 Chrome，而不是 Playwright 自带的 Chromium
+# command = "node my-bridge.mjs" # mode = "custom-bridge" 时用

@@ -1,0 +1,18 @@
+{
+  "_fixture": "captured_anonymous",
+  "_source": {
+    "url": "https://www.zhihu.com/api/v4/search_v3?t=general&q=AI&correction=1&offset=0&limit=5",
+    "captured_at": "2026-12-02",
+    "http_status": 403,
+    "user_agent": "Chrome/131 macOS",
+    "note": "未登录直接请求知乎搜索接口：返回的是登录墙 JSON（need_login），不是搜索结果。redirect 里的匿名 session 参数已剔除。"
+  },
+  "body": {
+    "error": {
+      "need_login": true,
+      "redirect": "https://www.zhihu.com/account/unhuman?type=U4E3Z1&need_login=true&next=%2Fsignin",
+      "code": 40353,
+      "message": "请您登录后查看更多专业优质内容。"
+    }
+  }
+}

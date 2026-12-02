@@ -1,0 +1,32 @@
+{
+  "_fixture": "contract_sample",
+  "_source": {
+    "kind": "AIR 桥契约样本（本批定义），不是上游真实响应",
+    "defined_at": "2026-12-02",
+    "note": "上游成功响应需要登录态，本批未捕获（游客访问只拿到「登录后即可使用搜索」的登录墙，见 xueqiu_anonymous.json）。本文件只用于离线验证通道的契约校验与行映射；标题/作者是标注为「示例」的占位内容。",
+    "upstream_landing_paths": ["/<uid>/<statusId>", "/S/<code>"]
+  },
+  "payload": {
+    "authenticated": true,
+    "login_required": false,
+    "blocked": false,
+    "truncated": false,
+    "complete": true,
+    "final_url": "https://www.xueqiu.com/k?q=%E8%8C%85%E5%8F%B0",
+    "captured": 2,
+    "results": [
+      {
+        "title": "示例：白酒行业的库存周期讨论",
+        "url": "https://xueqiu.com/1111111111/333333333",
+        "author": "示例球友甲",
+        "published_at": "2026-12-01T02:15:00Z"
+      },
+      {
+        "title": "示例：消费板块估值梳理",
+        "url": "https://xueqiu.com/2222222222/444444444",
+        "author": "示例球友乙",
+        "published_at": null
+      }
+    ]
+  }
+}
