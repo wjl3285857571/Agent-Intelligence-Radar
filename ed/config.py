@@ -8,7 +8,48 @@
 """
 
 import os
-from typing import List
+from typing import Dict, List
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover
+    tomllib = None
+
+_CREDENTIAL_TOML_KEYS = {
+    "SUPADATA_API_KEY": "supadata_api_key",
+    "GROQ_API_KEY": "groq_api_key",
+}
+
+
+def air_config_path() -> str:
+    """统一凭据入口：$AIR_CONFIG，默认 ~/.config/air/config.toml。"""
+    raw = os.environ.get("AIR_CONFIG", "").strip()
+    return os.path.expanduser(raw or "~/.config/air/config.toml")
+
+
+def _load_air_credentials() -> Dict[str, str]:
+    """从统一配置文件的 [credentials] 段读取凭据（不依赖 air 包）。"""
+    path = air_config_path()
+    if tomllib is None or not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    except (OSError, ValueError):
+        return {}
+    section = data.get("credentials") if isinstance(data, dict) else None
+    if not isinstance(section, dict):
+        return {}
+    out: Dict[str, str] = {}
+    for env_name, toml_key in _CREDENTIAL_TOML_KEYS.items():
+        val = section.get(toml_key) or section.get(env_name)
+        if isinstance(val, str) and val.strip():
+            out[env_name] = val.strip()
+    # 支持额外键（如 groq_api_key2）
+    for k, v in section.items():
+        if isinstance(v, str) and v.strip():
+            out.setdefault(k.upper(), v.strip())
+    return out
 
 
 def project_root() -> str:
@@ -53,20 +94,26 @@ def _parse_env_file(path: str):
 
 
 def get_env(name: str, default: str = "") -> str:
-    """按查找顺序取一个配置值；找不到返回 default。"""
+    """按查找顺序取一个配置值：.env → 进程环境变量 → ~/.config/air/config.toml [credentials]。"""
     for path in env_file_candidates():
         if not os.path.isfile(path):
             continue
         for k, v in _parse_env_file(path):
             if k == name and v:
                 return v
-    return os.environ.get(name, default)
+    env_val = os.environ.get(name, "").strip()
+    if env_val:
+        return env_val
+    creds = _load_air_credentials()
+    if name in creds:
+        return creds[name]
+    return default
 
 
 def get_all_env(prefix: str) -> List[str]:
     """取所有以 prefix 开头的值（用于 GROQ_API_KEY / GROQ_API_KEY2..9）。
 
-    文件里的顺序优先，环境变量补在后面；重复值只留一次。
+    顺序：.env → 进程环境变量 → ~/.config/air/config.toml [credentials]；去重保序。
     """
     values: List[str] = []
     for path in env_file_candidates():
@@ -76,6 +123,9 @@ def get_all_env(prefix: str) -> List[str]:
             if k.startswith(prefix) and v and v not in values:
                 values.append(v)
     for k, v in os.environ.items():
+        if k.startswith(prefix) and v and v not in values:
+            values.append(v)
+    for k, v in _load_air_credentials().items():
         if k.startswith(prefix) and v and v not in values:
             values.append(v)
     return values

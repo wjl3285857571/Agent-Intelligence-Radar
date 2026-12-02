@@ -42,7 +42,7 @@ python -m air distill 某本书.epub --insights            # 再加一份洞察�
 | `ffmpeg` | 视频路线需要 | 音视频转码、音频转写前置 | `brew install ffmpeg` |
 | 浏览器桥（内置 Playwright / CDP） | 可选 | 需要登录态的通道（X 搜索、抖音、微博、知乎问题页…） | `pip install playwright && playwright install chromium`；首次用 `air login` 引导 |
 | `faster-whisper` | 可选 | 本地语音转写（`local_asr` 通道） | `pip install -r requirements-optional.txt` |
-| `SUPADATA_API_KEY` / `GROQ_API_KEY` | 可选 | 云端字幕 / 云端 ASR 通道 | 见 `.env.example` |
+| `SUPADATA_API_KEY` / `GROQ_API_KEY` | 音视频主取料/转写凭据（非可选插件） | 视频字幕/转录与音频转写 | 统一写入 `~/.config/air/config.toml` 的 `[credentials]` 段 |
 
 > **不需要 `pip install -e .`**：本仓库没有 `pyproject.toml` / `setup.py`。`air/`、`ed/`
 > 就在仓库根目录，**在仓库根目录**直接 `python -m air ...` 就能跑。

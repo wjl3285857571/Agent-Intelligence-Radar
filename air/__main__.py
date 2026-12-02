@@ -21,7 +21,8 @@ from .fetch.x_post import fetch_x_mirror
 from .registry import AllChannelsFailed, run_chain
 from .pipeline import FETCH_ROUTES, render_pipeline, run_pipeline
 from .search import render_search, run_search
-from .distill import DEPRECATED_PIPELINE_NOTE, render_distill, run_distill
+from .distill import (DEPRECATED_PIPELINE_NOTE, prepare_distill, render_distill,
+                      render_prepare, run_distill)
 from .cred import add_parser as add_cred_parser, run_cred
 from .redact import redact_text, safe_error
 
@@ -83,6 +84,9 @@ def build_parser():
                                 default="standard",
                                 help="蒸馏深度：quick 走 ed 的 fast 采样（快）；"
                                      "standard/deep 完整通读 + 逐章讲述（默认 standard）")
+    distill_parser.add_argument(
+        "--prepare", action="store_true",
+        help="宿主模式（零配置）：只做取料、分块、定位模板与落盘 manifest，不调外部模型，成文交回宿主 agent")
     distill_parser.add_argument("--output-dir")
     distill_parser.add_argument("--run-id")
     distill_parser.add_argument("--json", action="store_true")
@@ -146,11 +150,18 @@ def main():
             raise SystemExit(1) from exc
     elif args.command == "distill":
         try:
-            report = run_distill(args.target, insights=args.insights, model=args.model,
-                                 depth=args.depth, output_dir=args.output_dir,
-                                 run_id=args.run_id)
-            print(redact_text(json.dumps(report, ensure_ascii=False, indent=2))
-                  if args.json else render_distill(report))
+            if args.prepare:
+                report = prepare_distill(args.target, insights=args.insights,
+                                         depth=args.depth, output_dir=args.output_dir,
+                                         run_id=args.run_id)
+                print(redact_text(json.dumps(report, ensure_ascii=False, indent=2))
+                      if args.json else render_prepare(report))
+            else:
+                report = run_distill(args.target, insights=args.insights, model=args.model,
+                                     depth=args.depth, output_dir=args.output_dir,
+                                     run_id=args.run_id)
+                print(redact_text(json.dumps(report, ensure_ascii=False, indent=2))
+                      if args.json else render_distill(report))
         except Exception as exc:
             print(safe_error(exc), file=sys.stderr)
             raise SystemExit(1) from exc
