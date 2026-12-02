@@ -27,7 +27,7 @@ dev = ["pytest>=8.0"]
 air = "air.__main__:main"
 
 [project.urls]
-Homepage = "https://github.com/wjl3285857571/air"
+Homepage = "https://github.com/wjl3285857571/agent-intelligence-radar"
 
 [tool.setuptools.packages.find]
 include = ["air*", "ed*"]
