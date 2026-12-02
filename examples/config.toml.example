@@ -1,20 +1,35 @@
-# AIR 蒸馏配置模板 —— 复制到**仓库外**再改，真实值一律不要提交：
+# A.I.R 统一配置文件模板 —— 复制到仓库外再改，真实值一律不要提交：
 #
 #   mkdir -p ~/.config/air
 #   cp examples/config.toml.example ~/.config/air/config.toml
 #
-# 想放别处就用 AIR_CONFIG 指向它。环境变量 AIR_DISTILL_MODEL /
-# AIR_DISTILL_BASE_URL 优先于本文件。
-# 钥匙不写在这里：只认 OPENAI_API_KEY 环境变量（详见 README「配置蒸馏」）。
+# 想放别处就用 AIR_CONFIG 指向它。
 
-[distill]
-# 任何 OpenAI 兼容端点上的模型 id。
-model = "gpt-4o-mini"
-# OpenAI 兼容端点。换服务商就换成它家的 /v1 地址。
-base_url = "https://api.openai.com/v1"
+# -----------------------------------------------------------------------------
+# 1. 取料与音视频转写凭据（唯一凭据入口，装 skill 时一次填齐）
+#    Supadata（视频字幕/转录）与 Groq（音视频转写）是蒸馏主管线的取料服务，
+#    不填不影响文字网页/本地文档，但遇到音视频链接会报 NEED_CREDENTIAL。
+# -----------------------------------------------------------------------------
+[credentials]
+# https://supadata.ai（免费档 100 积分/月）
+supadata_api_key = ""
+# https://console.groq.com/keys（免费档 2000 请求/天）
+groq_api_key = ""
 
-# 浏览器桥（登录态通道路线）。整段不写就是 mode = "playwright" + 默认 profile。
-# 解析顺序：AIR_BRIDGE_CMD / AIR_BRIDGE_BIN 环境变量 → 本段 → 默认 playwright。
+# -----------------------------------------------------------------------------
+# 2. 独立 CLI 模式蒸馏模型（仅脱离 AI agent 宿主单独跑 `air distill` 时需要）
+#    作为 agent skill 在宿主对话中使用时，默认走宿主当前对话模型，无需填写本段。
+#    独立 CLI 模式下：AIR_DISTILL_MODEL / AIR_DISTILL_BASE_URL 优先于本段；
+#    API key 通过 OPENAI_API_KEY 环境变量提供。
+# -----------------------------------------------------------------------------
+# [distill]
+# model = "gpt-4o-mini"
+# base_url = "https://api.openai.com/v1"
+
+# -----------------------------------------------------------------------------
+# 3. 浏览器桥（登录态通道，可选）
+#    整段不写默认 mode = "playwright" + ~/.air/browser-profile。
+# -----------------------------------------------------------------------------
 # [browser]
 # mode = "playwright"            # playwright | cdp | custom-bridge
 # profile = "~/.air/browser-profile"

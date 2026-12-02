@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.png" />
-    <img src="docs/assets/logo.png" alt="AIR · Agent Intelligence Radar" width="560" />
+    <img src="docs/assets/logo.png" alt="A.I.R · Agent Intelligence Radar" width="560" />
   </picture>
 </p>
 
@@ -12,7 +12,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/tests-1000%20passed-brightgreen.svg" alt="Tests: 1000 passed" />
+  <img src="https://img.shields.io/badge/tests-1004%20passed-brightgreen.svg" alt="Tests: 1004 passed" />
   <img src="https://img.shields.io/badge/version-0.1.0-informational.svg" alt="Version: 0.1.0" />
 </p>
 
@@ -23,11 +23,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png" />
-    <img src="docs/assets/banner.png" alt="AIR Architecture Banner" width="100%" />
+    <img src="docs/assets/banner.png" alt="A.I.R Architecture Banner" width="100%" />
   </picture>
 </p>
 
-Agent Intelligence Radar (AIR) turns the open web into evidence you can check. Give it a topic and it sweeps 34 channels across 14 platforms, then synthesizes what the results actually say. Give it a link, a book, a paper or a video and it distills the piece into a clean brief for humans — or, on request, an evidence-grade edition for an AI, where every insight is pinned to a verbatim quote and its place in the source. Every run is archived with full provenance: source, channel, model and truncation flags included.
+A.I.R (Agent Intelligence Radar) is a web-wide intelligence tool built for AI agents: search any topic across 14 platforms, or distill links, books, papers, and videos on demand. Drop it into your agent as a skill and it works out of the box with zero model setup — using your host agent's own model while the pipeline handles fetching, chunking, templates, and archiving. Every output ships with verifiable provenance so nothing gets made up along the way.
 
 | You have | You run | You get |
 |---|---|---|
@@ -40,36 +40,28 @@ Agent Intelligence Radar (AIR) turns the open web into evidence you can check. G
 ## Quick start
 
 ```bash
-git clone https://github.com/wjl3285857571/agent-intelligence-radar.git
-cd agent-intelligence-radar
-python3 -m pip install -e .            # installs PyYAML and the `air` CLI
+git clone https://github.com/wjl3285857571/Agent-Intelligence-Radar.git
+cd Agent-Intelligence-Radar
+python3 -m pip install -e .
 ```
 
-Configure any OpenAI-compatible endpoint (AIR ships no default model — unconfigured runs fail loudly with `NEED_CONFIG`):
+Then run directly — **no model API key needed** in the default agent host mode:
 
 ```bash
-export AIR_DISTILL_MODEL=gpt-4o-mini            # any model id your provider exposes
-export OPENAI_API_KEY=sk-...                    # your key, never committed
-# export AIR_DISTILL_BASE_URL=https://api.your-provider.example/v1   # if not OpenAI
+# Search across platforms (pipeline collects & ranks; host model synthesizes)
+air search "agent memory" --sources bilibili,weibo --top 8 --no-summary
+
+# Prepare a link or book for distillation (pipeline fetches, chunks & stages templates; host model writes)
+air distill ./book.epub --prepare --insights
 ```
 
-Or copy `examples/config.toml.example` to `~/.config/air/config.toml` (outside the repo) and edit `[distill]` (`AIR_DISTILL_MODEL` overrides `$AIR_CONFIG`).
-
-```bash
-# Search across platforms (no per-item distillation; one synthesis call)
-air search "agent memory" --sources bilibili,weibo --top 8
-
-# Distill one link or local book (add --insights for the AI-facing edition)
-air distill ./book.epub --insights
-```
-
-Outputs land in `runs/<run_id>/`: a Markdown artifact plus `manifest.json` (or `search.md` + `search.json` for search) with full provenance.
+Outputs land in `runs/<run_id>/`: staged source/chunks, Markdown artifacts, and `manifest.json` (or `search.md` + `search.json` for search) with full provenance.
 
 ---
 
 ## Design principles
 
-- **No hidden defaults.** No built-in model, gateway, or machine-specific path; missing config fails with `NEED_CONFIG`.
+- **Host-first, zero model setup.** As an agent skill, A.I.R uses your host conversation's model by default — no duplicate API key required.
 - **Honest failures.** 8 stable error classes (`NEED_CONFIG`, `NEED_CREDENTIAL`, `INPUT_ERROR`, `EMPTY_RESULT`, `TIMEOUT`, `UPSTREAM_BROKEN`, `PLATFORM_BLOCKED`, `RATE_LIMITED`); missing config never masquerades as missing login.
 - **Search ≠ distillation.** Search synthesizes titles without pretending to have read full text; distillation processes one document at a time.
 - **Provenance or it didn't happen.** Every archive carries 18 required fields (source, channel, model, timestamps, character counts, truncation flags) and fails loudly if one is missing.
@@ -80,9 +72,9 @@ Outputs land in `runs/<run_id>/`: a Markdown artifact plus `manifest.json` (or `
 
 | Command | What it does |
 |---|---|
-| `air search <query>` | Multi-platform discovery → dedupe → rank → **one** synthesis call over the result set. Writes `search.md` + `search.json`. |
-| `air distill <url\|file>` | Fetch/ingest → human-readable distillation → archive. Add `--insights` only when you want an additional AI-facing evidence distillation pass. |
-| `air login <platform>` | One-time browser setup: give AIR its own profile, or take over a browser you already logged into. |
+| `air search <query>` | Multi-platform discovery → dedupe → rank → synthesis (`--no-summary` hands the ranked list directly to the host agent). Writes `search.md` + `search.json`. |
+| `air distill <url\|file>` | Fetch/ingest → distill → archive. Use `--prepare` in host mode (zero model config); omit `--prepare` for standalone CLI mode. Add `--insights` only when you want an additional AI-facing evidence distillation pass. |
+| `air login <platform>` | One-time browser setup: give A.I.R its own profile, or take over a browser you already logged into. |
 | `air doctor` | Channel health, credential status, circuit-breaker state (`air cred` keychain commands are macOS-only; browser bridge works cross-platform). |
 | `air discover <platform>` | Discovery only (no fetch, no distillation). |
 | `air fetch <url>` | Fetch a single page's text. |
@@ -111,9 +103,29 @@ The full matrix — including which channels need a browser, which need an API k
 
 ## Browser & login
 
-AIR is browser-agnostic: it speaks a tiny stdin-JS / stdout-JSON bridge protocol and never reads cookie files by default.
-Run `air login <platform>` to log in once with AIR's own profile (`~/.air/browser-profile`), or attach via CDP (`--remote-debugging-port=9222`) to a browser you already logged into.
+A.I.R is browser-agnostic: it speaks a tiny stdin-JS / stdout-JSON bridge protocol and never reads cookie files by default.
+Run `air login <platform>` to log in once with A.I.R's own profile (`~/.air/browser-profile`), or attach via CDP (`--remote-debugging-port=9222`) to a browser you already logged into.
 Protocol details and custom adapters live in [`examples/browser_bridge/README.md`](examples/browser_bridge/README.md).
+
+---
+
+## Credentials & Standalone CLI
+
+### 1. Video/Audio ingestion credentials (single unified entry)
+
+**Supadata** (video subtitles/transcripts) and **Groq** (audio/video transcription) are core ingestion services on the main distillation pipeline — not optional plugins. Fill them once in `~/.config/air/config.toml` (copy from `examples/config.toml.example`) when installing the skill:
+
+```toml
+[credentials]
+supadata_api_key = "sd_..."    # https://supadata.ai
+groq_api_key = "gsk_..."       # https://console.groq.com/keys
+```
+
+Missing keys fail with `NEED_CREDENTIAL` pointing only to `~/.config/air/config.toml` (`$AIR_CONFIG` overrides the path). Text web pages and local documents require no keys at all.
+
+### 2. Standalone CLI mode (outside an AI agent)
+
+When running `air distill <target>` (without `--prepare`) directly in a terminal outside any AI agent host, A.I.R calls an external OpenAI-compatible endpoint. In standalone CLI mode only, configure `AIR_DISTILL_MODEL` + `OPENAI_API_KEY` (and optional `AIR_DISTILL_BASE_URL`), or set `[distill]` in `~/.config/air/config.toml`; if unconfigured, standalone CLI mode fails loudly with `NEED_CONFIG`.
 
 ---
 

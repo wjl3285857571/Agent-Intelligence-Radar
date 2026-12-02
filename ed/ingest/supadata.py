@@ -89,7 +89,7 @@ def fetch_transcript_supadata(url: str,
     key = _api_key()
     if not key:
         return {"ok": False, "reason_code": "no_api_key",
-                "reason": "未配置 SUPADATA_API_KEY"}
+                "reason": "NEED_CREDENTIAL: 未配置 SUPADATA_API_KEY，请写入 ~/.config/air/config.toml 的 [credentials] 段"}
 
     import subprocess
     p = subprocess.run(

@@ -37,7 +37,41 @@ DEFAULT_CONFIG_PATH = "~/.config/air/config.toml"
 # 公开的 OpenAI 兼容端点：通用、可预期，不含任何本机地址。使用者想换就设
 # AIR_DISTILL_BASE_URL（或在配置文件里写 base_url）。
 DEFAULT_DISTILL_BASE_URL = "https://api.openai.com/v1"
-README_SECTION = "README「配置蒸馏」一节"
+README_SECTION = "README「凭据与独立运行」一节"
+CREDENTIAL_CONFIG_KEYS = {
+    "SUPADATA_API_KEY": "supadata_api_key",
+    "GROQ_API_KEY": "groq_api_key",
+}
+
+
+def need_credential_reason(name):
+    """缺取料/转写凭据时的唯一文案：统一指向 ~/.config/air/config.toml。"""
+    key_name = CREDENTIAL_CONFIG_KEYS.get(name, name.lower())
+    return (
+        f"NEED_CREDENTIAL: 缺少 {name}（音视频取料/转写凭据）。"
+        f"请写入 {config_path()} 的 [credentials] 段（{key_name} = \"...\"），"
+        f"详见 {README_SECTION}。"
+    )
+
+
+def resolve_credential(name):
+    """解析取料/转写凭据：进程环境变量 → $AIR_CONFIG 的 [credentials] 段。"""
+    raw = (os.environ.get(name) or "").strip()
+    if raw:
+        return raw
+    try:
+        data = load_config()
+    except NeedConfigError:
+        return None
+    section = data.get("credentials")
+    if not isinstance(section, dict):
+        return None
+    mapped = CREDENTIAL_CONFIG_KEYS.get(name, name.lower())
+    for candidate_key in (mapped, name):
+        value = section.get(candidate_key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
 
 
 def need_config_reason():

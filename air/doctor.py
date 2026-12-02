@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timezone
 
 from . import adapters
+from .config import config_path, resolve_credential
 from .errors import classify
 from .health import HealthStore
 from .registry import _credential_for_need, _is_credential_need, load_registry
@@ -51,11 +52,15 @@ def doctor(*, action=None, channel=None, timeout=10, health=None, probe_credenti
                 needs and (
                     _credential_for_need(needs) is None
                     if credential_needs
-                    else not os.environ.get(needs)
+                    else not resolve_credential(needs)
                 )
             )
             if credential_missing:
-                row.update(status="missing_credential", detail=f"{needs} is not configured")
+                row.update(
+                    status="missing_credential",
+                    error_class="NEED_CREDENTIAL",
+                    detail=f"{needs} is not configured (set [credentials] in {config_path()})",
+                )
                 rows.append(row)
                 continue
             probe = adapters.PROBES.get(probe_name)

@@ -347,7 +347,9 @@ def _transcribe_groq(audio_path: str, model: str,
     key = _groq_key()
     if not key:
         return {"ok": False, **diagnose(
-            "missing_tool", "未配置 GROQ_API_KEY（.env）", "")}
+            "missing_tool",
+            "NEED_CREDENTIAL: 未配置 GROQ_API_KEY，请写入 ~/.config/air/config.toml 的 [credentials] 段",
+            "")}
 
     import subprocess as _sp
 
@@ -438,8 +440,8 @@ def transcribe(audio_path: str, model: str = "whisper-large-v3-turbo",
         if not _groq_key():
             return {"ok": False, **diagnose(
                 "missing_key",
-                "云端转写需要 GROQ_API_KEY（免费注册 30 秒：console.groq.com/keys，"
-                "写入项目 .env）", "")}
+                "NEED_CREDENTIAL: 音视频转写需要 GROQ_API_KEY，请写入 "
+                "~/.config/air/config.toml 的 [credentials] 段", "")}
         cloud_model = model if "turbo" in model or "large" in model \
             else "whisper-large-v3-turbo"
         return _transcribe_groq(audio_path, cloud_model, language)

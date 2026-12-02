@@ -19,10 +19,11 @@ from urllib.parse import urlsplit
 from .config import resolve_distill_model
 from .fetchability import platform_fetchability
 from .models import Candidate
-from .pipeline import (CHUNK_PROVENANCE, DISTILL_CHUNK_THRESHOLD,
+from .pipeline import (CHUNK_PROVENANCE, DISTILL_CHUNK_CHARS,
+                       DISTILL_CHUNK_THRESHOLD, DISTILL_MAX_CHUNKS,
                        FETCH_ROUTES, PIPELINE_VERSION, PipelineError, _distill_document,
                        _distill_insights, _write_manifest, archive_item,
-                       fetch_candidate, is_sampled_depth)
+                       fetch_candidate, is_sampled_depth, split_for_distill)
 from .quality import canonicalize_url
 
 # 本地文件路线在产物里的通道名（与注册表通道区分：它没走网络）。
@@ -185,6 +186,110 @@ def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEP
     _write_manifest(run_dir, report)
     report["manifest"] = str(run_dir / "manifest.json")
     return report
+
+
+def _template_paths(*, insights=False, depth=DEFAULT_DISTILL_DEPTH):
+    """定位内置提示词模板路径，供宿主 agent 直接读取并按模板成文。"""
+    from ed.distill.narrate import TEMPLATE_DIR
+
+    root = Path(TEMPLATE_DIR)
+    names = ["brief_system.md"] if depth == "quick" else ["brief_system.md", "narrate_system.md"]
+    if insights:
+        names.extend(["stage1_system.md", "stage1_paper.md"])
+    return {name: str(root / name) for name in names if (root / name).is_file()}
+
+
+def prepare_distill(target, *, insights=False, depth=DEFAULT_DISTILL_DEPTH,
+                    output_dir=None, run_id=None):
+    """宿主模式（零配置）：只做取料、分块、定位模板并落盘 manifest，不调外部模型。
+
+    全程不读 AIR_DISTILL_MODEL / OPENAI_API_KEY，也不抛 NEED_CONFIG；
+    成文由宿主 agent 当前对话的模型完成，并写入 ``expected_outputs`` 指定的归档路径。
+    """
+    if depth not in DISTILL_DEPTHS:
+        raise ValueError(f"unsupported depth: {depth} (expected one of {', '.join(DISTILL_DEPTHS)})")
+    run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M%S")
+    run_dir = Path(output_dir or Path("runs") / run_id).resolve()
+    run_dir.mkdir(parents=True, exist_ok=True)
+    source = load_target(target)
+    title = source["title"] or "untitled"
+    slug = slug_for(title)
+    source_path = run_dir / "source.md"
+    source_path.write_text(source["text"], encoding="utf-8")
+
+    chunks, dropped = split_for_distill(
+        source["text"], chunk_chars=DISTILL_CHUNK_CHARS, max_chunks=DISTILL_MAX_CHUNKS)
+    if not chunks:
+        raise PipelineError("no_content", "EMPTY_RESULT")
+    chunks_dir = run_dir / "chunks"
+    chunks_dir.mkdir(parents=True, exist_ok=True)
+    chunk_files = []
+    for idx, chunk in enumerate(chunks, 1):
+        chunk_path = chunks_dir / f"chunk_{idx:02d}.md"
+        chunk_path.write_text(chunk, encoding="utf-8")
+        chunk_files.append(str(chunk_path))
+
+    expected_outputs = {"distill": str(run_dir / f"{slug}{DISTILL_ARTIFACT_SUFFIX}.md")}
+    if insights:
+        expected_outputs["insights"] = str(run_dir / f"{slug}{INSIGHTS_ARTIFACT_SUFFIX}.md")
+
+    provenance = {
+        "run_id": run_id,
+        "query": target,
+        "source": "distill",
+        "mode": "host_prepare",
+        "discovered_channel": "direct",
+        "fetch_channel": source["channel"],
+        "url": source["url"],
+        "fetched_at": source["fetched_at"],
+        "distill_model": "host",
+        "distill_depth": depth,
+        "complete": source["complete"],
+        "pipeline_version": PIPELINE_VERSION,
+        "content_chars": len(source["text"]),
+        "distill_input_chars": sum(len(c) for c in chunks),
+        "truncated_for_distill": bool(dropped),
+        "distill_chunks": len(chunks),
+        "distill_chunk_chars": [len(c) for c in chunks],
+    }
+    report = {
+        "mode": "host_prepare",
+        "run_id": run_id,
+        "target": target,
+        "kind": source["kind"],
+        "title": title,
+        "depth": depth,
+        "insights": bool(insights),
+        "distill_version": DISTILL_VERSION,
+        "fetch_channel": source["channel"],
+        "source_file": str(source_path),
+        "chunks": chunk_files,
+        "templates": _template_paths(insights=insights, depth=depth),
+        "expected_outputs": expected_outputs,
+        "provenance": provenance,
+    }
+    _write_manifest(run_dir, report)
+    report["manifest"] = str(run_dir / "manifest.json")
+    return report
+
+
+def render_prepare(report):
+    """宿主模式终端输出：交给宿主 agent 的取料、分块、模板与目标归档路径。"""
+    prov = report["provenance"]
+    lines = [
+        f"取料与分块完成（宿主模式，未调用外部模型）：{report['title']}",
+        f"  目标：{report['target']}（{report['kind']}，通道 {report['fetch_channel']}）",
+        f"  正文：{prov['content_chars']:,} 字 ｜ 分块：{prov['distill_chunks']} 块"
+        + ("（已截断）" if prov["truncated_for_distill"] else ""),
+        f"  原文：{report['source_file']}",
+        f"  分块：{', '.join(report['chunks'])}",
+        f"  模板：{', '.join(report['templates'].values())}",
+        f"  待写入蒸馏版：{report['expected_outputs']['distill']}",
+    ]
+    if report["expected_outputs"].get("insights"):
+        lines.append(f"  待写入洞察版：{report['expected_outputs']['insights']}")
+    lines.append(f"  记录：{report['manifest']}")
+    return "\n".join(lines)
 
 
 def render_distill(report):
