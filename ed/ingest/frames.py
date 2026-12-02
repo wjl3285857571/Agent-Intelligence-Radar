@@ -8,9 +8,9 @@
 网络注意：
     YouTube 片段下载必须复用现有代理配置 —— 本机 IP 直连会被 bot 检测拦。
     实现：优先 Invidious 实例的 local=true 代理下载完整音频/视频流的做法
-    不适用于视频（太大），所以视频片段仍走 yt-dlp --download-sections，
-    但让 yt-dlp 挂上 Hermes 浏览器 profile 的 cookie（有效登录态 + 新鲜指纹），
-    也就是和 Level 1/2 同一套网络策略：能用就用，失败给诚实诊断。
+    所以视频片段仍走 yt-dlp --download-sections，需要时可通过环境变量
+    `ED_BROWSER_PROFILE` 指定本机浏览器 profile 目录，再由调用方显式开启
+    `--cookies` 传递登录态，失败给诚实诊断。
 """
 
 import os
@@ -33,15 +33,18 @@ def _ts_to_sec(ts: str) -> float:
 
 
 def _browser_cookie_args(use_browser_cookies: bool) -> List[str]:
-    """Hermes 托管浏览器 profile 的 cookie。
+    """按需读取用户通过 ``ED_BROWSER_PROFILE`` 显式指定的浏览器 profile cookie。
 
     默认不用：项目原则是「不依赖登录态」，而且读浏览器 cookie 是
     用户应该明确知道并同意的事。需要时显式开 `use_browser_cookies`
-    （CLI 是 --cookies）。
+    （CLI 是 --cookies）并设置 `ED_BROWSER_PROFILE`。
     """
     if not use_browser_cookies:
         return []
-    prof = os.path.expanduser("~/.hermes/browser-profile/chrome")
+    raw_prof = os.environ.get("ED_BROWSER_PROFILE", "").strip()
+    if not raw_prof:
+        return []
+    prof = os.path.expanduser(raw_prof)
     if not os.path.isdir(prof):
         return []
     return ["--cookies-from-browser", f"chrome:{prof}"]

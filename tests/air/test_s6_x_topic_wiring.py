@@ -226,7 +226,7 @@ def test_cli_discover_x_with_a_subscription_source_keeps_the_timeline_channel(mo
         encoding="utf-8",
     )
     monkeypatch.setenv("AIR_BROWSER_CMD", shlex.join([sys.executable, str(driver)]))
-    monkeypatch.setattr(sys, "argv", ["air", "discover", "x", "--source", "x_seramikimiki",
+    monkeypatch.setattr(sys, "argv", ["air", "discover", "x", "--source", "x_elonmusk",
                                       "--json"])
     __main__.main()
 

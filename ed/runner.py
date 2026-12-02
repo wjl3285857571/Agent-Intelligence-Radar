@@ -6,9 +6,9 @@
 本项目只负责「怎么问」和「怎么接住」，不负责「用哪个模型」。
 
 实现方式：
-    HermesRunner   —— 调 `hermes -z`（用 Hermes 的默认模型）
-    CommandRunner  —— 调任意外部命令（claude -p / codex exec / …）
-    FileRunner     —— 从文件读结果（用于人工编排或跨进程交接）
+    OpenAICompatibleRunner —— 调任意 OpenAI 兼容端点
+    CommandRunner          —— 调任意外部命令（claude -p / codex exec / llm / …）
+    FileRunner             —— 从文件读结果（用于人工编排或跨进程交接）
 """
 
 import json
@@ -83,37 +83,6 @@ def parse_json_loose(raw: str) -> Dict:
                         break
         start = text.find("{", start + 1)
     raise RunnerError("模型输出里找不到合法 JSON：\n" + raw[:600])
-
-
-class HermesRunner(Runner):
-    """调 `hermes -z`。用 Hermes 当前配置的默认模型 —— 不在本项目里写死。"""
-
-    label = "Hermes（hermes -z）"
-
-    def __init__(self, binary: str = "hermes", extra_args: Optional[List[str]] = None,
-                 cwd: Optional[str] = None, timeout: int = 900):
-        self.binary = shutil.which(binary) or binary
-        self.extra_args = extra_args or []
-        self.cwd = cwd
-        self.timeout = timeout
-
-    def run(self, system: str, user: str) -> str:
-        prompt = user
-        if system:
-            prompt = system.strip() + "\n\n---\n\n" + user
-        cmd = [self.binary, "-z", prompt] + self.extra_args
-        try:
-            p = subprocess.run(
-                cmd, capture_output=True, text=True,
-                timeout=self.timeout, cwd=self.cwd,
-            )
-        except subprocess.TimeoutExpired:
-            raise RunnerError(f"模型调用超时（{self.timeout}s）")
-        if p.returncode != 0:
-            raise RunnerError(
-                f"模型调用失败（exit {p.returncode}）：{p.stderr[:400]}"
-            )
-        return p.stdout
 
 
 class CommandRunner(Runner):
@@ -214,10 +183,8 @@ class OpenAICompatibleRunner(Runner):
             raise RunnerError(f"模型接口返回格式不认识：{str(data)[:300]}")
 
 
-def default_runner(kind: str = "hermes", **kwargs) -> Runner:
+def default_runner(kind: str = "openai", **kwargs) -> Runner:
     """按名字取一个 runner。"""
-    if kind == "hermes":
-        return HermesRunner(**kwargs)
     if kind == "openai":
         return OpenAICompatibleRunner(**kwargs)
     if kind == "file":

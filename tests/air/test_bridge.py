@@ -1,4 +1,4 @@
-"""Contract tests for the shared one-shot JSON-line bridge skeleton (S3).
+"""Contract tests for the shared one-shot JSON-line bridge skeleton.
 
 The skeleton owns: command execution (timeout / env / captured stderr), the
 single-JSON-line check, JSON parsing, and the mechanical failure mapping

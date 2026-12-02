@@ -1,11 +1,10 @@
 """
-编排者模式 —— 让「编排者」（Hermes skill / 任何能派子 Agent 的宿主）
+编排者模式 —— 让「编排者」（任何能派子 Agent 的宿主）
 来驱动模型调用，而 `ed` 只负责确定性的部分：发 prompt、收结果、校验、渲染。
 
 为什么需要这个模式：
-    `hermes -z` 每次调用都完整启动一个 agent 进程。跑一本书要调十几次，
-    进程启动开销比模型调用还大。宿主里的 delegate_task 复用同一个进程、
-    原生并行，快一个量级。
+    每次从命令行启动一次 agent 进程都有开销，跑一本书要调十几次；
+    由宿主原生并行派发任务，可以明显提速并复用同一上下文。
 
 工作流：
     ed plan                 --workdir W          → 列出批次
@@ -311,7 +310,8 @@ def stage2_prompt(workdir: str) -> str:
 
 def _default_context() -> Any:
     from .context.profile import Context
-    return Context.from_dir(os.path.expanduser("~/.hermes/memories"))
+    mem_dir = os.environ.get("ED_MEM_DIR", "").strip()
+    return Context.from_dir(os.path.expanduser(mem_dir)) if mem_dir else Context()
 
 
 def _locator_from(raw: Any) -> Locator:

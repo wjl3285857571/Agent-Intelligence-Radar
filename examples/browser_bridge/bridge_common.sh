@@ -116,7 +116,7 @@ air_bridge_run_builtin() {
   PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m air.bridge run "$@"
 }
 
-# --- Dynamic input handoff (S1) ----------------------------------------------
+# --- Dynamic input handoff ---------------------------------------------------
 # The URL must never be spliced into the JS source: a value containing `"` or
 # a backtick becomes code, not data. Three handoff channels were probed on
 # 2026-12-02 against Ego Lite's embedded Node and only the third one works:

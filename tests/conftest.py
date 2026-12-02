@@ -9,7 +9,7 @@ def isolate_air_health_path(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def isolate_air_browser_bridges(monkeypatch):
     """Keep offline tests hermetic: a leaked real bridge env in the parent
-    shell once made the whole suite drive a real browser (2026-11-30, P2-4).
+    shell once made the whole suite drive a real browser.
     Tests that need a bridge set one explicitly via monkeypatch.setenv."""
     for var in ("AIR_BROWSER_CMD", "AIR_BROWSER_CMD_X_SESSION", "AIR_BROWSER_BRIDGE",
                 "AIR_BRIDGE_CMD", "AIR_BRIDGE_BIN"):

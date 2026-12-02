@@ -1,4 +1,4 @@
-"""Contract tests for air/common.py (S1 extraction).
+"""Contract tests for air/common.py.
 
 Pins (a) the error_class contract of every taxonomy-tagged exception class —
 the task card requires these to stay byte-identical through the extraction —

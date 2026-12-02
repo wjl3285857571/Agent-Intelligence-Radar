@@ -41,7 +41,7 @@ actions:
     platform: x
     kind: fetch
     channels:
-      # X 串文与长文补全通道（借鉴批次）：免登录 syndication + 未登录状态页 HTML。
+      # X 串文与长文补全通道：免登录 syndication + 未登录状态页 HTML。
       # 输入单帖 URL，输出整条作者串文（作者自回复进正文、他人回复独立分区）与
       # 补全后的长文正文；全程不读 cookie、不带凭据。失败按熔断纪律自动落回下面
       # 的镜像链。请求串行、单帖为单位；max_requests 是单次构建的硬上限，
@@ -64,7 +64,7 @@ actions:
         params: {base_url: "https://cdn.syndication.twimg.com"}
       - id: x_browser
         probe: none
-        params: {command_env: AIR_BROWSER_CMD, timeout_s: 60}
+        params: {command_env: AIR_BROWSER_CMD_X_POST, fallback_command_env: AIR_BROWSER_CMD, timeout_s: 60}
   fetch_subtitle:
     platform: video
     kind: fetch
@@ -117,7 +117,7 @@ actions:
       # 下方的 check_x_credential 动作上，继续回答「钥匙串里那份 cookie 还有效吗」。
       - id: x_timeline_browser
         probe: none
-        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
+        params: {command_env: AIR_BROWSER_CMD_X_TIMELINE, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
   check_x_credential:
     platform: x
     kind: discover
@@ -134,15 +134,15 @@ actions:
     channels:
       - id: douyin_ego
         probe: none
-        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_pages: 3}
+        params: {command_env: AIR_BROWSER_CMD_DOUYIN, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_pages: 3}
       - id: douyin_browser
         probe: none
-        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
+        params: {command_env: AIR_BROWSER_CMD_DOUYIN, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
   fetch_douyin_detail:
     platform: douyin
     kind: fetch
     channels:
-      # 抖音详情抓取（优化轮 O3）：详情页 JS 渲染，纯 HTTP 抓不到正文
+      # 抖音详情抓取：详情页 JS 渲染，纯 HTTP 抓不到正文
       # （实测 HTTP 200 / 72914 字节 / 正文 0 字符）。本通道借浏览器的登录态
       # 打开详情页，CDP 拦截页面自发的 /aweme/v1/web/aweme/detail/ 响应，
       # 取描述正文与媒体直链；不复放请求、不读 cookie、不登录、不解验证码。
@@ -160,16 +160,16 @@ actions:
     channels:
       - id: xhs_browser
         probe: none
-        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
+        params: {command_env: AIR_BROWSER_CMD_XHS, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
   search_weibo:
     platform: weibo
     kind: discover
     channels:
-      # 游客态通道（批二-1）：拦截优先、DOM 兜底，全程不登录不读 cookie；
+      # 微博游客态通道：拦截优先、DOM 兜底，全程不登录不读 cookie；
       # PC 搜索端实测为 SSO 登录墙，只有 m.weibo.cn 移动端游客态可达。
       - id: weibo_guest
         probe: none
-        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_pages: 2}
+        params: {command_env: AIR_BROWSER_CMD_WEIBO_GUEST, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_pages: 2}
   search_github:
     platform: github
     kind: discover
@@ -193,14 +193,14 @@ actions:
     channels:
       - id: xiaoyuzhou_http
         probe: none
-        # P1-a：匿名只能拿 SSR 首屏。max_pages 上限就是 1；传 >1 的调用会在
+        # 匿名只能拿 SSR 首屏。max_pages 上限就是 1；传 >1 的调用会在
         # 发请求之前就报 INPUT_ERROR: pagination_unsupported（分页 API 匿名 401）。
         params: {timeout_s: 30, max_pages: 1}
   fetch_v2ex:
     platform: v2ex
     kind: fetch
     channels:
-      # 主路（收尾补全批 B7）：官方公开 API 直连。2026-12-02 实测匿名直连
+      # V2EX 直连主路：官方公开 API 直连。2026-12-02 实测匿名直连
       # hot.json / show.json 均为 HTTP 200 + 真实 JSON，推翻了 2026-11-30
       # 「直连撞 Cloudflare 盾」的结论，所以直连升为主路。
       - id: v2ex_direct
@@ -219,32 +219,32 @@ actions:
     platform: zhihu
     kind: fetch
     channels:
-      # 游客态通道（批二-2）：CDP 拦截仅作加载探针，回答读页面自身水合 DOM
+      # 知乎游客态通道：CDP 拦截仅作加载探针，回答读页面自身水合 DOM
       # （尖峰实测游客问题页不请求 feeds API）；全程不登录不读 cookie 不签名。
-      # 需 AIR_BROWSER_CMD 指向桥命令，未设置时报 UPSTREAM_BROKEN。
+      # 需 AIR_BROWSER_CMD_ZHIHU_GUEST（或 AIR_BROWSER_CMD）指向桥命令，未设置时报 NEED_CONFIG。
       - id: zhihu_guest
         probe: none
-        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_answers: 10}
+        params: {command_env: AIR_BROWSER_CMD_ZHIHU_GUEST, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_answers: 10}
   fetch_weibo:
     platform: weibo
     kind: fetch
     channels:
-      # 游客详情通道（收尾补全批 B1）：发现侧的列表 JSON 对长文只给
+      # 微博游客详情通道：发现侧的列表 JSON 对长文只给
       # isLongText + 「…全文」截断文本；详情页自己请求 /statuses/show 与
       # /statuses/extend，桥只读回这两条响应，longTextContent 即全文。
       # 全程不登录、不读 cookie、不签名；读不到响应时报 UPSTREAM_BROKEN。
       - id: weibo_detail
         probe: none
-        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 60}
+        params: {command_env: AIR_BROWSER_CMD_WEIBO_DETAIL, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 60}
       # 兜底：纯 HTTP 读状态页。移动端是 JS 应用，通常只拿到壳文本，
       # 所以在详情通道之后；存在的意义是没配桥时退化成「有多少拿多少」。
       - id: weibo_http
         probe: none
         params: {timeout_s: 30}
   # ---------------------------------------------------------------------
-  # 登录骨架批（2026-12-02）：登录态搜索通道。骨架先行——通道、契约与登录态门
+  # 登录态搜索通道（2026-12-02）：先建通道、契约与登录态门，
   # 先建好，未登录一律 NEED_CREDENTIAL（detail 写明登录地址与环境变量），
-  # 不拿 EMPTY_RESULT 冒充登录墙。上线状态如实标注：本批只做了离线契约验证，
+  # 不拿 EMPTY_RESULT 冒充登录墙。上线状态如实标注：默认仅做离线契约验证，
   # 上游成功响应需登录态，未真验。
   #
   # 只有拿到公开样本（登录墙/页面结构）的三家注册；其余五家（小宇宙、
@@ -289,6 +289,8 @@ actions:
       - id: x_topic_ego
         probe: none
         params:
+          command_env: AIR_BROWSER_CMD_X_TOPIC
+          fallback_command_env: AIR_BROWSER_CMD
           min_interval_ms: 3000
           max_per_minute: 6
           max_pages: 3

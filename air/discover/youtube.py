@@ -97,7 +97,7 @@ def _date_from_ytdlp(value):
     if len(text) == 8 and text.isdigit():
         # yt-dlp 的 upload_date 是 UTC 日期（YYYYMMDD），只到天：按当天 00:00Z 写。
         return f"{text[:4]}-{text[4:6]}-{text[6:]}T00:00:00Z"
-    # 其余形态（ISO / RFC-2822 / 其它字符串）统一成 UTC ISO（B6）；解析不了就 None。
+    # 其余形态（ISO / RFC-2822 / 其它字符串）统一成 UTC ISO；解析不了就 None。
     return normalize_datetime(text, "auto")
 
 

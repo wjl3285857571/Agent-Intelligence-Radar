@@ -1,9 +1,9 @@
 {
   "_fixture": "contract_sample",
   "_source": {
-    "kind": "AIR 桥契约样本（本批定义），不是上游真实响应",
+    "kind": "AIR 桥契约样本（离线定义），不是上游真实响应",
     "defined_at": "2026-12-02",
-    "note": "上游成功响应需要登录态，本批未捕获（匿名 .json 搜索接口 HTTP 403，见 reddit_anonymous.json）。本文件只用于离线验证通道的契约校验与行映射；标题/作者是标注为「示例」的占位内容，子版与帖子 ID 均为示例。",
+    "note": "上游成功响应需要登录态，离线测试未捕获（匿名 .json 搜索接口 HTTP 403，见 reddit_anonymous.json）。本文件只用于离线验证通道的契约校验与行映射；标题/作者是标注为「示例」的占位内容，子版与帖子 ID 均为示例。",
     "upstream_landing_paths": ["/r/<sub>/comments/<id>/<slug>/"]
   },
   "payload": {

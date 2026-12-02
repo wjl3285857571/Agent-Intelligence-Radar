@@ -4,7 +4,7 @@ Offline contract: a page without ``__NEXT_DATA__`` or with missing key fields
 fails honestly (UPSTREAM_BROKEN / EMPTY_RESULT); HTML body text is never used
 to fabricate structured fields.
 
-Pagination contract (P1-a, 2026-12-03): the anonymous SSR page carries only the
+Pagination contract: the anonymous SSR page carries only the
 first screen and exposes **no** cursor, and the site's own continuation
 endpoint (``POST https://api.xiaoyuzhoufm.com/v1/episode/list``) answers
 anonymous callers with HTTP 401. So asking for more than the first screen is
@@ -26,7 +26,7 @@ _PODCAST_PATH = re.compile(r"^/podcast/([^/?#]+)/?$")
 _EPISODE_PATH = re.compile(r"^/episode/([^/?#]+)/?$")
 _HOSTS = {"xiaoyuzhoufm.com", "www.xiaoyuzhoufm.com"}
 
-# 翻页不支持的固定口径（P1-a）：detail 以 pagination_unsupported 开头，便于
+# 翻页不支持的固定口径：detail 以 pagination_unsupported 开头，便于
 # 调用方按子类型判断，同时把「为什么」和「已拿到的部分在哪看」写在同一条里。
 PAGINATION_UNSUPPORTED = (
     "pagination_unsupported: 小宇宙分页需要登录——匿名 POST "
@@ -135,7 +135,7 @@ def parse_podcast_payload(url, data):
     # B3 触面诊断：SSR 只给首屏 episode 列表。当声明总数大于本次返回条数时，
     # 说明还有没拿到的单集（可能因首屏截断，也可能是付费集/隐藏集不可见），
     # 如实记录差值，不再让读者以为「这就是全部」。
-    # 翻页本体不做（P1-a 结论）：站点分页走 api.xiaoyuzhoufm.com/v1/episode/list
+    # 翻页本体不做：站点分页走 api.xiaoyuzhoufm.com/v1/episode/list
     # + loadMoreKey，匿名实测 HTTP 401，页面 SSR 既不带 cursor 也不认 ?page=N，
     # 所以匿名没有第二条路；要翻页只能用户自带 access token（本通道不实现）。
     missing = max(0, declared_count - len(episodes)) if declared_count is not None else None

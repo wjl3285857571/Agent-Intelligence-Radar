@@ -38,7 +38,7 @@ case "$URL" in
     ;;
 esac
 
-# The URL and the answer cap reach the script only through staged files (S1).
+# The URL and the answer cap reach the script only through staged files.
 # The quoted heredoc the sed pipeline used to need is gone: nothing in the JS
 # source is substituted any more, and the cap is handed to page.evaluate as an
 # argument instead of a placeholder token.

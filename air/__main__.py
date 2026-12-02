@@ -266,7 +266,7 @@ def main():
                         watermark_store=watermarks, max_pages=args.max_pages,
                         diagnostics=diagnostics)
             elif args.platform in login_gated_platforms():
-                # 登录骨架批：未登录/无桥时这里抛 NEED_CREDENTIAL（detail 带登录
+                # 登录态搜索通道：未登录/无桥时这里抛 NEED_CREDENTIAL / NEED_CONFIG（detail 带登录
                 # 地址），由下面的错误分支打印，绝不输出空结果冒充「搜不到」。
                 warnings = []
                 candidates, dropped, channel = discover_account_search(

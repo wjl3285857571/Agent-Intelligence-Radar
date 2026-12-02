@@ -1,7 +1,7 @@
 #!/bin/bash
-# AIR Douyin session bridge (P2-5): network-response interception through the
+# AIR Douyin session bridge: network-response interception through the
 # logged-in douyin.com tab in Ego Lite (channel `douyin_ego`, first in the
-# `search_douyin` chain, ahead of the P2-3 DOM bridge). Contract:
+# `search_douyin` chain, ahead of the DOM bridge). Contract:
 #
 #   argv[1]  search URL (https://www.douyin.com/search/<keyword>) — the ONLY
 #            real navigation.
@@ -36,7 +36,7 @@ case "$URL" in
     ;;
 esac
 
-# The URL reaches the script only through the staged file (S1); see
+# The URL reaches the script only through the staged file; see
 # bridge_common.sh for why env/argv/stdin cannot carry it.
 DIR=$(air_input_dir) || {
   echo '{"error_class":"INPUT_ERROR","reason":"bridge_input_stage_failed"}'

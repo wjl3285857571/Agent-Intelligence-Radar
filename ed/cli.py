@@ -10,8 +10,7 @@
     ed verify  --workdir <目录>               校验
     ed run     <输入> --out <md>              全流程
 
-模型不锁死：默认走 `hermes -z`，用宿主当前配置的默认模型。
-换模型用 --runner 换实现，见 ed/runner.py。
+模型不锁死：自动探测 OpenAI 兼容端点或外部 CLI，也可以用 --runner 显式指定，见 ed/runner.py。
 """
 
 import argparse
@@ -28,10 +27,10 @@ from .distill.stage1 import run_stage1, verify_stage1
 from .distill.stage2 import run_stage2, snap_basis_to_sources, verify_stage2
 from .ingest.base import Document, load
 from .render.document import render
-from .runner import (CommandRunner, FileRunner, HermesRunner,  # noqa: E402
+from .runner import (CommandRunner, FileRunner,  # noqa: E402
                      OpenAICompatibleRunner, Runner, RunnerError)
 
-DEFAULT_MEM_DIR = os.path.expanduser("~/.hermes/memories")
+DEFAULT_MEM_DIR = os.path.expanduser(os.environ.get("ED_MEM_DIR", ""))
 
 DEPTH_HINT = {
     "quick": "精简。只给最关键的 3-5 条洞察，不要长篇。",
@@ -41,10 +40,8 @@ DEPTH_HINT = {
 
 
 def _detect_runner(args) -> Runner:
-    """自动选通道：Hermes → OpenAI 兼容 → 常见 CLI。"""
+    """自动选通道：OpenAI 兼容 → 常见 CLI。"""
     import shutil
-    if shutil.which("hermes"):
-        return HermesRunner(timeout=args.timeout)
     if get_env(getattr(args, "api_key_env", "OPENAI_API_KEY")):
         return OpenAICompatibleRunner(
             base_url=getattr(args, "base_url", "https://api.openai.com/v1"),
@@ -59,19 +56,16 @@ def _detect_runner(args) -> Runner:
         if shutil.which(binary):
             return CommandRunner(template, timeout=args.timeout)
     raise RunnerError(
-        "没有可用的模型通道。三选一：\n"
-        "  1) 装 Hermes：--runner hermes\n"
-        "  2) 用任意 CLI：--runner command --command '[\"claude\",\"-p\",\"{prompt}\"]'\n"
-        "  3) 用 OpenAI 兼容端点：--runner openai --base-url ... --model ... "
-        "（key 放 OPENAI_API_KEY）")
+        "没有可用的模型通道。二选一：\n"
+        "  1) 用 OpenAI 兼容端点：--runner openai --base-url ... --model ... "
+        "（key 放 OPENAI_API_KEY）\n"
+        "  2) 用任意 CLI：--runner command --command '[\"claude\",\"-p\",\"{prompt}\"]'")
 
 
 def make_runner(args) -> Runner:
     kind = getattr(args, "runner", "auto")
     if kind == "auto":
         runner = _detect_runner(args)
-    elif kind == "hermes":
-        runner = HermesRunner(timeout=args.timeout)
     elif kind == "openai":
         key_env = getattr(args, "api_key_env", "OPENAI_API_KEY")
         key = get_env(key_env)
@@ -708,7 +702,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     def common(p):
         p.add_argument("--runner", default="auto",
-                       choices=["auto", "hermes", "openai", "command", "file"])
+                       choices=["auto", "openai", "command", "file"])
         p.add_argument("--command", default=None,
                        help="command runner 的命令模板（JSON 数组），file runner 的结果文件路径")
         p.add_argument("--base-url", default=os.environ.get(
@@ -854,7 +848,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--max-frames", type=int, default=12)
     p.add_argument("--outdir")
     p.add_argument("--cookies", action="store_true",
-                   help="允许读取 Hermes 浏览器 profile 的 cookie（默认不用）")
+                   help="允许读取 ED_BROWSER_PROFILE 指定浏览器 profile 的 cookie（默认不用）")
     p.set_defaults(func=cmd_frames)
 
     p = sub.add_parser("run", help="全流程")

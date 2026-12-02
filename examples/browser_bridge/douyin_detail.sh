@@ -1,5 +1,5 @@
 #!/bin/bash
-# AIR Douyin detail bridge (优化轮 O3): network-response interception through
+# AIR Douyin detail bridge: network-response interception through
 # the logged-in douyin.com tab in Ego Lite (channel `douyin_detail`).
 #
 #   argv[1]  video URL (https://www.douyin.com/video/<aweme_id>) — the ONLY
@@ -11,7 +11,7 @@
 #      "blocked":false,"truncated":false,"complete":true,"captured":N}
 #   or     {"error_class":"...","reason":"..."}
 #
-# Interception-first (优化轮 O3 尖峰实测结论): CDP `Network.enable` is turned on
+# Interception-first: CDP `Network.enable` is turned on
 # BEFORE navigation, so the page's own detail request is seen;
 # `Network.getResponseBody` reads the JSON the page already fetched for
 # /aweme/v1/web/aweme/detail/ (URL whitelist — nothing else is read). The page's
@@ -36,7 +36,7 @@ case "$URL" in
     ;;
 esac
 
-# The URL reaches the script only through the staged file (S1); see
+# The URL reaches the script only through the staged file; see
 # bridge_common.sh for why env/argv/stdin cannot carry it.
 DIR=$(air_input_dir) || {
   echo '{"error_class":"INPUT_ERROR","reason":"bridge_input_stage_failed"}'

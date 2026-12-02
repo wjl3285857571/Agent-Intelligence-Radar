@@ -32,7 +32,7 @@ def _session_search(url, params):
 
 def douyin_callables(query):
     """Chain callables for ``search_douyin``: the Ego session channel first,
-    the P2-3 DOM bridge channel second (registry order decides the chain)."""
+    the DOM bridge channel second (registry order decides the chain)."""
     from .site_search import _browser_search, _search_url
     url = _search_url("douyin", query)
     return {

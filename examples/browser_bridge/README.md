@@ -184,7 +184,7 @@ on stderr — naming what is missing and both overrides — and exits 127.
 **Ego Lite is one reference implementation among others, not a hard
 dependency**: nothing in the scripts or the Python side assumes it.
 
-## Keyword search bridge for Douyin / Xiaohongshu (P2-3)
+## Keyword search bridge for Douyin / Xiaohongshu
 
 `keyword_search.sh` extends the same contract to keyword discovery on
 douyin.com and xiaohongshu.com. It dispatches on the URL host, drives whichever
@@ -213,7 +213,7 @@ This bridge does not perform login, read cookies, or fill credentials; it only
 reads the public search result page that the already-authenticated browser
 profile renders.
 
-## Douyin session bridge (P2-5)
+## Douyin session bridge
 
 `douyin_session.sh` implements the `douyin_ego` channel: it opens the douyin.com
 search page in the browser's own logged-in Ego Lite tab, injects read-only
@@ -240,7 +240,7 @@ the primary path (interception-first); shadow-DOM extraction via
 
 ### X DOM timeline bridge (`x_timeline.sh`)
 
-Implements the `x_timeline_browser` channel contract from P2-2: it renders
+Implements the `x_timeline_browser` channel contract: it renders
 the logged-in profile page and scrapes the visible tweets into the
 `{"complete":true,"tweets":[...]}` payload (tweet id/text/time/author from
 the DOM). Configure it directly as the channel driver (`_command` splits the
@@ -285,7 +285,7 @@ HTTP 429 `RATE_LIMITED` (one backoff, one retry), zero captured responses
 `UPSTREAM_BROKEN` (`no_search_response_captured`), and a captured response
 that parses to zero tweets `EMPTY_RESULT`.
 
-## Douyin detail bridge (优化轮 O3)
+## Douyin detail bridge
 
 `douyin_detail.sh` implements the `douyin_detail` channel: it opens one
 douyin video page in the logged-in Ego Lite tab, turns on CDP
@@ -304,7 +304,7 @@ The bridge never replays or rewrites a request, reads no cookie, performs no
 login and solves no challenge. It runs its own TaskSpace page, so it can be
 configured next to the discovery bridge (`AIR_BROWSER_CMD`).
 
-## Weibo guest bridge (批二-1)
+## Weibo guest bridge
 
 `weibo_guest.sh` implements the `weibo_guest` channel: it opens the m.weibo.cn
 search page in Ego Lite **as a guest** (no login), turns on CDP
@@ -394,5 +394,4 @@ python -m air discover zhihu --query "分布式系统" --json
 - **`complete` is mandatory.** A bridge that omits `complete` (or sends `complete: false`) is rejected as `truncated_text` by design — never report a fragment as full text.
 - **Some browser CLIs write their output to stderr.** Capture both streams (`2>&1`) and print only the JSON line, otherwise the driver sees empty stdout.
 - **Wait for hydration.** Single-page apps render the body after the initial HTML; wait for the content selector before extracting, then read the first article/container instead of the whole page.
-- **`ego.mjs` argument flaw (known defect, fix not approved — 2026-11-30):** `process.argv.at(-1)` returns the script path itself when no URL argument is given, so the missing-URL guard never fires and the configured bridge gets a wrong "URL". 已知缺陷，未获批准不做修复。
 

@@ -24,7 +24,7 @@ class PlatformError(RuntimeError):
 
 
 # ---------------------------------------------------------------------------
-# 原始 HTTP 请求计数（B8）
+# 原始 HTTP 请求计数
 #
 # 只统计**本进程真实发出的 urllib 请求**：`http_json` 与各通道自己调
 # `urllib.request.urlopen` 的地方都过这里（调用点显式 `note_http_request`）。

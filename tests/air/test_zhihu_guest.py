@@ -63,8 +63,9 @@ def test_registry_adds_zhihu_guest_channel_and_keeps_siblings():
         "kind": "fetch",
         "channels": [
             {"id": "zhihu_guest", "probe": "none",
-             "params": {"command_env": "AIR_BROWSER_CMD", "min_interval_ms": 5000,
-                        "max_answers": 10}},
+             "params": {"command_env": "AIR_BROWSER_CMD_ZHIHU_GUEST",
+                        "fallback_command_env": "AIR_BROWSER_CMD",
+                        "min_interval_ms": 5000, "max_answers": 10}},
         ],
     }
     # Registry only grows: the batch2-1 weibo channel keeps its exact shape.
@@ -215,7 +216,8 @@ def test_fetch_zhihu_channel_runs_through_registry_chain(monkeypatch, tmp_path):
             QUESTION_URL, params)),
     }, health=HealthStore(tmp_path / "health.json"))
     assert outcome.used_channel == "zhihu_guest"
-    assert seen_params.get("command_env") == "AIR_BROWSER_CMD"
+    assert seen_params.get("command_env") == "AIR_BROWSER_CMD_ZHIHU_GUEST"
+    assert seen_params.get("fallback_command_env") == "AIR_BROWSER_CMD"
     assert seen_params.get("min_interval_ms") == 5000
     assert seen_params.get("max_answers") == 10
 

@@ -21,8 +21,8 @@ from ..ingest.base import Document
 from ..runner import Runner, parse_json_loose
 from .stage1 import anchor_hit
 
-TEMPLATE_DIR = os.path.join(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))), "templates")
+TEMPLATE_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
 
 # 和 templates/narrate_system.md 里的 1200–2500 字保持一致。
 # 只留痕、不拦截：超长不丢内容，但编排者要能看见。

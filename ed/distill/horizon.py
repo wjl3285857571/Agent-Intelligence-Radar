@@ -71,7 +71,8 @@ def horizon_prompt(workdir: str) -> str:
         prefix = f"[{level}] " if level else ""
         lines.append(f"{i}. {prefix}{why}")
 
-    ctx = Context.from_dir(os.path.expanduser("~/.hermes/memories"))
+    mem_dir = os.environ.get("ED_MEM_DIR", "").strip()
+    ctx = Context.from_dir(os.path.expanduser(mem_dir)) if mem_dir else Context()
     text = SYSTEM.replace("{profile}", ctx.render())
     text += "\n## 待分档的条目\n\n" + "\n".join(lines) + "\n"
     return text

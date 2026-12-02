@@ -1,5 +1,5 @@
 #!/bin/bash
-# AIR 登录态搜索桥（登录骨架批）—— 骨架，**未真验**。
+# AIR 登录态搜索桥（知乎 / 雪球 / Reddit）。
 #
 # 覆盖三家（与 air/discover/account_search.py 的 SPECS 同序）：
 #   zhihu_search   https://www.zhihu.com/search?type=content&q=<kw>
@@ -41,7 +41,7 @@ case "$URL" in
     ;;
 esac
 
-# The URL reaches the script only through the staged file (S1); see
+# The URL reaches the script only through the staged file; see
 # bridge_common.sh for why env/argv/stdin cannot carry it.
 DIR=$(air_input_dir) || {
   echo '{"error_class":"INPUT_ERROR","reason":"bridge_input_stage_failed"}'
