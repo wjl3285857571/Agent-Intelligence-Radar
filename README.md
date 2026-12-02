@@ -31,7 +31,7 @@ A.I.R (Agent Intelligence Radar) is a web-wide intelligence tool built for AI ag
 
 | You have | You say to your agent | You get |
 |---|---|---|
-| A **topic** ("agent memory systems") | "Search for agent memory systems" | A synthesis of what the whole result set says + a ranked list |
+| A **topic** ("agent memory systems") | "Search ＊＊＊ (a topic) for me" | A synthesis of what the whole result set says + a ranked list |
 | A **link / book / paper / video** (for **humans** to read) | "Distill this for me" | A readable distillation |
 | The same, when you want **an AI to reason over it** | "Distill this one for AI" | On-demand extra **insight distillation** (`<name>-洞察版.md`): structured index + atomic insights anchored to verbatim quotes, block/chapter locations, and stable IDs |
 
@@ -63,7 +63,7 @@ Outputs land in `runs/<run_id>/`: staged source/chunks, Markdown artifacts, and 
 
 Once A.I.R is installed as a skill, day-to-day use needs no commands at all — just say it in plain words:
 
-- "Search for agent memory systems" → it runs the search and hands you the synthesis and the ranked list
+- "Search ＊＊＊ (a topic) for me" → it runs the search and hands you the synthesis and the ranked list
 - "Distill this for me: <link>" → it runs the distillation and first tells you what the piece says
 - "Distill this paper for AI" → it additionally produces the insights edition
 
