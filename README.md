@@ -100,7 +100,7 @@ The command table below is a reference for standalone CLI mode and for developer
 
 - **No login needed**: X threads & long-form (via public syndication), RSS, GitHub, V2EX, Bilibili search, Weibo guest API, Xiaoyuzhou public pages, generic web reading.
 - **Login needed**: X timeline/topic search, Douyin, Xiaohongshu, Zhihu, Weibo detail, Zhihu/Xueqiu/Reddit search. These return `NEED_CREDENTIAL` when not logged in — never a fake empty result.
-- **Not implemented** (documented honestly rather than faked): Xiaoyuzhou pagination, LinkedIn, BOSS Zhipin, Facebook, Instagram.
+- **Not yet supported**: Xiaoyuzhou pagination, LinkedIn, BOSS Zhipin, Facebook, Instagram. These are simply not wired up yet — if you can bring one of them online, contributions are very welcome: email me (address at the end of this README) or open a PR.
 
 The full matrix — including which channels need a browser, which need an API key, and what is deliberately unsupported — lives in [`air/README.md`](air/README.md).
 
@@ -153,4 +153,4 @@ MIT — see [LICENSE](LICENSE). © 2026 LeoooWan
 
 ## Feedback & security reports
 
-Suggestions, bug reports and ideas are welcome by email: **wjl3285857571@gmail.com**. Please report security issues by email as well, instead of opening a public issue.
+Suggestions, bug reports and ideas are welcome by email: **wjl3285857571@gmail.com**. Please report security issues by email as well, instead of opening a public issue. And if you know how to wire up one of the not-yet-supported platforms (Xiaoyuzhou pagination, LinkedIn, BOSS Zhipin, Facebook, Instagram), you are very welcome to help bring it online.

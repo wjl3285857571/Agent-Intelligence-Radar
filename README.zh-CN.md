@@ -100,7 +100,7 @@ X、YouTube、B 站、抖音、小红书、微博、知乎、雪球、Reddit、G
 
 - **免登录**：X 串文与长文（公开 syndication）、RSS、GitHub、V2EX、B 站搜索、微博游客态、小宇宙公开页、通用网页读取
 - **需登录**：X 时间线/话题搜索、抖音、小红书、知乎、微博详情、知乎/雪球/Reddit 搜索。未登录返回 `NEED_CREDENTIAL`，**绝不假装搜空**
-- **明确不支持**（写在文档里，而不是假装能做）：小宇宙翻页、LinkedIn、BOSS 直聘、Facebook、Instagram
+- **暂不支持**：小宇宙翻页、LinkedIn、BOSS 直聘、Facebook、Instagram。这些只是还没打通，欢迎使用者来帮忙打通——有现成实现或思路，通过文末邮箱联系我，或者直接提 PR 都行
 
 完整矩阵（哪些需要浏览器、哪些需要 key、哪些刻意不支持）见 [`air/README.md`](air/README.md)。
 
@@ -153,4 +153,4 @@ MIT，见 [LICENSE](LICENSE)。© 2026 LeoooWan
 
 ## 反馈与漏洞报告
 
-有好的建议、发现了 bug，或者想提个问题，欢迎发邮件到 **wjl3285857571@gmail.com**。涉及安全性的问题也请直接 email 我，不要公开提 issue。
+有好的建议、发现了 bug，或者想提个问题，欢迎发邮件到 **wjl3285857571@gmail.com**。涉及安全性的问题也请直接 email 我，不要公开提 issue。另外，暂不支持的那些平台（小宇宙翻页、LinkedIn、BOSS 直聘、Facebook、Instagram），如果你有办法打通，非常欢迎你来一起补上。
