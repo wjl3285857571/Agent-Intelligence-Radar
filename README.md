@@ -59,6 +59,18 @@ Outputs land in `runs/<run_id>/`: staged source/chunks, Markdown artifacts, and 
 
 ---
 
+## Everyday use: just talk to your agent
+
+Once A.I.R is installed as a skill, day-to-day use needs no commands at all — just say it in plain words:
+
+- "Search for agent memory systems" → it runs the search and hands you the synthesis and the ranked list
+- "Distill this for me: <link>" → it runs the distillation and first tells you what the piece says
+- "Distill this paper for AI" → it additionally produces the insights edition
+
+The command table below is a reference for standalone CLI mode and for developers who prefer calling it directly.
+
+---
+
 ## Design principles
 
 - **Host-first, zero model setup.** As an agent skill, A.I.R uses your host conversation's model by default — no duplicate API key required.
@@ -68,7 +80,7 @@ Outputs land in `runs/<run_id>/`: staged source/chunks, Markdown artifacts, and 
 
 ---
 
-## Commands
+## Commands (standalone CLI / developer reference)
 
 | Command | What it does |
 |---|---|
@@ -123,6 +135,8 @@ groq_api_key = "gsk_..."       # https://console.groq.com/keys
 
 Missing keys fail with `NEED_CREDENTIAL` pointing only to `~/.config/air/config.toml` (`$AIR_CONFIG` overrides the path). Text web pages and local documents require no keys at all.
 
+**How to get the two keys**: both services use email sign-up with a free tier. Register at [Supadata](https://supadata.ai) and [Groq](https://console.groq.com/keys), create an API key in each console, then simply hand the keys to your agent — it writes them into the single credentials entry above for you, once, and never asks again.
+
 ### 2. Standalone CLI mode (outside an AI agent)
 
 When running `air distill <target>` (without `--prepare`) directly in a terminal outside any AI agent host, A.I.R calls an external OpenAI-compatible endpoint. In standalone CLI mode only, configure `AIR_DISTILL_MODEL` + `OPENAI_API_KEY` (and optional `AIR_DISTILL_BASE_URL`), or set `[distill]` in `~/.config/air/config.toml`; if unconfigured, standalone CLI mode fails loudly with `NEED_CONFIG`.
@@ -136,3 +150,7 @@ When running `air distill <target>` (without `--prepare`) directly in a terminal
 ## License
 
 MIT — see [LICENSE](LICENSE). © 2026 LeoooWan
+
+## Feedback & security reports
+
+Suggestions, bug reports and ideas are welcome by email: **wjl3285857571@gmail.com**. Please report security issues by email as well, instead of opening a public issue.
