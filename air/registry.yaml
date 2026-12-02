@@ -151,7 +151,7 @@ actions:
         params:
           command_env: AIR_BROWSER_CMD_DOUYIN_DETAIL
           timeout_s: 60
-          # transcribe=true 时把媒体直链交给既有音频转写链（ed.ingest.video.transcribe，
+          # transcribe=true 时把媒体直链交给既有音频转写链（everything_distill.ingest.video.transcribe，
           # Groq 云端腿）；默认 false，只用详情页描述正文，避免额外下载与转写开销。
           transcribe: false
   search_xhs:

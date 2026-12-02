@@ -96,13 +96,13 @@ The command table below is a reference for standalone CLI mode and for developer
 
 ## Channels
 
-34 registered channels across X, YouTube, Bilibili, Douyin, Xiaohongshu, Weibo, Zhihu, Xueqiu, Reddit, GitHub, V2EX, Xiaoyuzhou, RSS and the open web.
+34 registered channels across X, YouTube, Bilibili, TikTok CN (Douyin), RedNote (Xiaohongshu), Weibo, Zhihu, Xueqiu, Reddit, GitHub, V2EX, Xiaoyuzhou, RSS and the open web.
 
 - **No login needed**: X threads & long-form (via public syndication), RSS, GitHub, V2EX, Bilibili search, Weibo guest API, Xiaoyuzhou public pages, generic web reading.
-- **Login needed**: X timeline/topic search, Douyin, Xiaohongshu, Zhihu, Weibo detail, Zhihu/Xueqiu/Reddit search. These return `NEED_CREDENTIAL` when not logged in — never a fake empty result.
+- **Login needed**: X timeline/topic search, TikTok CN (Douyin), RedNote (Xiaohongshu), Zhihu, Weibo detail, Zhihu/Xueqiu/Reddit search. These return `NEED_CREDENTIAL` when not logged in — never a fake empty result.
 - **Not yet supported**: Xiaoyuzhou pagination, LinkedIn, BOSS Zhipin, Facebook, Instagram. These are simply not wired up yet — if you can bring one of them online, contributions are very welcome: email me (address at the end of this README) or open a PR.
 
-The full matrix — including which channels need a browser, which need an API key, and what is deliberately unsupported — lives in [`air/README.md`](air/README.md).
+The full matrix — including which channels need a browser, which need an API key, and what is not yet supported — lives in [`air/README.md`](air/README.md).
 
 ---
 
@@ -117,7 +117,7 @@ The full matrix — including which channels need a browser, which need an API k
 
 **Inputs** — links or files:
 
-- **Platform content**: links from Douyin, Xiaohongshu, Bilibili, YouTube, Weibo, Zhihu, Xueqiu and Xiaoyuzhou, plus X threads and long-form posts
+- **Platform content**: links from TikTok CN (Douyin), RedNote (Xiaohongshu), Bilibili, YouTube, Weibo, Zhihu, Xueqiu and Xiaoyuzhou, plus X threads and long-form posts
 - **Web articles**: ordinary web pages and RSS articles
 - **Books, papers & documents**: EPUB, PDF, DOCX, TXT and Markdown, local files or online links (including arXiv paper pages — papers get a dedicated processing route)
 - **Video & audio**: subtitles are used when available; otherwise the media is transcribed first, then distilled
@@ -162,7 +162,7 @@ When running `air distill <target>` (without `--prepare`) directly in a terminal
 
 ## Related
 
-`ed/` is the built-in document ingestion and distillation engine that powers `air distill` and `air search` synthesis, and can also be used standalone as a deep-reading CLI (`python3 -m ed`). Local PDF/EPUB/DOCX parsing uses `ed.ingest` (some formats rely on standard system tools such as `pdftotext` when available).
+`everything_distill/` is the built-in document ingestion and distillation engine that powers `air distill` and `air search` synthesis, and can also be used standalone as a deep-reading CLI (`python3 -m everything_distill`). Local PDF/EPUB/DOCX parsing uses `everything_distill.ingest` (some formats rely on standard system tools such as `pdftotext` when available).
 
 ## License
 
@@ -170,4 +170,4 @@ MIT — see [LICENSE](LICENSE). © 2026 LeoooWan
 
 ## Feedback & security reports
 
-Suggestions, bug reports and ideas are welcome by email: **wjl3285857571@gmail.com**. Please report security issues by email as well, instead of opening a public issue. And if you know how to wire up one of the not-yet-supported platforms (Xiaoyuzhou pagination, LinkedIn, BOSS Zhipin, Facebook, Instagram), you are very welcome to help bring it online.
+Suggestions, bug reports and ideas are welcome by email: **wjl3285857571@gmail.com**. Please report security issues by email as well, instead of opening a public issue. And if you'd like to help wire up one of the not-yet-supported platforms (Xiaoyuzhou pagination, LinkedIn, BOSS Zhipin, Facebook, Instagram), you are very welcome to join in and bring it online.

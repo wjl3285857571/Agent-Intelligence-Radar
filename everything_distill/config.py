@@ -2,7 +2,7 @@
 
 查找顺序（先命中先用）：
     1. 环境变量 `ED_ENV_FILE` 指定的文件（显式覆盖）
-    2. 项目根目录的 .env（即 ed/ 的上一级）
+    2. 项目根目录的 .env（即 everything_distill/ 的上一级）
     3. 当前工作目录的 .env（从别处运行时也能用）
     4. 进程环境变量
 """
@@ -53,7 +53,7 @@ def _load_air_credentials() -> Dict[str, str]:
 
 
 def project_root() -> str:
-    """项目根目录：ed/config.py -> ed/ -> 根。"""
+    """项目根目录：everything_distill/config.py -> everything_distill/ -> 根。"""
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 

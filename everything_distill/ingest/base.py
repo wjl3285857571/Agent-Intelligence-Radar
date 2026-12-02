@@ -1049,7 +1049,7 @@ def load_xhs(url: str) -> Document:
     if tags:
         parts.append("标签：" + " ".join("#" + t for t in tags))
     if r.get("video_url"):
-        parts.append("[含视频；视频内容用 `python3 -m ed transcript <链接>` 转逐字稿]")
+        parts.append("[含视频；视频内容用 `python3 -m everything_distill transcript <链接>` 转逐字稿]")
     text = "\n\n".join(parts).strip()
     if not text:
         raise ValueError(
@@ -1470,7 +1470,7 @@ def load(path: str) -> Document:
         src = Source(kind="text", origin=path, title=os.path.basename(path))
     elif ext in VIDEO_EXT:
         raise ValueError(
-            "媒体文件需要先转成逐字稿。用 ed.ingest.video.transcribe()。"
+            "媒体文件需要先转成逐字稿。用 everything_distill.ingest.video.transcribe()。"
         )
     else:
         raise ValueError(f"暂不支持的格式：{ext}")

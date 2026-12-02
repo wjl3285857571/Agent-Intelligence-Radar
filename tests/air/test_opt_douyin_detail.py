@@ -165,7 +165,7 @@ def test_fetch_passes_through_the_bridges_declared_error_class(monkeypatch, tmp_
 
 
 def test_transcribe_enabled_hands_the_media_to_the_existing_asr_chain(monkeypatch, tmp_path):
-    """transcribe=true 时，媒体直链交给 ed.ingest.video.transcribe（既有音频转写链）。"""
+    """transcribe=true 时，媒体直链交给 everything_distill.ingest.video.transcribe（既有音频转写链）。"""
     import air.fetch.douyin as douyin_module
 
     seen = {}
@@ -187,7 +187,7 @@ def test_transcribe_enabled_hands_the_media_to_the_existing_asr_chain(monkeypatc
 
 def test_transcribe_media_accepts_the_cloud_asr_return_shape(monkeypatch, tmp_path):
     """Groq returns raw_text/segments, not the local leg's text key."""
-    import ed.ingest.video as video
+    import everything_distill.ingest.video as video
     import air.fetch.douyin as douyin_module
 
     media = tmp_path / "douyin_media.mp4"

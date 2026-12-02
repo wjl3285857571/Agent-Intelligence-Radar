@@ -35,7 +35,7 @@ def _prepare(monkeypatch):
 
 def test_timeout_is_bounded_and_reported_as_timeout(monkeypatch, tmp_path):
     _prepare(monkeypatch)
-    fake = _fake_run(subprocess.TimeoutExpired(cmd=["ed"], timeout=600))
+    fake = _fake_run(subprocess.TimeoutExpired(cmd=["everything_distill"], timeout=600))
     monkeypatch.setattr(pipeline.subprocess, "run", fake)
 
     with pytest.raises(pipeline.PipelineError) as caught:
@@ -50,7 +50,7 @@ def test_timeout_is_bounded_and_reported_as_timeout(monkeypatch, tmp_path):
 def test_timeout_is_configurable_through_the_environment(monkeypatch, tmp_path):
     _prepare(monkeypatch)
     monkeypatch.setenv("AIR_DISTILL_TIMEOUT_S", "42")
-    fake = _fake_run(subprocess.TimeoutExpired(cmd=["ed"], timeout=42))
+    fake = _fake_run(subprocess.TimeoutExpired(cmd=["everything_distill"], timeout=42))
     monkeypatch.setattr(pipeline.subprocess, "run", fake)
 
     with pytest.raises(pipeline.PipelineError) as caught:
@@ -73,7 +73,7 @@ def test_failure_detail_carries_the_redacted_stderr_tail(monkeypatch, tmp_path):
         [f"noise line {index}" for index in range(50)]
         + ["HTTP 402 insufficient_balance: account is empty"]
     )
-    fake = _fake_run(subprocess.CalledProcessError(3, ["ed"], output="", stderr=stderr))
+    fake = _fake_run(subprocess.CalledProcessError(3, ["everything_distill"], output="", stderr=stderr))
     monkeypatch.setattr(pipeline.subprocess, "run", fake)
 
     with pytest.raises(pipeline.PipelineError) as caught:
@@ -115,6 +115,6 @@ def test_the_error_class_maps_back_to_upstream_broken(monkeypatch, tmp_path):
 
 def _fail_with(stderr):
     def fake(command, **kwargs):
-        raise subprocess.CalledProcessError(1, ["ed"], output="", stderr=stderr)
+        raise subprocess.CalledProcessError(1, ["everything_distill"], output="", stderr=stderr)
 
     return fake

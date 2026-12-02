@@ -12,15 +12,15 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from ed.context.profile import Context, extract_quotes  # noqa: E402
-from ed.distill.stage1 import (anchor_hit, claimed_count,  # noqa: E402
+from everything_distill.context.profile import Context, extract_quotes  # noqa: E402
+from everything_distill.distill.stage1 import (anchor_hit, claimed_count,  # noqa: E402
                                normalize, parse_receipts, verify_stage1)
-from ed.distill.stage2 import verify_stage2  # noqa: E402
-from ed.ingest.base import (Block, Document, build_blocks,  # noqa: E402
+from everything_distill.distill.stage2 import verify_stage2  # noqa: E402
+from everything_distill.ingest.base import (Block, Document, build_blocks,  # noqa: E402
                             effective_words, html_to_text, split_paragraphs)
-from ed.render.document import render  # noqa: E402
-from ed.runner import parse_json_loose  # noqa: E402
-from ed.schema import Basis, Insight, Locator, Source, Stage1, Stage2  # noqa: E402
+from everything_distill.render.document import render  # noqa: E402
+from everything_distill.runner import parse_json_loose  # noqa: E402
+from everything_distill.schema import Basis, Insight, Locator, Source, Stage1, Stage2  # noqa: E402
 
 
 # ---------------------------------------------------------------- 输入层
@@ -73,7 +73,7 @@ class TestIngest(unittest.TestCase):
 
     def test_pdf_paper_headings_promoted(self):
         """论文 PDF 的章节行没有标记，要认出来提升成标题，切块才能按章断开。"""
-        from ed.ingest.base import promote_pdf_headings
+        from everything_distill.ingest.base import promote_pdf_headings
         text = ("Abstract\n\nSome text.\n\nIntroduction\n\nMore text.\n\n"
                 "3 Model Architecture\n\nDetails here.\n\n3.1 Encoder\n\nEncoder.\n\n"
                 "Conclusion\n\nDone.")
@@ -87,7 +87,7 @@ class TestIngest(unittest.TestCase):
 
     def test_pdf_non_paper_untouched(self):
         """不是论文就原样返回，不能把正文行误判成标题。"""
-        from ed.ingest.base import promote_pdf_headings
+        from everything_distill.ingest.base import promote_pdf_headings
         text = "第一章 开始\n\n这是小说正文。\n\n第二章 继续\n\n又是正文。"
         out, is_paper = promote_pdf_headings(text)
         self.assertFalse(is_paper)
@@ -95,7 +95,7 @@ class TestIngest(unittest.TestCase):
 
     def test_pdf_needs_at_least_three_sections(self):
         """只命中一两个章节词时不动手，避免误伤。"""
-        from ed.ingest.base import promote_pdf_headings
+        from everything_distill.ingest.base import promote_pdf_headings
         text = "Introduction\n\n正文。\n\n随便一段话。"
         out, is_paper = promote_pdf_headings(text)
         self.assertFalse(is_paper)
@@ -324,31 +324,31 @@ class TestSelect(unittest.TestCase):
     """第二段之前的机械筛选。"""
 
     def _mk(self, n, block=1, types=None):
-        from ed.schema import Insight, Locator
+        from everything_distill.schema import Insight, Locator
         types = types or ["other"] * n
         return [Insight(id=f"I{i}", claim=f"c{i}", support="s",
                         locator=Locator(block=block), type=types[i % len(types)])
                 for i in range(n)]
 
     def test_below_limit_keeps_all(self):
-        from ed.schema import Source, Stage1
-        from ed.distill.select import select
+        from everything_distill.schema import Source, Stage1
+        from everything_distill.distill.select import select
         s1 = Stage1(source=Source(kind="t", origin="o", title="t"), insights=self._mk(5))
         r = select(s1, max_total=200)
         self.assertEqual(r["保留"] if "保留" in r else len(r["insights"]), 5)
         self.assertEqual(r["dropped"], 0)
 
     def test_over_limit_respects_max(self):
-        from ed.schema import Source, Stage1
-        from ed.distill.select import select
+        from everything_distill.schema import Source, Stage1
+        from everything_distill.distill.select import select
         s1 = Stage1(source=Source(kind="t", origin="o", title="t"), insights=self._mk(500))
         r = select(s1, max_total=100)
         self.assertLessEqual(len(r["insights"]), 100)
 
     def test_every_block_gets_at_least_one(self):
         """保住覆盖 —— 不能为了控总量把某些块全砍掉。"""
-        from ed.schema import Source, Stage1
-        from ed.distill.select import select
+        from everything_distill.schema import Source, Stage1
+        from everything_distill.distill.select import select
         items = []
         for blk in range(1, 21):
             items.extend(self._mk(10, block=blk))
@@ -358,8 +358,8 @@ class TestSelect(unittest.TestCase):
         self.assertEqual(blocks, set(range(1, 21)), "有块被完全砍掉了")
 
     def test_priority_prefers_principle_over_case(self):
-        from ed.schema import Insight, Locator, Source, Stage1
-        from ed.distill.select import select
+        from everything_distill.schema import Insight, Locator, Source, Stage1
+        from everything_distill.distill.select import select
         items = [
             Insight(id="A", claim="case", support="s", locator=Locator(block=1), type="case"),
             Insight(id="B", claim="principle", support="s", locator=Locator(block=1), type="principle"),
@@ -369,8 +369,8 @@ class TestSelect(unittest.TestCase):
         self.assertEqual(r["insights"][0].id, "B")
 
     def test_output_sorted_by_block(self):
-        from ed.schema import Insight, Locator, Source, Stage1
-        from ed.distill.select import select
+        from everything_distill.schema import Insight, Locator, Source, Stage1
+        from everything_distill.distill.select import select
         items = [
             Insight(id="X", claim="c", support="s", locator=Locator(block=50), type="principle"),
             Insight(id="Y", claim="c", support="s", locator=Locator(block=3), type="case"),
@@ -383,7 +383,7 @@ class TestSelect(unittest.TestCase):
 class TestPackageLayout(unittest.TestCase):
     """相对导入不能越级。
 
-    这类错误只在 `python3 -m ed` 时暴露（直接 import 反而正常），
+    这类错误只在 `python3 -m everything_distill` 时暴露（直接 import 反而正常），
     所以必须用测试守住 —— 之前就因为 workspace.py 里两处 `..` 越级
     导致 CLI 完全跑不起来。
     """
@@ -391,22 +391,22 @@ class TestPackageLayout(unittest.TestCase):
     def test_relative_imports_have_exact_depth(self):
         """相对导入的点数不能超过文件层级（越顶会炸），兄弟导入（层级-1 点）合法。
 
-        模块 `ed/ingest/video.py`（层级 2）里：
-          from .invidious import x  → ed.ingest.invidious（同包兄弟，1 点，合法）
-          from ..schema import x    → ed.schema（上一级，2 点，合法）
+        模块 `everything_distill/ingest/video.py`（层级 2）里：
+          from .invidious import x  → everything_distill.ingest.invidious（同包兄弟，1 点，合法）
+          from ..schema import x    → everything_distill.schema（上一级，2 点，合法）
           from ...x import x        → 越过 ed 顶层，运行时 ValueError，必须拦下
         欠级不会炸（只是引到别的包），不在静态检查范围。
         """
         import re
         bad = []
-        ed_root = os.path.join(ROOT, "ed")
+        ed_root = os.path.join(ROOT, "everything_distill")
         for root, dirs, files in os.walk(ed_root):
             dirs[:] = [d for d in dirs if d != "__pycache__"]
             for f in files:
                 if not f.endswith(".py"):
                     continue
                 p = os.path.join(root, f)
-                # ed/ 下第 1 层用 "."，第 2 层用 ".."，以此类推
+                # everything_distill/ 下第 1 层用 "."，第 2 层用 ".."，以此类推
                 rel = os.path.relpath(p, ed_root)
                 depth = rel.count(os.sep) + 1
                 try:
@@ -425,15 +425,15 @@ class TestPackageLayout(unittest.TestCase):
         self.assertEqual(bad, [], "相对导入层级不对：\n" + "\n".join(bad))
 
     def test_cli_imports_cleanly(self):
-        """以包的方式导入（等同 python3 -m ed 的加载路径）。"""
+        """以包的方式导入（等同 python3 -m everything_distill 的加载路径）。"""
         import importlib
-        importlib.import_module("ed.cli")
-        importlib.import_module("ed.workspace")
-        importlib.import_module("ed.distill.stage1")
-        importlib.import_module("ed.distill.stage2")
-        importlib.import_module("ed.render.document")
-        importlib.import_module("ed.ingest.base")
-        importlib.import_module("ed.ingest.video")
+        importlib.import_module("everything_distill.cli")
+        importlib.import_module("everything_distill.workspace")
+        importlib.import_module("everything_distill.distill.stage1")
+        importlib.import_module("everything_distill.distill.stage2")
+        importlib.import_module("everything_distill.render.document")
+        importlib.import_module("everything_distill.ingest.base")
+        importlib.import_module("everything_distill.ingest.video")
 
 
 class TestRunner(unittest.TestCase):
@@ -455,7 +455,7 @@ class TestTranscriptCleaner(unittest.TestCase):
     """[HH:MM:SS] 清洗合并器。"""
 
     def test_punctuated_merges_by_sentence(self):
-        from ed.ingest.transcript import parse_cues, merge_to_lines, format_lines
+        from everything_distill.ingest.transcript import parse_cues, merge_to_lines, format_lines
         cues = [(0.0, 2.0, "大家好。"), (2.5, 5.0, "今天讲一个"),
                 (5.2, 8.0, "重要的话题。"), (8.5, 11.0, "第二句开头")]
         lines = merge_to_lines(cues)
@@ -465,7 +465,7 @@ class TestTranscriptCleaner(unittest.TestCase):
         self.assertTrue(lines[0]["text"].endswith("。"))
 
     def test_no_punct_merges_to_target_span(self):
-        from ed.ingest.transcript import parse_cues, merge_to_lines
+        from everything_distill.ingest.transcript import parse_cues, merge_to_lines
         cues = [(float(i), float(i) + 2.0, f"词块{i}") for i in range(12)]
         lines = merge_to_lines(cues, target_span=8.0, max_span=10.0)
         for l in lines:
@@ -473,7 +473,7 @@ class TestTranscriptCleaner(unittest.TestCase):
 
     def test_never_splits_inside_cue(self):
         """无标点 Cue 不许在内部截断。"""
-        from ed.ingest.transcript import merge_to_lines
+        from everything_distill.ingest.transcript import merge_to_lines
         cues = [(0.0, 6.0, "这是一个完整语义块不能被截断"),
                 (6.0, 12.0, "第二个块也保持完整"),
                 (12.0, 18.0, "第三个块同样")]
@@ -484,7 +484,7 @@ class TestTranscriptCleaner(unittest.TestCase):
             self.assertIn(full, texts)
 
     def test_rolling_dupes_removed(self):
-        from ed.ingest.transcript import _strip_rolling_dupes
+        from everything_distill.ingest.transcript import _strip_rolling_dupes
         cues = [(0.0, 2.0, "你好欢迎"), (2.0, 4.0, "你好欢迎来到"),
                 (4.0, 6.0, "你好欢迎来到本期节目")]
         out = _strip_rolling_dupes(cues)
@@ -492,7 +492,7 @@ class TestTranscriptCleaner(unittest.TestCase):
         self.assertEqual(out[0][2], "你好欢迎来到本期节目")
 
     def test_inline_tags_and_noise_stripped(self):
-        from ed.ingest.transcript import clean_transcript
+        from everything_distill.ingest.transcript import clean_transcript
         raw = """1
 00:00:01,000 --> 00:00:03,000
 <c>大家好<00:00:02.000><c>今天</c>
@@ -507,12 +507,12 @@ class TestTranscriptCleaner(unittest.TestCase):
         self.assertNotIn("♪", r["text"])
 
     def test_timestamp_format(self):
-        from ed.ingest.transcript import clean_transcript
+        from everything_distill.ingest.transcript import clean_transcript
         r = clean_transcript("1\n00:01:05,000 --> 00:01:08,000\n测试时间格式\n")
         self.assertIn("[00:01:05]", r["text"])
 
     def test_compression_stats(self):
-        from ed.ingest.transcript import clean_transcript
+        from everything_distill.ingest.transcript import clean_transcript
         cues = "\n".join(
             f"{i}\n00:{i//60:02d}:{i%60:02d},000 --> 00:{i//60:02d}:{i%60:02d},500\n重复文本{i}\n"
             for i in range(20))
@@ -551,7 +551,7 @@ class TestArxiv(unittest.TestCase):
     </article></div></body></html>"""
 
     def test_is_arxiv(self):
-        from ed.ingest.arxiv import is_arxiv
+        from everything_distill.ingest.arxiv import is_arxiv
         yes = ["1706.03762", "1706.03762v7",
                "https://arxiv.org/abs/1706.03762",
                "https://arxiv.org/pdf/1706.03762v7.pdf",
@@ -564,7 +564,7 @@ class TestArxiv(unittest.TestCase):
             self.assertFalse(is_arxiv(s), f"不应识别为 arXiv: {s}")
 
     def test_parse_arxiv_id(self):
-        from ed.ingest.arxiv import parse_arxiv_id
+        from everything_distill.ingest.arxiv import parse_arxiv_id
         cases = {
             "1706.03762v7": "1706.03762",
             "https://arxiv.org/abs/1706.03762": "1706.03762",
@@ -575,7 +575,7 @@ class TestArxiv(unittest.TestCase):
             self.assertEqual(parse_arxiv_id(raw), want, raw)
 
     def test_heading_levels_shift_up_one(self):
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         t = latexml_to_text(self.HTML)
         self.assertIn("# 1 Introduction", t)
         self.assertIn("# 3 Model", t)
@@ -583,7 +583,7 @@ class TestArxiv(unittest.TestCase):
         self.assertIn("# References", t)
 
     def test_abstract_becomes_section(self):
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         t = latexml_to_text(self.HTML)
         self.assertIn("## 摘要", t)
         self.assertIn("We propose a thing that works.", t)
@@ -591,27 +591,27 @@ class TestArxiv(unittest.TestCase):
         self.assertNotIn("Abstract\n", t)
 
     def test_page_noise_is_dropped(self):
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         t = latexml_to_text(self.HTML)
         self.assertNotIn("Report GitHub Issue", t)
         self.assertNotIn("funded by someone", t)      # 作者脚注
         self.assertNotIn("A Paper Title", t)          # 大标题已在元数据
 
     def test_math_keeps_latex_source(self):
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         t = latexml_to_text(self.HTML)
         self.assertIn("$x_{t}$", t)
 
     def test_table_cells_kept_as_markdown(self):
         """表格里是实验数字，整表丢掉会让 result 类条目写不出数字。"""
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         t = latexml_to_text(self.HTML)
         self.assertIn("Table 1: Results table.", t)
         self.assertIn("0.99", t)
         self.assertIn("| --- |", t)
 
     def test_bibliography_items_become_list(self):
-        from ed.ingest.arxiv import latexml_to_text
+        from everything_distill.ingest.arxiv import latexml_to_text
         t = latexml_to_text(self.HTML)
         self.assertIn("- ", t)
         self.assertIn("A cited paper.", t)

@@ -40,7 +40,7 @@ air distill ./book.epub --prepare                               # 本地文件
 air distill ./paper.pdf --prepare --depth deep                  # 深度展开
 ```
 
-- 管线完成：抓取/解析正文 → 写出 `source.md` → 按段落分块写入 `chunks/chunk_01.md`… → 定位内置模板（`ed/templates/brief_system.md`、`narrate_system.md`）→ 落盘 `manifest.json`（含完整溯源与 `expected_outputs.distill`）。
+- 管线完成：抓取/解析正文 → 写出 `source.md` → 按段落分块写入 `chunks/chunk_01.md`… → 定位内置模板（`everything_distill/templates/brief_system.md`、`narrate_system.md`）→ 落盘 `manifest.json`（含完整溯源与 `expected_outputs.distill`）。
 - 宿主完成：按 `manifest.json` 指向的模板与分块，用当前对话模型直接成文，写入 `expected_outputs.distill`（`<名字>-蒸馏版.md`）。
 
 ### 三、洞察蒸馏（专门给 AI 看，按需启动）
@@ -50,7 +50,7 @@ air distill ./paper.pdf --prepare --insights
 ```
 
 - **与普通蒸馏是分开的能力**：默认只出给人读的蒸馏版；只有在用户明确要求「蒸给 AI 看 / 喂给 AI 讨论、核查或推理」时，才加 `--insights` 额外启动洞察蒸馏。
-- 管线会在 `manifest.json` 里额外提供 `ed/templates/stage1_system.md`（论文同时提供 `stage1_paper.md`）以及目标路径 `expected_outputs.insights`（`<名字>-洞察版.md`）。
+- 管线会在 `manifest.json` 里额外提供 `everything_distill/templates/stage1_system.md`（论文同时提供 `stage1_paper.md`）以及目标路径 `expected_outputs.insights`（`<名字>-洞察版.md`）。
 - 宿主完成：按模板逐块提取结构表与原子洞察，每条必须锚定 **类型 / 原文位置（块号或章节） / 逐字原文依据 / 唯一 ID**，写入 `<名字>-洞察版.md`。
 
 ---
@@ -92,4 +92,4 @@ air distill ./paper.pdf --prepare --insights
 
 - 完整通道矩阵、溯源字段、每平台的登录要求：`air/README.md`
 - 浏览器桥协议（自定义适配器）：`examples/browser_bridge/README.md`
-- `ed/` 是内置的文档解析与蒸馏引擎，同时也可作为独立 CLI（`python3 -m ed`）使用
+- `everything_distill/` 是内置的文档解析与蒸馏引擎，同时也可作为独立 CLI（`python3 -m everything_distill`）使用

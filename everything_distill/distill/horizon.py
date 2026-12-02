@@ -6,9 +6,9 @@
 输入几千字、输出几十行，一分钟内能完成。
 
 用法：
-    python3 -m ed horizon-prompt --workdir runs/穷查理宝典 --out runs/穷查理宝典/_horizon_prompt.txt
+    python3 -m everything_distill horizon-prompt --workdir runs/穷查理宝典 --out runs/穷查理宝典/_horizon_prompt.txt
     # 派子 Agent 读它，结果写到 runs/穷查理宝典/_horizon.out
-    python3 -m ed collect-horizon --workdir runs/穷查理宝典
+    python3 -m everything_distill collect-horizon --workdir runs/穷查理宝典
 """
 
 from __future__ import annotations

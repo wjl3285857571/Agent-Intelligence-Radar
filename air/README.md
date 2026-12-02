@@ -5,7 +5,7 @@
 
 - 发现与抓取走注册表 `air/registry.yaml` 里的通道；一条通道失败就按链落回下一条，
   每次尝试都记进 manifest，不静默吞掉。
-- 蒸馏调用同仓库的 `ed` CLI。**仓库里没有内置默认模型**——模型和网关由你自己配，
+- 蒸馏调用同仓库的 `everything_distill` CLI。**仓库里没有内置默认模型**——模型和网关由你自己配，
   缺配置时报 `NEED_CONFIG`，错误文案直接告诉你要设哪个变量。
 - 产物只有 Markdown + JSON：不建数据库，不上传任何地方。
 
@@ -36,7 +36,7 @@ python -m air distill 某本书.epub --insights            # 再加一份洞察�
 
 | 依赖 | 必需 | 用途 | 装法 |
 |---|---|---|---|
-| Python 3.11+ | 是 | 跑 `air` 和 `ed`；配置文件读 TOML 需要 `tomllib`（3.11 起进标准库） | 系统包管理器 / pyenv / uv |
+| Python 3.11+ | 是 | 跑 `air` 和 `everything_distill`；配置文件读 TOML 需要 `tomllib`（3.11 起进标准库） | 系统包管理器 / pyenv / uv |
 | `PyYAML` | 是 | 读 `registry.yaml` 与归档 front matter | `pip install pyyaml` |
 | `yt-dlp` | 视频路线必需 | YouTube/B 站搜索与字幕 | `brew install yt-dlp`（Linux 用发行版包或 pipx） |
 | `ffmpeg` | 视频路线需要 | 音视频转码、音频转写前置 | `brew install ffmpeg` |
@@ -44,7 +44,7 @@ python -m air distill 某本书.epub --insights            # 再加一份洞察�
 | `faster-whisper` | 可选 | 本地语音转写（`local_asr` 通道） | `pip install -r requirements-optional.txt` |
 | `SUPADATA_API_KEY` / `GROQ_API_KEY` | 音视频主取料/转写凭据（非可选插件） | 视频字幕/转录与音频转写 | 统一写入 `~/.config/air/config.toml` 的 `[credentials]` 段 |
 
-> **不需要 `pip install -e .`**：本仓库没有 `pyproject.toml` / `setup.py`。`air/`、`ed/`
+> **不需要 `pip install -e .`**：本仓库没有 `pyproject.toml` / `setup.py`。`air/`、`everything_distill/`
 > 就在仓库根目录，**在仓库根目录**直接 `python -m air ...` 就能跑。
 > 只用文本类来源（RSS、网页、arXiv、本地文件）时不装 `yt-dlp` / `ffmpeg` 也能跑。
 
@@ -83,10 +83,10 @@ cp examples/config.toml.example ~/.config/air/config.toml   # 改 model / base_u
 
 - 单次运行想换模型：`--model <id>`（优先级最高）。
 - **环回网关（自己起的本地模型服务）免钥匙**：`http://127.0.0.1:*` / `localhost` 这类
-  地址不需要真的 key，AIR 会给 `ed` 一个非机密的占位哨兵（走 `AIR_DISTILL_LOCAL_KEY`
+  地址不需要真的 key，AIR 会给 `everything_distill` 一个非机密的占位哨兵（走 `AIR_DISTILL_LOCAL_KEY`
   变量，不写进 `OPENAI_API_KEY`、不落盘）。
 - 非环回网关缺 `OPENAI_API_KEY` 时报 `NEED_CREDENTIAL`，不会静默兜底。
-- AIR **不读** `OPENAI_BASE_URL` / `OPENAI_MODEL`（那两个属于直接跑 `ed`），
+- AIR **不读** `OPENAI_BASE_URL` / `OPENAI_MODEL`（那两个属于直接跑 `everything_distill`），
   避免你 shell 里别的 export 把管线悄悄改道。
 
 ### 第 3 步：跑一条（免登录路线）
@@ -197,7 +197,7 @@ runs/distill-YYYYmmdd-HHMM/
 | `content_chars` | 抓到的正文字符数 |
 | `distill_input_chars` | 实际喂给模型的字符数（分块蒸馏时是各块之和） |
 | `truncated_for_distill` | 正文超过 8 块上限、尾部被丢弃时为 `true` |
-| `title_source` | 标题来源：`candidate_title`（AIR 用候选题名替换了 `ed` 的占位标题）/ `ed_generated`（`ed` 自己生成，AIR 没动） |
+| `title_source` | 标题来源：`candidate_title`（AIR 用候选题名替换了 `everything_distill` 的占位标题）/ `ed_generated`（`everything_distill` 自己生成，AIR 没动） |
 | `title_patched` | AIR 是否改写过首行标题（`true` 表示首行被换成候选标题） |
 
 条件字段（只在真的发生时出现，不补默认值）：
@@ -219,7 +219,7 @@ runs/distill-YYYYmmdd-HHMM/
 | `candidate_failures[]` | 失败候选：错误类、以及每条通道尝试的错误类与原文 |
 | `errors[]` | 运行级错误（发现阶段就挂时只有这一项） |
 | `quality_dropped` | 质检丢弃计数（按原因分桶） |
-| `counters` | 发现动作/抓取通道尝试/`ed` 子进程的次数，以及 `http_requests`（本进程 urllib 请求总量与按 host 计数，见 `http_requests_scope`） |
+| `counters` | 发现动作/抓取通道尝试/`everything_distill` 子进程的次数，以及 `http_requests`（本进程 urllib 请求总量与按 host 计数，见 `http_requests_scope`） |
 | `discovered_channel` | 发现通道 id |
 | `discover_diagnostics` | 发现侧诊断（目前是 X 话题搜索的翻页情况：`pages_requested` / `pages_captured` / `cursor_followed` / `end_of_results` / `rows`） |
 
@@ -461,11 +461,11 @@ python -m air pipeline --source bilibili --query "AI智能体" --top 1 --json
 python -m air pipeline --source x --url https://x.com/user/status/123 --top 1 --json
 ```
 
-The pipeline reuses the discovery modules and registered fetch chains, then invokes the existing `ed` CLI and writes one Markdown file per distilled item plus `manifest.json` under `runs/`. Input over 60,000 characters is **chunk-distilled, not truncated**: the body is split on paragraph boundaries into chunks of at most 60,000 characters, each chunk goes through `ed`, and the results are merged back in original order with per-chunk section headers. Provenance records `distill_chunks` and `distill_chunk_chars`; `distill_input_chars` is the real fed length and `truncated_for_distill` stays `false` unless the text exceeded the 8-chunk cap (then the dropped tail is reported honestly). For Douyin, when the fetcher supplies `text_source`, both the archive front matter and `manifest.fetches[]` retain it. It identifies the input to distillation, not the form of the archived body. Archive front matter records `content_chars`, `distill_input_chars`, and `truncated_for_distill`; `complete` describes fetch completeness only, not distillation coverage. The distillation runner reaches the gateway directly. A **loopback** gateway (one you configure yourself, e.g. a local model server) needs no API key at all: `ed` still insists on a non-empty key, so AIR hands it a non-secret sentinel through its own variable (`AIR_DISTILL_LOCAL_KEY`, never persisted) instead of pretending `OPENAI_API_KEY` is required. Any **non-loopback** gateway — including the default public endpoint — still requires `OPENAI_API_KEY` in the process environment and fails with `NEED_CREDENTIAL` when it is absent; its value is never stored. The browser fallback uses `AIR_BROWSER_CMD` as described above.
+The pipeline reuses the discovery modules and registered fetch chains, then invokes the existing `everything_distill` CLI and writes one Markdown file per distilled item plus `manifest.json` under `runs/`. Input over 60,000 characters is **chunk-distilled, not truncated**: the body is split on paragraph boundaries into chunks of at most 60,000 characters, each chunk goes through `everything_distill`, and the results are merged back in original order with per-chunk section headers. Provenance records `distill_chunks` and `distill_chunk_chars`; `distill_input_chars` is the real fed length and `truncated_for_distill` stays `false` unless the text exceeded the 8-chunk cap (then the dropped tail is reported honestly). For Douyin, when the fetcher supplies `text_source`, both the archive front matter and `manifest.fetches[]` retain it. It identifies the input to distillation, not the form of the archived body. Archive front matter records `content_chars`, `distill_input_chars`, and `truncated_for_distill`; `complete` describes fetch completeness only, not distillation coverage. The distillation runner reaches the gateway directly. A **loopback** gateway (one you configure yourself, e.g. a local model server) needs no API key at all: `everything_distill` still insists on a non-empty key, so AIR hands it a non-secret sentinel through its own variable (`AIR_DISTILL_LOCAL_KEY`, never persisted) instead of pretending `OPENAI_API_KEY` is required. Any **non-loopback** gateway — including the default public endpoint — still requires `OPENAI_API_KEY` in the process environment and fails with `NEED_CREDENTIAL` when it is absent; its value is never stored. The browser fallback uses `AIR_BROWSER_CMD` as described above.
 
-**There is no built-in distillation model.** The repository ships nothing machine-specific, so the model is resolved when a run actually distils: `AIR_DISTILL_MODEL` → `[distill].model` in the config file at `$AIR_CONFIG` (default `~/.config/air/config.toml`, always outside the repository) → otherwise a `NEED_CONFIG` error whose text names the three variables and points at this README's configuration section. The gateway follows the same order: `AIR_DISTILL_BASE_URL` → `[distill].base_url` → the public `https://api.openai.com/v1`; no loopback or vendor address is ever assumed. `examples/config.toml.example` is the placeholder template (no real key, no private endpoint) — copy it outside the repository, edit, and point `AIR_CONFIG` at it if you keep it elsewhere. A run that only discovers (`--source all`) needs no model at all. An explicit `--model` wins for that run. **AIR reads neither `OPENAI_BASE_URL` nor `OPENAI_MODEL`** — those belong to running `ed` directly; the pipeline decides its own gateway and model so an unrelated shell export cannot silently redirect it. Credentials never live in this repository.
+**There is no built-in distillation model.** The repository ships nothing machine-specific, so the model is resolved when a run actually distils: `AIR_DISTILL_MODEL` → `[distill].model` in the config file at `$AIR_CONFIG` (default `~/.config/air/config.toml`, always outside the repository) → otherwise a `NEED_CONFIG` error whose text names the three variables and points at this README's configuration section. The gateway follows the same order: `AIR_DISTILL_BASE_URL` → `[distill].base_url` → the public `https://api.openai.com/v1`; no loopback or vendor address is ever assumed. `examples/config.toml.example` is the placeholder template (no real key, no private endpoint) — copy it outside the repository, edit, and point `AIR_CONFIG` at it if you keep it elsewhere. A run that only discovers (`--source all`) needs no model at all. An explicit `--model` wins for that run. **AIR reads neither `OPENAI_BASE_URL` nor `OPENAI_MODEL`** — those belong to running `everything_distill` directly; the pipeline decides its own gateway and model so an unrelated shell export cannot silently redirect it. Credentials never live in this repository.
 
-Archives of sampled distillation carry a readable header note. For long inputs (over 2,000 characters, where `ed` switches to its head/tail block sampling) the note says the artifact covers only the head and tail; shorter inputs are summarized whole and the note says so instead of claiming a truncation that did not happen.
+Archives of sampled distillation carry a readable header note. For long inputs (over 2,000 characters, where `everything_distill` switches to its head/tail block sampling) the note says the artifact covers only the head and tail; shorter inputs are summarized whole and the note says so instead of claiming a truncation that did not happen.
 
 Selection deduplicates canonical URLs, then sorts descending by title keyword-hit count, fetchability, interaction metric, and publication freshness, preserving discovery order for exact ties. For interaction, only `view_count`, `play`, `likes`, `like`, `comments`, `comment`, and `favorites` contribute (maximum numeric value). Other collected counters do not affect this ordering. `--top N` is applied after sorting. The YouTube pipeline walks up to the first six ranked candidates and stops at the first complete subtitle; each failed candidate and registered channel attempt is retained in `manifest.json`.
 
@@ -473,7 +473,7 @@ Selection deduplicates canonical URLs, then sorts descending by title keyword-hi
 
 **Fetchability is a registry signal, not a hardcoded guess.** `registry.yaml` carries a `platform_fetch` section that says, per platform, whether a usable fetch channel exists (`fetchable`), which channel it is, and the measured evidence behind the flag. `select_candidates` reads it and orders candidates whose platform cannot produce body text (for example a JavaScript-rendered detail page) **behind** the fetchable ones *inside the same relevance tier* (same title keyword-hit count). Relevance stays the first key, so a strictly more relevant unfetchable candidate still outranks a less relevant fetchable one. Platforms absent from the section are `unknown` (never measured, never demoted). This is an approved behaviour change: a mixed-pool `top-N` selection no longer spends its slots on candidates that cannot be distilled. Every candidate carries the resolved value in `Candidate.fetchability`, and `--source all` writes it into the manifest as `selected_candidates[].fetchability`.
 
-Each manifest also records observable `counters` for discovery actions, registered fetch-channel attempts, and `ed` subprocesses. Those are action-level counts. **On top of them, `counters.http_requests` counts raw HTTP requests**: `{"total": n, "by_host": {...}}`, taken as a delta of every urllib request this process actually issued — `http_json` plus each channel that calls `urllib.request.urlopen` directly (rss / youtube-invidious / bilibili / x_thread / x_post / weibo-http / generic `read_web`). What it does **not** count is written next to it in `counters.http_requests_scope` and stays honest: requests the page fires inside the browser bridge (they happen in the bridge process), and requests made inside yt-dlp / ffmpeg / `ed` subprocesses — Python cannot see those, so they are never guessed at.
+Each manifest also records observable `counters` for discovery actions, registered fetch-channel attempts, and `everything_distill` subprocesses. Those are action-level counts. **On top of them, `counters.http_requests` counts raw HTTP requests**: `{"total": n, "by_host": {...}}`, taken as a delta of every urllib request this process actually issued — `http_json` plus each channel that calls `urllib.request.urlopen` directly (rss / youtube-invidious / bilibili / x_thread / x_post / weibo-http / generic `read_web`). What it does **not** count is written next to it in `counters.http_requests_scope` and stays honest: requests the page fires inside the browser bridge (they happen in the bridge process), and requests made inside yt-dlp / ffmpeg / `everything_distill` subprocesses — Python cannot see those, so they are never guessed at.
 
 ### 发现（discover）细节
 
@@ -785,7 +785,7 @@ python -m air fetch https://www.douyin.com/video/7686522193719122929 --json
   桥输出不完整 → `UPSTREAM_BROKEN`（`truncated_text`）；详情正文为空 → `EMPTY_RESULT`。
 - 媒体交接：抓取结果带 `media.video_urls` / `media.music_urls`。把通道参数
   `transcribe: true` 打开时，媒体直链会交给既有音频转写链
-  （`ed.ingest.video.transcribe`，Supadata→Groq 漏斗的 Groq 云端腿）；
+  （`everything_distill.ingest.video.transcribe`，Supadata→Groq 漏斗的 Groq 云端腿）；
   默认 `false`，只用详情页描述正文，避免每次抓取都额外下载媒体并调用 ASR。
 - 蒸馏正文长度取决于描述文案本身（实测 62～203 字符）；要拿到口播正文需开 `transcribe`。
 
