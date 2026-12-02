@@ -34,8 +34,9 @@ def test_registry_adds_weibo_guest_channel_and_keeps_siblings():
         "kind": "discover",
         "channels": [
             {"id": "weibo_guest", "probe": "none",
-             "params": {"command_env": "AIR_BROWSER_CMD", "min_interval_ms": 5000,
-                        "max_pages": 2}},
+             "params": {"command_env": "AIR_BROWSER_CMD_WEIBO_GUEST",
+                        "fallback_command_env": "AIR_BROWSER_CMD",
+                        "min_interval_ms": 5000, "max_pages": 2}},
         ],
     }
     # Sibling discover actions added earlier keep their exact shape.

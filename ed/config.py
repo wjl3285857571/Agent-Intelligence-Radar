@@ -1,17 +1,10 @@
 """项目级配置：定位项目根目录、读取 .env。
 
-为什么单独抽出来：
-    以前 key 的路径写死在 `~/Projects/everything-distill/.env`。
-    用户把仓库克隆到别的目录、或者用 pip 安装后，程序就找不到 .env，
-    报「没配置 key」——但用户明明配了。路径应该相对**项目本身**，
-    而不是相对某台机器的固定目录。
-
 查找顺序（先命中先用）：
     1. 环境变量 `ED_ENV_FILE` 指定的文件（显式覆盖）
     2. 项目根目录的 .env（即 ed/ 的上一级）
     3. 当前工作目录的 .env（从别处运行时也能用）
-    4. 旧路径 ~/Projects/everything-distill/.env（向后兼容）
-    5. 进程环境变量
+    4. 进程环境变量
 """
 
 import os
@@ -35,7 +28,6 @@ def env_file_candidates() -> List[str]:
         paths.append(os.path.expanduser(explicit))
     paths.append(os.path.join(project_root(), ".env"))
     paths.append(os.path.join(os.getcwd(), ".env"))
-    paths.append(os.path.expanduser("~/Projects/everything-distill/.env"))
 
     out: List[str] = []
     seen = set()

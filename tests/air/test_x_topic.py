@@ -340,6 +340,8 @@ def test_registry_adds_the_x_topic_channel_without_touching_other_actions():
         "id": "x_topic_ego",
         "probe": "none",
         "params": {
+            "command_env": "AIR_BROWSER_CMD_X_TOPIC",
+            "fallback_command_env": "AIR_BROWSER_CMD",
             "min_interval_ms": 3000,
             "max_per_minute": 6,
             "max_pages": 3,

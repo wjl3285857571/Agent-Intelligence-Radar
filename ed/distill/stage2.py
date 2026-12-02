@@ -17,8 +17,8 @@ from ..context.profile import Context
 from ..runner import Runner
 from ..schema import Basis, Insight, Stage1, Stage2
 
-TEMPLATE_DIR = os.path.join(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))), "templates")
+TEMPLATE_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
 
 
 def load_template(name: str) -> str:

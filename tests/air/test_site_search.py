@@ -15,17 +15,22 @@ SPEC = {
         "kind": "discover",
         "channels": [
             {"id": "douyin_ego", "probe": "none",
-             "params": {"command_env": "AIR_BROWSER_CMD", "min_interval_ms": 5000,
-                        "max_pages": 3}},
+             "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN",
+                        "fallback_command_env": "AIR_BROWSER_CMD",
+                        "min_interval_ms": 5000, "max_pages": 3}},
             {"id": "douyin_browser", "probe": "none",
-             "params": {"command_env": "AIR_BROWSER_CMD", "min_interval_ms": 5000}},
+             "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN",
+                        "fallback_command_env": "AIR_BROWSER_CMD",
+                        "min_interval_ms": 5000}},
         ],
     },
     "search_xhs": {
         "platform": "xiaohongshu",
         "kind": "discover",
         "channels": [{"id": "xhs_browser", "probe": "none",
-                      "params": {"command_env": "AIR_BROWSER_CMD", "min_interval_ms": 5000}}],
+                      "params": {"command_env": "AIR_BROWSER_CMD_XHS",
+                                 "fallback_command_env": "AIR_BROWSER_CMD",
+                                 "min_interval_ms": 5000}}],
     },
 }
 
@@ -62,7 +67,7 @@ def test_registry_contract_for_new_actions_without_touching_existing_ones():
     registry = load_registry()
     for action_id, spec in SPEC.items():
         assert registry["actions"][action_id] == spec
-    # The actions that existed before P2-3 keep their exact shape.
+    # Existing actions keep their exact shape.
     assert set(registry["actions"]) >= {
         "fetch_x_post", "fetch_subtitle", "transcribe_video", "read_web",
         "search_youtube", "search_bilibili", "fetch_feed", "search_x_timeline",

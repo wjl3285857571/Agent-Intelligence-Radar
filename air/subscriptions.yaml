@@ -24,9 +24,9 @@ sources:
     feed_url: https://sspai.com/feed
     priority: 2
     enabled: true
-  - id: x_seramikimiki
+  - id: x_elonmusk
     platform: x
     type: user
-    query: Seramikimiki
+    query: "@elonmusk"
     priority: 1
     enabled: true

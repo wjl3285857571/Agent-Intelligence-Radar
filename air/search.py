@@ -179,7 +179,7 @@ def run_search(query, *, sources=None, top=10, with_summary=True,
         raise ValueError("query is required")
     if top <= 0:
         raise ValueError("top must be positive")
-    run_id = run_id or datetime.now().strftime("search-%Y%m%d-%H%M")
+    run_id = run_id or datetime.now().strftime("search-%Y%m%d-%H%M%S")
     run_dir = Path(output_dir or Path("runs") / run_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     http_before = http_request_stats()

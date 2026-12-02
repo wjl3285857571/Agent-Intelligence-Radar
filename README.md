@@ -7,8 +7,8 @@ AIR is a command-line tool (and an agent skill) that does three things:
 | You have | You run | You get |
 |---|---|---|
 | A **topic** ("agent memory systems") | `air search` | A synthesis of what the whole result set says + a ranked list |
-| A **link / book / paper / video** | `air distill` | A readable distillation |
-| The same, but for an **AI to reason over** | `air distill --insights` | An extra evidence-backed insight sheet (quote / location / ID per insight) |
+| A **link / book / paper / video** (for **humans** to read) | `air distill` | A readable distillation |
+| The same, when you want **an AI to reason over it** | `air distill --insights` | On-demand extra **insight distillation** (`<name>-洞察版.md`): structured index + atomic insights anchored to verbatim quotes, block/chapter locations, and stable IDs |
 
 It is a plain Python program with no host dependency: any agent that can run a shell can use it, and humans can use it directly.
 
@@ -19,8 +19,10 @@ It is a plain Python program with no host dependency: any agent that can run a s
 ```bash
 git clone https://github.com/wjl3285857571/air.git
 cd air
-python3 -m pip install PyYAML          # the only required dependency
+python3 -m pip install -e .            # installs PyYAML and the `air` CLI
 ```
+
+*(You can also run without installing the entry point via `python3 -m pip install PyYAML` and `python3 -m air ...`.)*
 
 ### 1. Configure a model (once)
 
@@ -63,12 +65,12 @@ Outputs land in `runs/<run_id>/`: a Markdown file plus `manifest.json` with prov
 | Command | What it does |
 |---|---|
 | `air search <query>` | Multi-platform discovery → dedupe → rank → **one** synthesis call over the result set. Writes `search.md` + `search.json`. |
-| `air distill <url\|file>` | Fetch/ingest → distill → archive. `--insights` adds the AI-facing sheet. |
+| `air distill <url\|file>` | Fetch/ingest → human-readable distillation → archive. Add `--insights` only when you want an additional AI-facing evidence distillation pass. |
 | `air login <platform>` | One-time browser setup: give AIR its own profile, or take over a browser you already logged into. |
-| `air doctor` | Channel health, credential status, circuit-breaker state. |
+| `air doctor` | Channel health, credential status, circuit-breaker state (`air cred` keychain commands are macOS-only; browser bridge works cross-platform). |
 | `air discover <platform>` | Discovery only (no fetch, no distillation). |
 | `air fetch <url>` | Fetch a single page's text. |
-| `air pipeline` | Legacy alias of `distill` for whole pipelines; kept for compatibility. |
+| `air pipeline` | Legacy pipeline entry, kept for compatibility. |
 
 ---
 
@@ -100,9 +102,14 @@ AIR never reads cookie files by default. See `examples/browser_bridge/README.md`
 - **Search ≠ distillation.** Search synthesizes across titles; it does not pretend to have read the articles. Distillation is for one document at a time.
 - **Provenance or it didn't happen.** Every archive carries 18 required fields (source, channel, model, timestamps, character counts, truncation flags) and fails loudly if one is missing.
 
+## Two separate distillation modes
+
+- **Standard distillation (`air distill`)** is written for **human reading**: it turns a link, paper, book, or video into a clean, readable Markdown summary.
+- **Insight distillation (`air distill --insights`)** is a **separate, on-demand pass for AI consumption**. It is only triggered when you explicitly pass `--insights` (for example, when handing a long paper or book to an AI assistant to analyze, cross-check, or debate). It produces an additional `<name>-洞察版.md` containing a structural table plus atomic insights—each anchored to its **type**, **source location (block/chapter)**, **verbatim quote**, and **ID**—so the AI reasons over verifiable source evidence instead of improvising.
+
 ## Related
 
-`ed/` ships alongside as a standalone deep-reading CLI (chapter-by-chapter narration, orchestration mode). AIR does not depend on it.
+`ed/` is the built-in document ingestion and distillation engine that powers `air distill` and `air search` synthesis, and can also be used standalone as a deep-reading CLI (`python3 -m ed`). Local PDF/EPUB/DOCX parsing uses `ed.ingest` (some formats rely on standard system tools such as `pdftotext` when available).
 
 ## License
 

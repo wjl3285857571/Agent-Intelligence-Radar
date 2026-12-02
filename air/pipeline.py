@@ -51,7 +51,7 @@ from .registry import run_chain
 
 
 PIPELINE_VERSION = "1.0"
-# 原始请求计数的覆盖范围（B8）：只算本进程 urllib 真发出去的请求。
+# 原始请求计数的覆盖范围：只算本进程 urllib 真发出去的请求。
 HTTP_REQUEST_SCOPE = ("本进程 urllib 请求（http_json + 各通道直连 urllib；"
                       "按 host 分组）。不计：浏览器桥里页面自发的请求、"
                       "yt-dlp / ffmpeg / ed 子进程内部的请求 —— 那些在 Python 侧看不见。")
@@ -77,7 +77,7 @@ DEFAULT_DISTILL_TIMEOUT_S = 600.0
 DISTILL_STDERR_TAIL_LINES = 20
 DISTILL_STDERR_TAIL_CHARS = 2000
 DISTILL_MAX_CHARS = 60000
-# 长文分块蒸馏（B5）：正文超过 DISTILL_CHUNK_THRESHOLD 就不再「截断打标」，而是
+# 长文分块蒸馏：正文超过 DISTILL_CHUNK_THRESHOLD 就不再「截断打标」，而是
 # 按段落边界切成多块各自蒸馏，再按块序合并成一份。每块不超过 DISTILL_CHUNK_CHARS
 # （= ed 单次请求能吃下的上限，切得比这更大没有意义）。块数上限是为了给「超长
 # 材料」兜底：真超过 DISTILL_MAX_CHUNKS 块时，多出来的部分仍然截断，并在溯源里
@@ -392,7 +392,7 @@ def fetch_candidate(candidate, *, health=None):
             "douyin_detail": lambda params: fetch_douyin_detail(candidate.url, params),
         }, health=health)
     elif candidate.platform == "weibo":
-        # 微博正文走详情通道（B1）：列表 JSON 的长文是截断的，详情页的
+        # 微博正文走详情通道：列表 JSON 的长文是截断的，详情页的
         # /statuses/show|extend 才有全文；桥不可用时退到纯 HTTP 兜底。
         outcome = run_chain("fetch_weibo", {
             "weibo_detail": lambda params: fetch_weibo_detail(candidate.url, params),
@@ -457,7 +457,7 @@ def _run_ed(text, *, run_dir, run_id, title, model=None,
             raise PipelineError(
                 "missing_key: OPENAI_API_KEY is required for a non-loopback distill gateway",
                 "NEED_CREDENTIAL")
-    with tempfile.TemporaryDirectory(prefix="air-ed-", dir=run_dir) as temporary:
+    with tempfile.TemporaryDirectory(prefix="air-ed-", dir=Path(run_dir).resolve()) as temporary:
         workdir = Path(temporary)
         source = workdir / "input.md"
         output = workdir / "output.md"
@@ -614,6 +614,13 @@ def _distill_document(text, *, run_dir, run_id, title, model=None, depth=DISTILL
     ``distill_chunk_chars`` / ``distill_input_chars`` / ``truncated_for_distill``
     都是按实际发生的事写，不按计划写。
     """
+    if not str(text or "").strip():
+        raise PipelineError("no_content", "EMPTY_RESULT")
+    if len(text) <= chunk_threshold:
+        body = _distill(text, run_dir=run_dir, run_id=run_id, title=title,
+                        model=model, max_chars=chunk_chars, depth=depth, fast=fast,
+                        on_subprocess=on_subprocess, on_title_patched=on_title_patched)
+        return body, {"distill_input_chars": len(text), "truncated_for_distill": False}
     chunks, dropped = split_for_distill(text, chunk_chars=chunk_chars, max_chunks=max_chunks)
     if len(chunks) == 0:
         raise PipelineError("no_content", "EMPTY_RESULT")
@@ -992,7 +999,7 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             content_chars = len(fetched["text"])
             title = fetched.get("title") or candidate.title
             title_state = {"patched": False}
-            # 长文分块蒸馏（B5）：超过 60,000 字就切块蒸馏再合并，不再一截了之。
+            # 长文分块蒸馏：超过 60,000 字就切块蒸馏再合并，不再一截了之。
             body, distill_provenance = _distill_document(
                 fetched["text"], run_dir=run_dir, run_id=run_id, title=title,
                 model=distill_model, depth=distill_depth,

@@ -128,8 +128,8 @@ def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEP
     if model is None:
         model = resolve_distill_model()
     fast = depth == "quick"
-    run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M")
-    run_dir = Path(output_dir or Path("runs") / run_id)
+    run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M%S")
+    run_dir = Path(output_dir or Path("runs") / run_id).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     source = load_target(target)
     title = source["title"] or "untitled"

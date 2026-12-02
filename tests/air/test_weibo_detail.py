@@ -68,7 +68,8 @@ def test_registry_grows_a_weibo_fetch_action_with_detail_first():
     registry = load_registry()
     channels = registry["actions"]["fetch_weibo"]["channels"]
     assert [channel["id"] for channel in channels] == ["weibo_detail", "weibo_http"]
-    assert channels[0]["params"]["command_env"] == "AIR_BROWSER_CMD"
+    assert channels[0]["params"]["command_env"] == "AIR_BROWSER_CMD_WEIBO_DETAIL"
+    assert channels[0]["params"]["fallback_command_env"] == "AIR_BROWSER_CMD"
     # 纯 HTTP 只是兜底，必须排在详情通道之后。
     assert channels[1].get("probe") == "none"
 

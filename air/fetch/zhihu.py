@@ -54,7 +54,7 @@ def parse_vote(value):
 
 
 def parse_answered_at(value):
-    """知乎的回答时间文本 → UTC ISO（B6 口径），解析不出返回 ``None``。
+    """知乎的回答时间文本 → UTC ISO，解析不出返回 ``None``。
 
     「编辑于 2024-01-02 03:04」/「发布于 2020-03-01」都是北京时间（见
     ``ZHIHU_TZ``）；只有日期时按当天 00:00+08:00。上游若已经给了 ISO（带

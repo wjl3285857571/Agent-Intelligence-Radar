@@ -4,7 +4,7 @@
     "url": "https://www.xiaoyuzhoufm.com/search",
     "captured_at": "2026-12-02",
     "http_status": 404,
-    "note": "小宇宙网页端没有 /search 路由：参数名 q 与 keyword 各试一次，均返回 404（Next.js 404 页）。网页搜索页不存在，因此本批不注册搜索通道，只在总报告里交 spike 笔记。",
+    "note": "小宇宙网页端没有 /search 路由：参数名 q 与 keyword 各试一次，均返回 404（Next.js 404 页）。网页搜索页不存在，因此暂不注册搜索通道。",
     "urls": [
       {"url": "https://www.xiaoyuzhoufm.com/search?q=%E6%92%AD%E5%AE%A2", "http_status": 404},
       {"url": "https://www.xiaoyuzhoufm.com/search?keyword=%E6%92%AD%E5%AE%A2", "http_status": 404}

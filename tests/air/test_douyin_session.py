@@ -35,13 +35,16 @@ def test_registry_orders_session_channel_first_and_keeps_old_channel():
         "kind": "discover",
         "channels": [
             {"id": "douyin_ego", "probe": "none",
-             "params": {"command_env": "AIR_BROWSER_CMD", "min_interval_ms": 5000,
-                        "max_pages": 3}},
+             "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN",
+                        "fallback_command_env": "AIR_BROWSER_CMD",
+                        "min_interval_ms": 5000, "max_pages": 3}},
             {"id": "douyin_browser", "probe": "none",
-             "params": {"command_env": "AIR_BROWSER_CMD", "min_interval_ms": 5000}},
+             "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN",
+                        "fallback_command_env": "AIR_BROWSER_CMD",
+                        "min_interval_ms": 5000}},
         ],
     }
-    # The sibling action added in P2-3 keeps its exact shape.
+    # The sibling action keeps its exact shape.
     assert [c["id"] for c in registry["actions"]["search_xhs"]["channels"]] == ["xhs_browser"]
 
 

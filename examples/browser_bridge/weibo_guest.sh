@@ -39,7 +39,7 @@ case "$URL" in
     ;;
 esac
 
-# The URL reaches the script only through the staged file (S1); see
+# The URL reaches the script only through the staged file; see
 # bridge_common.sh for why env/argv/stdin cannot carry it.
 DIR=$(air_input_dir) || {
   echo '{"error_class":"INPUT_ERROR","reason":"bridge_input_stage_failed"}'

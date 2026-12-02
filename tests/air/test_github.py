@@ -142,7 +142,7 @@ def test_github_missing_or_empty_items_maps_to_empty_result(monkeypatch):
                         lambda request, timeout: _Response({"total_count": 0}))
     monkeypatch.setattr(github, "_clock", lambda: 100.0)
     # 假 sleep：同一次 search 内第二次 reserve 会算出 6s min_interval 等待，
-    # 不打桩会真睡 6 秒（2026-11-30 批一-2 修）。
+    # 不打桩会真睡 6 秒。
     monkeypatch.setattr(github, "_sleep", lambda seconds: None)
     with pytest.raises(AllChannelsFailed) as caught:
         github.search_github("nope", limit=5)

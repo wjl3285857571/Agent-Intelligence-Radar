@@ -81,7 +81,7 @@ def _candidate(row, platform, source_channel, query, metrics_of=None):
         platform=platform, title=str(row.get("title") or ""), url=url,
         canonical_url=canonicalize_url(url) if url else "",
         author=str(row.get("author") or ""),
-        # published_at 一律 UTC ISO（B6）：微博游客桥给的就是 UTC ISO（JS 的
+        # published_at 一律 UTC ISO：微博游客桥给的就是 UTC ISO（JS 的
         # toISOString），抖音/小红书桥不提供时间 → None。桥若给出无时区的本地
         # 字符串，按 UTC 解释（各桥的 JS 侧只用 UTC 生成该字段）。
         published_at=normalize_datetime(published_at, "auto"),

@@ -70,7 +70,9 @@ def test_x_timeline_registry_contract_after_the_graphql_retirement():
         {
             "id": "x_timeline_browser",
             "probe": "none",
-            "params": {"command_env": "AIR_BROWSER_CMD", "min_interval_ms": 5000},
+            "params": {"command_env": "AIR_BROWSER_CMD_X_TIMELINE",
+                       "fallback_command_env": "AIR_BROWSER_CMD",
+                       "min_interval_ms": 5000},
         },
     ]
 
@@ -299,7 +301,7 @@ def test_cli_discover_x_subscription_source_uses_offline_bridge_and_redacts_verb
     )
     monkeypatch.setenv("AIR_BROWSER_CMD", shlex.join([sys.executable, str(driver)]))
     monkeypatch.setattr(sys, "argv", ["air", "--verbose", "discover", "x", "--source",
-                                      "x_seramikimiki", "--json"])
+                                      "x_elonmusk", "--json"])
 
     __main__.main()
 

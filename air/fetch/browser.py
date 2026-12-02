@@ -44,22 +44,28 @@ _LOGIN_MARKERS = (
 def _command(params):
     """解析桥命令；没配置就抛 ``NEED_CONFIG``（不是「上游坏了」）。
 
-    缺的是环境变量，不是登录态、也不是 driver 崩了——错误类必须让调用方一眼
-    看出「该去设哪个变量」。配了桥但可执行文件不存在仍走 ``run_bridge`` 的
-    ``OSError`` → ``UPSTREAM_BROKEN``，两者不混。
+    解析顺序：``params["command"]`` → 通道专属环境变量（``command_env``）→
+    可选的共享兜底环境变量（``fallback_command_env``，通常为 ``AIR_BROWSER_CMD``）。
+    这样多平台并行搜索时可以同时配置各自的 ``AIR_BROWSER_CMD_*`` 互不冲突，
+    单平台老用法只配 ``AIR_BROWSER_CMD`` 也保持 100% 兼容。
     """
     env_name = params.get("command_env") or "AIR_BROWSER_CMD"
+    fallback_env = params.get("fallback_command_env")
     configured = params.get("command")
     if configured is None:
         configured = os.environ.get(env_name)
+        if not configured and fallback_env and fallback_env != env_name:
+            configured = os.environ.get(fallback_env)
     if isinstance(configured, str):
         configured = shlex.split(configured)
     if not isinstance(configured, (list, tuple)) or not configured or not all(
         isinstance(item, str) and item for item in configured
     ):
+        env_hint = (f"{env_name}（或通用 {fallback_env}）"
+                    if fallback_env and fallback_env != env_name else env_name)
         raise BrowserFetchError(
             ErrorClass.NEED_CONFIG,
-            f"未配置浏览器桥：请设置 {env_name}"
+            f"未配置浏览器桥：请设置 {env_hint}"
             "（示例：bash /path/to/examples/browser_bridge/<通道>.sh，"
             "脚本清单见 examples/browser_bridge/README.md）"
             "；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN",

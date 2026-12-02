@@ -91,7 +91,7 @@ def fetch_weibo_detail(value, params=None):
     "text", "complete", "text_source", "published_at", "captured",
     "fetched_at"}``. ``text_source`` says whether the body came from the detail
     page's own show/extend responses (``detail_response``) or the rendered DOM
-    fallback (``dom``); ``published_at`` is UTC ISO (B6). Requires
+    fallback (``dom``); ``published_at`` is UTC ISO. Requires
     ``AIR_BROWSER_CMD`` to point at ``weibo_detail.sh``.
     """
     params = dict(params or {})

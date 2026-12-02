@@ -23,8 +23,8 @@ from ..ingest.base import Document, effective_words
 from ..runner import Runner
 from ..schema import Insight, Locator, Source, Stage1
 
-TEMPLATE_DIR = os.path.join(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))), "templates")
+TEMPLATE_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
 
 BATCH_SIZE = 5
 

@@ -52,7 +52,9 @@ def test_registry_keeps_the_two_verified_x_channels_untouched():
     assert timeline[0] == {
         "id": "x_timeline_browser",
         "probe": "none",
-        "params": {"command_env": "AIR_BROWSER_CMD", "min_interval_ms": 5000},
+        "params": {"command_env": "AIR_BROWSER_CMD_X_TIMELINE",
+                   "fallback_command_env": "AIR_BROWSER_CMD",
+                   "min_interval_ms": 5000},
     }
 
 

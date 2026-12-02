@@ -461,7 +461,7 @@ python -m air pipeline --source bilibili --query "AI智能体" --top 1 --json
 python -m air pipeline --source x --url https://x.com/user/status/123 --top 1 --json
 ```
 
-The pipeline reuses the discovery modules and registered fetch chains, then invokes the existing `ed` CLI and writes one Markdown file per distilled item plus `manifest.json` under `runs/`. Input over 60,000 characters is **chunk-distilled, not truncated** (B5): the body is split on paragraph boundaries into chunks of at most 60,000 characters, each chunk goes through `ed`, and the results are merged back in original order with per-chunk section headers. Provenance records `distill_chunks` and `distill_chunk_chars`; `distill_input_chars` is the real fed length and `truncated_for_distill` stays `false` unless the text exceeded the 8-chunk cap (then the dropped tail is reported honestly). For Douyin, when the fetcher supplies `text_source`, both the archive front matter and `manifest.fetches[]` retain it. It identifies the input to distillation, not the form of the archived body. Archive front matter records `content_chars`, `distill_input_chars`, and `truncated_for_distill`; `complete` describes fetch completeness only, not distillation coverage. The distillation runner reaches the gateway directly. A **loopback** gateway (one you configure yourself, e.g. a local model server) needs no API key at all: `ed` still insists on a non-empty key, so AIR hands it a non-secret sentinel through its own variable (`AIR_DISTILL_LOCAL_KEY`, never persisted) instead of pretending `OPENAI_API_KEY` is required. Any **non-loopback** gateway — including the default public endpoint — still requires `OPENAI_API_KEY` in the process environment and fails with `NEED_CREDENTIAL` when it is absent; its value is never stored. The browser fallback uses `AIR_BROWSER_CMD` as described above.
+The pipeline reuses the discovery modules and registered fetch chains, then invokes the existing `ed` CLI and writes one Markdown file per distilled item plus `manifest.json` under `runs/`. Input over 60,000 characters is **chunk-distilled, not truncated**: the body is split on paragraph boundaries into chunks of at most 60,000 characters, each chunk goes through `ed`, and the results are merged back in original order with per-chunk section headers. Provenance records `distill_chunks` and `distill_chunk_chars`; `distill_input_chars` is the real fed length and `truncated_for_distill` stays `false` unless the text exceeded the 8-chunk cap (then the dropped tail is reported honestly). For Douyin, when the fetcher supplies `text_source`, both the archive front matter and `manifest.fetches[]` retain it. It identifies the input to distillation, not the form of the archived body. Archive front matter records `content_chars`, `distill_input_chars`, and `truncated_for_distill`; `complete` describes fetch completeness only, not distillation coverage. The distillation runner reaches the gateway directly. A **loopback** gateway (one you configure yourself, e.g. a local model server) needs no API key at all: `ed` still insists on a non-empty key, so AIR hands it a non-secret sentinel through its own variable (`AIR_DISTILL_LOCAL_KEY`, never persisted) instead of pretending `OPENAI_API_KEY` is required. Any **non-loopback** gateway — including the default public endpoint — still requires `OPENAI_API_KEY` in the process environment and fails with `NEED_CREDENTIAL` when it is absent; its value is never stored. The browser fallback uses `AIR_BROWSER_CMD` as described above.
 
 **There is no built-in distillation model.** The repository ships nothing machine-specific, so the model is resolved when a run actually distils: `AIR_DISTILL_MODEL` → `[distill].model` in the config file at `$AIR_CONFIG` (default `~/.config/air/config.toml`, always outside the repository) → otherwise a `NEED_CONFIG` error whose text names the three variables and points at this README's configuration section. The gateway follows the same order: `AIR_DISTILL_BASE_URL` → `[distill].base_url` → the public `https://api.openai.com/v1`; no loopback or vendor address is ever assumed. `examples/config.toml.example` is the placeholder template (no real key, no private endpoint) — copy it outside the repository, edit, and point `AIR_CONFIG` at it if you keep it elsewhere. A run that only discovers (`--source all`) needs no model at all. An explicit `--model` wins for that run. **AIR reads neither `OPENAI_BASE_URL` nor `OPENAI_MODEL`** — those belong to running `ed` directly; the pipeline decides its own gateway and model so an unrelated shell export cannot silently redirect it. Credentials never live in this repository.
 
@@ -469,11 +469,11 @@ Archives of sampled distillation carry a readable header note. For long inputs (
 
 Selection deduplicates canonical URLs, then sorts descending by title keyword-hit count, fetchability, interaction metric, and publication freshness, preserving discovery order for exact ties. For interaction, only `view_count`, `play`, `likes`, `like`, `comments`, `comment`, and `favorites` contribute (maximum numeric value). Other collected counters do not affect this ordering. `--top N` is applied after sorting. The YouTube pipeline walks up to the first six ranked candidates and stops at the first complete subtitle; each failed candidate and registered channel attempt is retained in `manifest.json`.
 
-**`published_at` is one format everywhere (B6):** UTC ISO-8601 with a `Z` suffix, microseconds trimmed (`.525000` → `.525`, whole seconds carry no fraction). A source value without a timezone is read as UTC — GitHub's API, yt-dlp's `upload_date`, xiaoyuzhou's `pubDate` and the weibo guest bridge all hand out UTC, so local time would shift dates by the machine's offset. A date that parses under no known format becomes `null` instead of leaking the raw string, because selection and the watch watermark compare `published_at` as a timestamp.
+**`published_at` is one format everywhere:** UTC ISO-8601 with a `Z` suffix, microseconds trimmed (`.525000` → `.525`, whole seconds carry no fraction). A source value without a timezone is read as UTC — GitHub's API, yt-dlp's `upload_date`, xiaoyuzhou's `pubDate` and the weibo guest bridge all hand out UTC, so local time would shift dates by the machine's offset. A date that parses under no known format becomes `null` instead of leaking the raw string, because selection and the watch watermark compare `published_at` as a timestamp.
 
 **Fetchability is a registry signal, not a hardcoded guess.** `registry.yaml` carries a `platform_fetch` section that says, per platform, whether a usable fetch channel exists (`fetchable`), which channel it is, and the measured evidence behind the flag. `select_candidates` reads it and orders candidates whose platform cannot produce body text (for example a JavaScript-rendered detail page) **behind** the fetchable ones *inside the same relevance tier* (same title keyword-hit count). Relevance stays the first key, so a strictly more relevant unfetchable candidate still outranks a less relevant fetchable one. Platforms absent from the section are `unknown` (never measured, never demoted). This is an approved behaviour change: a mixed-pool `top-N` selection no longer spends its slots on candidates that cannot be distilled. Every candidate carries the resolved value in `Candidate.fetchability`, and `--source all` writes it into the manifest as `selected_candidates[].fetchability`.
 
-Each manifest also records observable `counters` for discovery actions, registered fetch-channel attempts, and `ed` subprocesses. Those are action-level counts. **On top of them, `counters.http_requests` counts raw HTTP requests** (B8): `{"total": n, "by_host": {...}}`, taken as a delta of every urllib request this process actually issued — `http_json` plus each channel that calls `urllib.request.urlopen` directly (rss / youtube-invidious / bilibili / x_thread / x_post / weibo-http / generic `read_web`). What it does **not** count is written next to it in `counters.http_requests_scope` and stays honest: requests the page fires inside the browser bridge (they happen in the bridge process), and requests made inside yt-dlp / ffmpeg / `ed` subprocesses — Python cannot see those, so they are never guessed at.
+Each manifest also records observable `counters` for discovery actions, registered fetch-channel attempts, and `ed` subprocesses. Those are action-level counts. **On top of them, `counters.http_requests` counts raw HTTP requests**: `{"total": n, "by_host": {...}}`, taken as a delta of every urllib request this process actually issued — `http_json` plus each channel that calls `urllib.request.urlopen` directly (rss / youtube-invidious / bilibili / x_thread / x_post / weibo-http / generic `read_web`). What it does **not** count is written next to it in `counters.http_requests_scope` and stays honest: requests the page fires inside the browser bridge (they happen in the bridge process), and requests made inside yt-dlp / ffmpeg / `ed` subprocesses — Python cannot see those, so they are never guessed at.
 
 ### 发现（discover）细节
 
@@ -571,10 +571,10 @@ python -m air fetch https://x.com/user/status/123 [--json] [--timeout 60]
 
 Any CLI bridge that implements the JSON contract can be configured; replace it with your own command.
 
-### Douyin Ego session discovery (P2-5)
+### Douyin Ego session discovery
 
 `search_douyin` tries the session channel `douyin_ego` first and falls back to
-the P2-3 DOM channel `douyin_browser`. The session channel drives
+the DOM channel `douyin_browser`. The session channel drives
 `examples/browser_bridge/douyin_session.sh`: it opens the douyin.com search
 page in the bridge's own logged-in browser tab, installs read-only
 `fetch`/`XMLHttpRequest` hooks, scrolls (1-3 times, `max_pages`, default 2)
@@ -596,7 +596,7 @@ export AIR_BROWSER_CMD="bash examples/browser_bridge/douyin_session.sh"
 The signing library route (a_bogus etc.) is a documented fallback only; the
 browser session remains the primary path (decision 2026-11-30).
 
-### GitHub discovery (扩容批一 · 第 1 项)
+### GitHub discovery
 
 `search_github` / channel `github_rest` hits the official REST Search API
 (`https://api.github.com/search/repositories`) **anonymously**. Requests carry
@@ -619,7 +619,7 @@ params: `min_interval_ms: 6000` / `search_per_minute: 10` / `core_hourly: 60`.
   `https://raw.githubusercontent.com/{owner}/{repo}/HEAD/README.md`（纯 Markdown），
   不新增 fetch action。
 
-### Xiaoyuzhou detail fetch (扩容批一 · 第 2 项)
+### Xiaoyuzhou detail fetch
 
 `fetch_podcast` / channel `xiaoyuzhou_http` fetches podcast and episode detail
 pages (`www.xiaoyuzhoufm.com/podcast/<pid>`, `/episode/<eid>`) without login
@@ -630,12 +630,12 @@ and parses the Next.js SSR `<script id="__NEXT_DATA__">` JSON. 搜索不在本�
   `title/brief/description/author/subscribers(subscriptionCount)/episode_count/episodes_returned/episodes_missing/episodes_truncated/pagination_supported(恒 false)/latest_published_at/episodes[]`，
   单集条目 `{eid, title, duration_seconds, published_at, url, brief, play_count}`；
   单集页返回 `title/published_at/duration_seconds/enclosure_url/text(shownotes 纯文本)/podcast{...}`。
-- **分页（B3 诊断 + P1-a 结论：分页不支持，需登录）**：SSR payload 只带首屏 episode 列表，
+- **分页（明确不支持，需登录）**：SSR payload 只带首屏 episode 列表，
   因此播客页给出 `episodes_returned` / `episodes_missing`(= `episodeCount - 返回条数`) /
   `episodes_truncated` / `pagination_supported`，让「还有的没拿到」可见而不是静默当成全部。
   **翻页本体明确不做**：站点分页走 `POST https://api.xiaoyuzhoufm.com/v1/episode/list`
   （`loadMoreKey` 游标），匿名请求实测 HTTP 401；
-  P1-a spike 又核了两条替代路——页面 `__NEXT_DATA__` 里没有任何 cursor/loadMoreKey，
+  实测核查过两条替代路——页面 `__NEXT_DATA__` 里没有任何 cursor/loadMoreKey，
   带 `?page=N` 的页面请求返回与首页完全相同的字节（各 187,724 字节）——匿名没有第二条路，
   要翻页只能用户自带 access token（本仓不实现）。
   因此把「要第 2 页」的行为写死成明确拒绝：`air fetch <播客页> --max-pages 2`
@@ -653,13 +653,13 @@ and parses the Next.js SSR `<script id="__NEXT_DATA__">` JSON. 搜索不在本�
 - `air fetch <小宇宙 URL> --json` 输出完整结构化字段（按 URL 主机名自动分派，
   非 xiaoyuzhoufm URL 仍走原 fetch_x_post 链）。
 
-### V2EX read-only fetch (扩容批一 · 第 3 项；B7 改直连主路)
+### V2EX read-only fetch
 
 `fetch_v2ex` now has **two channels, tried in this order**: `v2ex_direct`
 （官方公开 API 直连）→ `v2ex_proxy`（Jina-Reader 代理兜底，默认
 `https://r.jina.ai/`，可用 `AIR_V2EX_PROXY` 覆盖）。**只读、免登录、不碰 cookie**。
 
-- 路线变更（B7，2026-12-02 实测）：匿名直连 `https://www.v2ex.com/api/topics/hot.json`
+- 路线说明（2026-12-02 实测）：匿名直连 `https://www.v2ex.com/api/topics/hot.json`
   返回 HTTP 200 / 74,233 字节真实 JSON，`.../topics/show.json?id=<id>` 返回
   HTTP 200 / 6,328 字节真实 JSON —— 比批次一「直连撞 Cloudflare 盾」的结论更新，
   所以直连升为主路，代理降为兜底（直连被挑战/限流时注册表链自动落回，调用方
@@ -673,9 +673,9 @@ and parses the Next.js SSR `<script id="__NEXT_DATA__">` JSON. 搜索不在本�
   空主题 → `EMPTY_RESULT`；非 V2EX 输入 → `INPUT_ERROR`。
 - 限速：`min_interval_ms: 3000`（两条通道共用同一份限速器）。
 - manifest 标题回填：`selected_candidates[].title` 在通道解析出真实标题时
-  回填（修复批一-2 样本里 title 存成集 ID 的问题）。
+  回填（解决早期样本里 title 存成集 ID 的问题）。
 
-### Weibo guest discovery (扩容批二 · 第 1 项)
+### Weibo guest discovery
 
 `search_weibo` / channel `weibo_guest` discovers weibo keyword search through
 the m.weibo.cn **guest** page in Ego Lite (no account login). 2026-11-30 实测：
@@ -691,7 +691,7 @@ PC 搜索端 `s.weibo.com` 即便真实浏览器游客态也落 `passport.weibo.
   `EMPTY_RESULT`；bridge 无 `complete: true` 行 → `truncated_text` 拒收。
 - 候选映射：`text 首行(去 HTML) → title`、`https://m.weibo.cn/status/<id> → url`、
   `user.screen_name → author`、`created_at → published_at`（ISO 8601）。
-- **互动量映射（优化轮 O5）**：桥脚本把列表 JSON 里的
+- **互动量映射**：桥脚本把列表 JSON 里的
   `reposts_count` / `comments_count` / `attitudes_count` 随行带出，
   `air/discover/weibo.py:weibo_metrics` 把它们映射进 `Candidate.metrics`
   （缺哪个就不给哪个，不补 0；全缺时 metrics 为 None）。键名沿用上游原名，
@@ -699,12 +699,12 @@ PC 搜索端 `s.weibo.com` 即便真实浏览器游客态也落 `passport.weibo.
   通用键会直接参与混合池排序，用上游原名可做到「只备数据、不改今天的排序
   口径」；将来接热度排序时在 `_interaction` 里显式加键即可。
 - 已知边界：移动端列表 JSON 对长文（`isLongText`）只给截断前文（"…全文"），
-  完整正文由下面的详情通道 `fetch_weibo` 补上（收尾补全批 B1）。
+  完整正文由下面的详情通道 `fetch_weibo` 补上。
 - 用法：
   `export AIR_BROWSER_CMD="bash examples/browser_bridge/weibo_guest.sh"`，然后
   `python -c "from air.discover.site_search import discover_weibo; print(discover_weibo('咖啡', 5))"`。
 
-### Weibo status fetch / long-form full text (收尾补全批 B1)
+### Weibo status fetch / long-form full text
 
 `fetch_weibo` has two channels, tried in this order:
 `weibo_detail`（游客详情桥）→ `weibo_http`（纯 HTTP 兜底）。
@@ -735,7 +735,7 @@ reads back only the two responses the page itself issues —
 - 用法：`export AIR_BROWSER_CMD="bash examples/browser_bridge/weibo_detail.sh"`，
   然后 `air fetch https://m.weibo.cn/status/<id> --json`。
 
-### Zhihu guest question fetch (扩容批二 · 第 2 项)
+### Zhihu guest question fetch
 
 `fetch_zhihu` / channel `zhihu_guest` fetches one zhihu **question page**
 (`https://www.zhihu.com/question/<id>`) as structured data through a **guest**
@@ -750,7 +750,7 @@ DOM**——游客问题页不请求 `/api/v4/questions/<id>/feeds` 类接口，C
   [{author, content, vote, answered_at, vote_text, answered_at_text, truncated}],
   answer_count, captured, fetched_at}`；`max_answers` 钳制 1-10（桥内
   `AIR_ZHIHU_MAX_ANSWERS` + 通道侧双重截断）。
-- 字段口径（B2）：`vote` 是把页面文本转成的整数——「赞同 896」→ 896、
+- 字段口径：`vote` 是把页面文本转成的整数——「赞同 896」→ 896、
   「1.2 万」→ 12000、「12,345」→ 12345，读不到就是 `null`（不写 0 冒充）
   ；`answered_at` 转成 UTC ISO——知乎页面不给时区，按北京时间（UTC+8）解释，
   「发布于 2020-03-01」→ `2020-02-29T16:00:00Z`。两者都保留原始文本在
@@ -767,7 +767,7 @@ DOM**——游客问题页不请求 `/api/v4/questions/<id>/feeds` 类接口，C
 - 用法：`export AIR_BROWSER_CMD="bash examples/browser_bridge/zhihu_guest.sh"`，
   然后 `air fetch https://www.zhihu.com/question/<id> --json`。
 
-### Douyin detail fetch (优化轮 O3)
+### Douyin detail fetch
 
 抖音详情页是 JS 渲染页：纯 HTTP 抓取实测 HTTP 200 / 72914 字节、可抽正文 0 字符，
 所以 `fetch_douyin_detail` 借浏览器的登录态打开详情页，CDP 拦截**页面自己发的**
@@ -814,7 +814,7 @@ export AIR_BROWSER_CMD="bash examples/browser_bridge/x_search_session.sh"
 python -m air discover x --query "AI agent memory" --limit 5 --max-pages 2 --json
 ```
 
-**翻页参数与诊断（收尾补全批 B4）**：
+**翻页参数与诊断**：
 
 - 页数上限是参数：`discover_x_topic(..., max_pages=N)` / `search_x_topic(..., max_pages=N)`
   钳制 1..3，CLI 用 `--max-pages N`，不传就用注册表里的 `max_pages`。
@@ -828,7 +828,7 @@ python -m air discover x --query "AI agent memory" --limit 5 --max-pages 2 --jso
   首轮（`scrollBy` 只滚一次、只等 3s）只拿到 1 页（`pages_captured=1`），
   改成「滚到底 + 重试一次」后第 2 页才稳定跟进——诊断字段如实区分了这两种情况。
 
-接入点（S6 起）：
+接入点：
 
 ```bash
 python -m air discover x --query "AI智能体记忆系统" --limit 5 --json
@@ -852,7 +852,7 @@ python -m air pipeline --source all --query "AI智能体记忆系统" --top 1 --
 - 边界：**全程不读 cookie**（不调 `getCookies`、不读请求头/响应头），
   也不使用钥匙串 `air.cred.x`（尖峰实测该凭据已 401 失效且 csrf 仍对得上，
   半过期最危险）。
-- 已接 `discover` CLI 与 `--source all`（S6）：`discover x --query` 走话题搜索，
+- 已接 `discover` CLI 与 `--source all`：`discover x --query` 走话题搜索，
   `pipeline --source x --query` 与 `--source all` 里的 `x` 平台同样走话题搜索。
 - `f=top` 等其它 tab 的 product 值未实测，接入前必须先实测，不猜。
 
@@ -880,7 +880,7 @@ export AIR_BROWSER_CMD_ZHIHU_SEARCH="bash examples/browser_bridge/account_search
   使用前提见上面「登录态搜索通道的使用前提」一节。
   桥命令没配时现在直接报 `NEED_CONFIG` 并点名该设的变量，**不会**再假装没登录
   （2026-12-03 修复；此前误报 `NEED_CREDENTIAL` 是已知问题）。
-- 小宇宙 / LinkedIn / BOSS / Facebook / Instagram 本批只交 spike 笔记，未注册通道。
+- 小宇宙 / LinkedIn / BOSS / Facebook / Instagram 仅保留调研记录，未注册通道。
 
 ### Browser-session channels prerequisite
 

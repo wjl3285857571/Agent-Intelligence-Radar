@@ -1,4 +1,4 @@
-"""Offline tests for the xiaoyuzhou fetch_podcast channel (批一-2).
+"""Offline tests for the xiaoyuzhou fetch_podcast channel.
 
 All HTTP is stubbed with fake HTML/JSON; no real request is made.
 """
@@ -318,7 +318,7 @@ def test_an_unparseable_episode_count_reports_unknown_not_zero(monkeypatch):
     assert parsed["episodes_truncated"] is False
 
 
-# ------------------------------------------------- P1-a 翻页：明确不支持（需登录）
+# ------------------------------------------------- 翻页：明确不支持（需登录）
 
 
 def test_podcast_payload_says_pagination_is_not_supported(monkeypatch):

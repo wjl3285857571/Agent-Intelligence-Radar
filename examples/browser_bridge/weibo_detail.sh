@@ -1,5 +1,5 @@
 #!/bin/bash
-# AIR Weibo status (detail) bridge (收尾补全批 B1): the *guest* m.weibo.cn detail
+# AIR Weibo status (detail) bridge: the *guest* m.weibo.cn detail
 # page in Ego Lite (channel `weibo_detail`, first channel of `fetch_weibo`).
 # Contract (same as weibo_guest.sh / zhihu_guest.sh):
 #
@@ -40,7 +40,7 @@ case "$URL" in
     ;;
 esac
 
-# The URL reaches the script only through the staged file (S1); see
+# The URL reaches the script only through the staged file; see
 # bridge_common.sh for why env/argv/stdin cannot carry it.
 DIR=$(air_input_dir) || {
   echo '{"error_class":"INPUT_ERROR","reason":"bridge_input_stage_failed"}'
