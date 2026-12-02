@@ -30,7 +30,10 @@ air = "air.__main__:main"
 Homepage = "https://github.com/wjl3285857571/air"
 
 [tool.setuptools.packages.find]
-include = ["air*", "ed*"]
+include = ["air*", "ed*", "templates*"]
+
+[tool.setuptools.package-data]
+templates = ["*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
