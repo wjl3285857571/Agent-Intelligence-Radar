@@ -59,6 +59,18 @@ air distill ./某本书.epub --prepare --insights
 
 ---
 
+## 日常怎么用：跟你的 agent 说话就行
+
+装进 agent 之后，日常使用不需要敲任何命令，直接说人话：
+
+- 「搜一下智能体记忆系统」→ 它跑搜索，给你归纳和清单
+- 「把这篇蒸馏一下：<链接>」→ 它跑蒸馏，先口头跟你讲清这篇讲了什么
+- 「这篇论文蒸给 AI 看」→ 它额外出一份洞察版
+
+下面的命令一览是给独立 CLI 模式和想手动调用的开发者准备的参考。
+
+---
+
 ## 设计原则
 
 - **宿主优先，零模型配置**：作为 agent skill 使用时默认走宿主当前对话的模型，不逼用户重复配模型 key。
@@ -68,7 +80,7 @@ air distill ./某本书.epub --prepare --insights
 
 ---
 
-## 命令一览
+## 命令一览（独立 CLI / 开发者参考）
 
 | 命令 | 干什么 |
 |---|---|
@@ -123,6 +135,8 @@ groq_api_key = "gsk_..."       # https://console.groq.com/keys
 
 缺失时统一报 `NEED_CREDENTIAL` 并只指向 `~/.config/air/config.toml`（可用 `$AIR_CONFIG` 覆盖路径）。纯文字网页与本地文档不需要任何 key。
 
+**怎么拿到这两把 key**：两家都用邮箱注册、免费起步。去 [Supadata](https://supadata.ai) 和 [Groq](https://console.groq.com/keys) 各注册一个账号，在控制台里创建 API key。拿到之后不用自己改配置文件，直接把 key 发给你的 agent，它会替你填进上面这个唯一的凭据入口，填一次，以后不再问你。
+
 ### 2. 独立 CLI 模式（脱离 AI agent 单独运行）
 
 如果你不在 AI agent 对话里、而是在终端单独跑 `air distill <目标>`（不带 `--prepare`），A.I.R 会自己调用外部 OpenAI 兼容端点完成成文。**只有在这个独立 CLI 模式下**才需要配置 `AIR_DISTILL_MODEL` + `OPENAI_API_KEY`（可选 `AIR_DISTILL_BASE_URL`），或写入 `~/.config/air/config.toml` 的 `[distill]` 段；未配置时报 `NEED_CONFIG` 也只发生在这个模式里。
@@ -136,3 +150,7 @@ groq_api_key = "gsk_..."       # https://console.groq.com/keys
 ## 许可证
 
 MIT，见 [LICENSE](LICENSE)。© 2026 LeoooWan
+
+## 反馈与漏洞报告
+
+有好的建议、发现了 bug，或者想提个问题，欢迎发邮件到 **wjl3285857571@gmail.com**。涉及安全性的问题也请直接 email 我，不要公开提 issue。

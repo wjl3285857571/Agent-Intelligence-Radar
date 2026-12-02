@@ -67,7 +67,7 @@ air distill ./paper.pdf --prepare --insights
 
 | 凭据 / 条件 | 说明 |
 |---|---|
-| **音视频取料/转写凭据（Groq + Supadata）** | Supadata（视频字幕/转录）与 Groq（音视频转写）是蒸馏主管线的核心取料服务，**不是可选插件**。装 skill 时统一填进唯一凭据入口 `~/.config/air/config.toml` 的 `[credentials]` 段（`supadata_api_key` / `groq_api_key`），一次填齐全程复用；缺失时报 `NEED_CREDENTIAL` 并只指向这一处。 |
+| **音视频取料/转写凭据（Groq + Supadata）** | Supadata（视频字幕/转录）与 Groq（音视频转写）是蒸馏主管线的核心取料服务，**不是可选插件**。装 skill 时统一填进唯一凭据入口 `~/.config/air/config.toml` 的 `[credentials]` 段（`supadata_api_key` / `groq_api_key`），一次填齐全程复用；缺失时报 `NEED_CREDENTIAL` 并只指向这一处。用户在官网用邮箱注册、创建 key 后，一般会直接把 key 发给你——收到后替他写入这个入口，不要让用户自己编辑配置文件。 |
 | **浏览器**（仅登录态通道需要） | 运行 `air login zhihu` 一次性引导：给 A.I.R 一个专属浏览器 profile，或接管已登录的浏览器（CDP）。默认不读 cookie 文件。 |
 | **本地音视频工具** | 音视频下载与切片依赖 `yt-dlp` + `ffmpeg`。 |
 
