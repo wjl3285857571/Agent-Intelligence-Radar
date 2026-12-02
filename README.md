@@ -29,11 +29,11 @@
 
 A.I.R (Agent Intelligence Radar) is a web-wide intelligence tool built for AI agents: search any topic across 14 platforms, or distill links, books, papers, and videos on demand. Drop it into your agent as a skill and it works out of the box with zero model setup — using your host agent's own model while the pipeline handles fetching, chunking, templates, and archiving. Every output ships with verifiable provenance so nothing gets made up along the way.
 
-| You have | You run | You get |
+| You have | You say to your agent | You get |
 |---|---|---|
-| A **topic** ("agent memory systems") | `air search` | A synthesis of what the whole result set says + a ranked list |
-| A **link / book / paper / video** (for **humans** to read) | `air distill` | A readable distillation |
-| The same, when you want **an AI to reason over it** | `air distill --insights` | On-demand extra **insight distillation** (`<name>-洞察版.md`): structured index + atomic insights anchored to verbatim quotes, block/chapter locations, and stable IDs |
+| A **topic** ("agent memory systems") | "Search for agent memory systems" | A synthesis of what the whole result set says + a ranked list |
+| A **link / book / paper / video** (for **humans** to read) | "Distill this for me" | A readable distillation |
+| The same, when you want **an AI to reason over it** | "Distill this one for AI" | On-demand extra **insight distillation** (`<name>-洞察版.md`): structured index + atomic insights anchored to verbatim quotes, block/chapter locations, and stable IDs |
 
 ---
 
