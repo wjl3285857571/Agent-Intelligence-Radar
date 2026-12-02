@@ -113,6 +113,23 @@ The full matrix — including which channels need a browser, which need an API k
 
 ---
 
+## What it can distill, and what you get
+
+**Inputs** — links or files:
+
+- **Platform content**: links from Douyin, Xiaohongshu, Bilibili, YouTube, Weibo, Zhihu, Xueqiu and Xiaoyuzhou, plus X threads and long-form posts
+- **Web articles**: ordinary web pages and RSS articles
+- **Books, papers & documents**: EPUB, PDF, DOCX, TXT and Markdown, local files or online links (including arXiv paper pages — papers get a dedicated processing route)
+- **Video & audio**: subtitles are used when available; otherwise the media is transcribed first, then distilled
+
+**Outputs**:
+
+- A **distillation** in Markdown: first a coherent retelling — what it is, its core claim, how it unfolds, and the points most worth remembering — then the distilled structure and key points. Grounded strictly in the source; nothing the source does not say is added or guessed.
+- On demand, an **insights edition**: a structure table plus atomic insights, each anchored to its type, source location, a verbatim quote and an ID.
+- An **archive record**, `manifest.json`: 18 fields — source, channel, the model actually used, timestamps, character counts, truncation flags — stored with the artifacts under `runs/`, ready to be checked at any time.
+
+---
+
 ## Browser & login
 
 A.I.R is browser-agnostic: it speaks a tiny stdin-JS / stdout-JSON bridge protocol and never reads cookie files by default.
