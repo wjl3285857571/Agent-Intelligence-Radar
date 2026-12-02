@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "air-radar"
+version = "0.1.0"
+description = "Agent Intelligence Radar — discover, fetch, distill and archive what agents read."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "LeoooWan" }]
+keywords = ["agents", "research", "distillation", "rag", "llm"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+]
+dependencies = ["PyYAML>=6.0"]
+
+[project.optional-dependencies]
+browser = ["playwright>=1.40"]
+video = ["yt-dlp>=2024.1.1"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+air = "air.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/wjl3285857571/air"
+
+[tool.setuptools.packages.find]
+include = ["air*", "ed*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,315 @@
+"""AIR command line entry point."""
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+
+import yaml
+
+from .doctor import doctor, render
+from .errors import classify
+from .health import HealthStore
+from .discover.rss import discover_rss
+from .discover.watermarks import WatermarkStore
+from .discover.youtube import discover_youtube
+from .discover.bilibili import BilibiliError, search_bilibili
+from .discover.account_search import discover_account_search, platforms as login_gated_platforms
+from .discover.x_timeline import discover_x_timeline
+from .discover.x_topic import discover_x_topic
+from .fetch.x_post import fetch_x_mirror
+from .registry import AllChannelsFailed, run_chain
+from .pipeline import FETCH_ROUTES, render_pipeline, run_pipeline
+from .search import render_search, run_search
+from .distill import DEPRECATED_PIPELINE_NOTE, render_distill, run_distill
+from .cred import add_parser as add_cred_parser, run_cred
+from .redact import redact_text, safe_error
+
+
+def build_parser():
+    """Build the CLI parser.
+
+    ``pipeline --model`` has **no** built-in default: the model comes from
+    ``AIR_DISTILL_MODEL`` or the outside-the-repo config file, and resolving it
+    happens when the run actually distils (so a missing model surfaces as a
+    ``NEED_CONFIG`` error with instructions, not as a guessed default).
+    """
+    parser = argparse.ArgumentParser(prog="python -m air")
+    parser.add_argument("--verbose", action="store_true")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    doctor_parser = subparsers.add_parser("doctor")
+    doctor_parser.add_argument("--json", action="store_true")
+    doctor_parser.add_argument("--action")
+    doctor_parser.add_argument("--channel")
+    doctor_parser.add_argument("--timeout", type=float, default=10)
+    doctor_parser.add_argument(
+        "--probe-credentials", action="store_true",
+        help="send the stored credential to its upstream probe (default: send nothing)")
+
+    add_cred_parser(subparsers)
+    fetch_parser = subparsers.add_parser("fetch")
+    fetch_parser.add_argument("url")
+    fetch_parser.add_argument("--json", action="store_true")
+    fetch_parser.add_argument("--timeout", type=float, default=None)
+    fetch_parser.add_argument(
+        "--max-pages", type=int, default=None,
+        help="requested page count for list-style fetches (default 1); "
+             "xiaoyuzhou refuses >1 with INPUT_ERROR: pagination_unsupported")
+    search_parser = subparsers.add_parser(
+        "search", help="多平台搜话题 → 对整批结果做归纳 → 出清单（不抓正文、不逐条蒸馏）")
+    search_parser.add_argument("query")
+    search_parser.add_argument(
+        "--sources", default="all",
+        help="平台列表：all（默认）或逗号分隔的平台名（youtube,bilibili,x,rss,…）")
+    search_parser.add_argument("--top", type=int, default=10,
+                               help="终端与落盘展示多少条（同时是每个平台要多少条候选，默认 10）")
+    search_parser.add_argument(
+        "--no-summary", action="store_true", dest="no_summary",
+        help="跳过归纳，只出清单（不调模型）")
+    search_parser.add_argument("--output-dir")
+    search_parser.add_argument("--run-id")
+    search_parser.add_argument("--json", action="store_true")
+    distill_parser = subparsers.add_parser(
+        "distill", help="单个目标（链接 / 本地文件）→ 蒸馏版；--insights 再出洞察版")
+    distill_parser.add_argument("target", help="链接或本地文件（书 / 论文 / txt / pdf …）")
+    distill_parser.add_argument(
+        "--insights", action="store_true",
+        help="额外出洞察版（<名>-洞察版.md，每条洞察挂原文依据/位置/编号）")
+    distill_parser.add_argument(
+        "--model", default=None,
+        help="蒸馏模型；不传则用 AIR_DISTILL_MODEL 或 $AIR_CONFIG 的 [distill].model"
+             "（没有内置默认值，缺配置会报 NEED_CONFIG）")
+    distill_parser.add_argument("--depth", choices=("quick", "standard", "deep"),
+                                default="standard",
+                                help="蒸馏深度：quick 走 ed 的 fast 采样（快）；"
+                                     "standard/deep 完整通读 + 逐章讲述（默认 standard）")
+    distill_parser.add_argument("--output-dir")
+    distill_parser.add_argument("--run-id")
+    distill_parser.add_argument("--json", action="store_true")
+    login_parser = subparsers.add_parser(
+        "login", help="首次引导：给 AIR 一个专属浏览器 profile，或接管已登录的浏览器")
+    login_parser.add_argument(
+        "target",
+        help="平台名（zhihu / weibo / x / douyin / xiaohongshu / bilibili / reddit / xueqiu / github）"
+             "或登录页 URL")
+    login_parser.add_argument("--mode", choices=("playwright", "cdp", "import"),
+                              help="非交互环境必给：直接选模式，跳过 1/2/3 询问")
+    login_parser.add_argument("--profile", help="覆盖 AIR 专属浏览器 profile 目录")
+    login_parser.add_argument("--cdp-url", help="覆盖 CDP 调试端口地址")
+    pipeline_parser = subparsers.add_parser("pipeline")
+    pipeline_parser.add_argument("--source", choices=("youtube", "rss", "bilibili", "x",
+                                                      "xiaoyuzhou", "douyin", "xiaohongshu",
+                                                      "github", "weibo", "all"), required=True)
+    pipeline_parser.add_argument("--query")
+    pipeline_parser.add_argument("--url")
+    pipeline_parser.add_argument("--top", type=int, default=1)
+    pipeline_parser.add_argument("--output-dir")
+    pipeline_parser.add_argument("--run-id")
+    pipeline_parser.add_argument(
+        "--model", default=None,
+        help="蒸馏模型；不传则用 AIR_DISTILL_MODEL 或 $AIR_CONFIG 的 [distill].model"
+             "（没有内置默认值，缺配置会报 NEED_CONFIG）")
+    pipeline_parser.add_argument("--json", action="store_true")
+    discover_parser = subparsers.add_parser("discover")
+    discover_subparsers = discover_parser.add_subparsers(dest="platform", required=True)
+    for platform in ("youtube", "rss", "bilibili", "x", *login_gated_platforms()):
+        command_parser = discover_subparsers.add_parser(platform)
+        command_parser.add_argument("--query")
+        command_parser.add_argument("--feed")
+        command_parser.add_argument("--source")
+        command_parser.add_argument("--limit", type=int, default=5)
+        if platform == "x":
+            # X 话题搜索的翻页上限（1..3）：页数越大越深，但每页都是一次
+            # 页面自发的请求，仍串行、不轮询。
+            command_parser.add_argument("--max-pages", type=int, default=None)
+        command_parser.add_argument("--watch", action="store_true")
+        if platform == "youtube":
+            command_parser.add_argument("--with-dates", action="store_true")
+        command_parser.add_argument("--json", action="store_true")
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
+    # 搜索与蒸馏：三形态里的前两个。``pipeline`` 留着当别名（见下面的分支）。
+    if args.command == "search":
+        try:
+            sources = (None if args.sources in (None, "", "all")
+                       else [item.strip() for item in args.sources.split(",") if item.strip()])
+            report = run_search(args.query, sources=sources, top=args.top,
+                                with_summary=not args.no_summary,
+                                output_dir=args.output_dir, run_id=args.run_id)
+            print(redact_text(json.dumps(report, ensure_ascii=False, indent=2))
+                  if args.json else render_search(report))
+        except Exception as exc:
+            print(safe_error(exc), file=sys.stderr)
+            raise SystemExit(1) from exc
+    elif args.command == "distill":
+        try:
+            report = run_distill(args.target, insights=args.insights, model=args.model,
+                                 depth=args.depth, output_dir=args.output_dir,
+                                 run_id=args.run_id)
+            print(redact_text(json.dumps(report, ensure_ascii=False, indent=2))
+                  if args.json else render_distill(report))
+        except Exception as exc:
+            print(safe_error(exc), file=sys.stderr)
+            raise SystemExit(1) from exc
+    elif args.command == "login":
+        try:
+            from .bridge.login import run_login
+            print(run_login(args))
+        except Exception as exc:
+            print(safe_error(exc), file=sys.stderr)
+            raise SystemExit(1) from exc
+    elif args.command == "cred":
+        try:
+            print(run_cred(args))
+        except Exception as exc:
+            print(safe_error(exc, platform="credential"), file=sys.stderr)
+            raise SystemExit(1) from None
+    elif args.command == "doctor":
+        try:
+            print(render(doctor(action=args.action, timeout=args.timeout,
+                                channel=args.channel, health=HealthStore(),
+                                probe_credentials=args.probe_credentials), args.json))
+        except Exception as exc:
+            print(safe_error(exc), file=sys.stderr)
+            raise SystemExit(1) from exc
+    elif args.command == "pipeline":
+        # 旧入口保留为别名：``pipeline`` = 「发现 → 抓取 → 蒸馏」，语义没变。
+        # 新产品形态把它拆成 search（只搜 + 归纳）与 distill（单目标蒸馏），
+        # 这里打一行提示，但**不转发**——它支持的 --source/--query 发现轮
+        # distill 没有对应形态，硬转发会悄悄改变行为。
+        print(DEPRECATED_PIPELINE_NOTE, file=sys.stderr)
+        try:
+            report = run_pipeline(source=args.source, query=args.query, url=args.url,
+                                  top=args.top, output_dir=args.output_dir, run_id=args.run_id,
+                                  distill_model=args.model)
+            print(redact_text(render_pipeline(report)) if args.json else
+                  f"run_id={report['run_id']} selected={report['selected']} archived={len(report['archived'])} errors={len(report['errors'])}")
+            if report["errors"]:
+                raise SystemExit(1)
+        except Exception as exc:
+            print(safe_error(exc), file=sys.stderr)
+            raise SystemExit(1) from exc
+    elif args.command == "fetch":
+        try:
+            route = next(route for route in FETCH_ROUTES if route["matches"](args.url))
+            # 传入本模块的 mirror 引用：历史测试通过 patch air.__main__.fetch_x_mirror
+            # 强制 mirror 通道失败来驱动浏览器回退，注入保持该契约不变。
+            # ``--max-pages`` 只对声明了该参数的通道有意义（当前只有小宇宙），
+            # 其它路由的 builder 不接受这个键，所以按 kind 传。
+            extra = ({"max_pages": args.max_pages}
+                     if route["kind"] == "xiaoyuzhou" and args.max_pages is not None else {})
+            outcome = run_chain(route["action"], route["callables"](args.url, args.timeout,
+                                                                   fetch_x_mirror, **extra))
+            if route["raw_value"]:
+                print(json.dumps(outcome.value, ensure_ascii=False,
+                                 indent=2 if args.json else None))
+                return
+            result = outcome.value
+            if isinstance(result, str):
+                result = {"url": args.url, "final_url": args.url, "text": result,
+                          "complete": True, "channel": outcome.used_channel,
+                          "fetched_at": "", "meta": {}}
+            elif hasattr(result, "text"):
+                result = {"url": result.url, "final_url": result.final_url,
+                          "text": result.text, "complete": result.complete,
+                          "channel": result.channel, "fetched_at": result.fetched_at,
+                          "meta": result.meta}
+            if not result["complete"]:
+                raise RuntimeError("UPSTREAM_BROKEN: truncated_text")
+            if args.json:
+                print(json.dumps(result, ensure_ascii=False))
+            else:
+                print(result["text"])
+        except Exception as exc:
+            error_class = getattr(exc, "error_class", None)
+            if error_class is None and isinstance(exc, AllChannelsFailed):
+                error_class = getattr(exc, "error_class", "UPSTREAM_BROKEN")
+            print(safe_error(exc), file=sys.stderr)
+            raise SystemExit(1) from exc
+    elif args.command == "discover":
+        try:
+            source = None
+            if args.source:
+                config = yaml.safe_load(__import__("pathlib").Path(__file__).with_name("subscriptions.yaml").read_text(encoding="utf-8"))
+                source = next((item for item in config["sources"] if item["id"] == args.source and item.get("enabled")), None)
+                if source is None or source["platform"] != args.platform:
+                    raise ValueError(f"unknown or disabled {args.platform} source: {args.source}")
+            query = source.get("query") if source else args.query
+            feed = source.get("feed_url") if source else args.feed
+            watermarks = WatermarkStore()
+            if args.platform == "youtube":
+                warnings = []
+                candidates, dropped, channel = discover_youtube(
+                    query, args.limit, watch=args.watch, source_id=args.source, watermark_store=watermarks,
+                    with_dates=args.with_dates, warnings=warnings)
+            elif args.platform == "bilibili":
+                warnings = []
+                candidates, dropped, channel = search_bilibili(query, args.limit)
+            elif args.platform == "x":
+                warnings = []
+                diagnostics = {}
+                if source is not None:
+                    # 订阅源语义：账号时间线（search_x_timeline），原样保留。
+                    source_id = args.source or (f"x:{query}" if args.watch else None)
+                    candidates, dropped, channel = discover_x_timeline(
+                        query, args.limit, watch=args.watch, source_id=source_id,
+                        watermark_store=watermarks)
+                else:
+                    # 关键词语义：话题搜索（search_x_topic）。手上有 handle
+                    # 想看账号时间线的走订阅源（--source），这里只管话题。
+                    source_id = f"x:{query}" if args.watch else None
+                    candidates, dropped, channel = discover_x_topic(
+                        query, args.limit, watch=args.watch, source_id=source_id,
+                        watermark_store=watermarks, max_pages=args.max_pages,
+                        diagnostics=diagnostics)
+            elif args.platform in login_gated_platforms():
+                # 登录骨架批：未登录/无桥时这里抛 NEED_CREDENTIAL（detail 带登录
+                # 地址），由下面的错误分支打印，绝不输出空结果冒充「搜不到」。
+                warnings = []
+                candidates, dropped, channel = discover_account_search(
+                    args.platform, query, args.limit, watch=args.watch,
+                    source_id=args.source, watermark_store=watermarks)
+            else:
+                warnings = []
+                candidates, dropped, channel = discover_rss(
+                    feed, args.limit, watch=args.watch, source_id=args.source, watermark_store=watermarks)
+            payload = {"candidates": [asdict(item) for item in candidates], "dropped": dropped,
+                       "source_channel": [channel]}
+            if warnings:
+                payload["warnings"] = warnings
+            if args.platform == "x" and diagnostics:
+                # 翻页诊断：请求页数 / 实捕页数 / 游标是否跟进 —— 「只抓到第 1 页」
+                # 与「翻页确实跟进了」在产物上要能区分。
+                payload["diagnostics"] = diagnostics
+            if args.json:
+                serialized = json.dumps(payload, ensure_ascii=False, indent=2)
+                print(redact_text(serialized) if args.platform == "x" else serialized)
+            else:
+                headers = ("标题", "平台", "作者", "时间", "链接")
+                rows = [[item.title, item.platform, item.author, item.published_at or "", item.url]
+                        for item in candidates]
+                widths = [max(len(headers[i]), *(len(row[i]) for row in rows)) for i in range(len(headers))]
+                print(" | ".join(headers[i].ljust(widths[i]) for i in range(len(headers))))
+                print("-+-".join("-" * width for width in widths))
+                for row in rows:
+                    if args.platform == "x":
+                        row = [redact_text(value) for value in row]
+                    print(" | ".join(row[i].ljust(widths[i]) for i in range(len(headers))))
+                print(f"dropped: {dropped}")
+        except Exception as exc:
+            error_class = getattr(exc, "error_class", classify(exc).error_class.value)
+            if args.json and isinstance(exc, BilibiliError):
+                print(json.dumps({"candidates": [], "dropped": {},
+                                  "source_channel": ["bilibili_search"],
+                                  "error_class": error_class,
+                                  "warnings": [redact_text(str(exc))]}, ensure_ascii=False, indent=2))
+            else:
+                print(safe_error(exc, platform=args.platform), file=__import__("sys").stderr)
+            raise SystemExit(1) from exc
+
+
+if __name__ == "__main__":
+    main()

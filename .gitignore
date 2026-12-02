@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Test / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local runtime output (never commit what AIR produced on your machine)
+runs/
+*.log
+
+# Local configuration and credentials (AIR reads config from outside the repo;
+# this is a safety net in case someone copies a template back in)
+.env
+.env.*
+!.env.example
+config.toml
+*.cred.json
+credentials/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

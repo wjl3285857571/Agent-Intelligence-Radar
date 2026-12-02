@@ -1,0 +1,32 @@
+{
+  "_fixture": "contract_sample",
+  "_source": {
+    "kind": "AIR 桥契约样本（本批定义），不是上游真实响应",
+    "defined_at": "2026-12-02",
+    "note": "上游成功响应需要登录态，本批未捕获（匿名 .json 搜索接口 HTTP 403，见 reddit_anonymous.json）。本文件只用于离线验证通道的契约校验与行映射；标题/作者是标注为「示例」的占位内容，子版与帖子 ID 均为示例。",
+    "upstream_landing_paths": ["/r/<sub>/comments/<id>/<slug>/"]
+  },
+  "payload": {
+    "authenticated": true,
+    "login_required": false,
+    "blocked": false,
+    "truncated": false,
+    "complete": true,
+    "final_url": "https://www.reddit.com/search/?q=programming",
+    "captured": 2,
+    "results": [
+      {
+        "title": "示例：a small programming puzzle",
+        "url": "https://www.reddit.com/r/example/comments/abc123/a_small_programming_puzzle/",
+        "author": "example_user_a",
+        "published_at": "2026-11-28T12:00:00Z"
+      },
+      {
+        "title": "示例：notes on refactoring",
+        "url": "https://www.reddit.com/r/example/comments/def456/notes_on_refactoring/",
+        "author": "example_user_b",
+        "published_at": null
+      }
+    ]
+  }
+}

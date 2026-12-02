@@ -1,0 +1,295 @@
+version: 1
+defaults:
+  failure_window_hours: 24
+  max_consecutive_failures: 2
+  cooldown_hours: 6
+# 平台可抓取性：选优（select_candidates）与 --source all manifest 用的信号。
+# fetchable=false 表示该平台当前没有能产出正文的 fetch 通道；此类候选在
+# 相关性同档时排在可抓取候选之后。evidence 字段记录实测依据。
+# 未列出的平台 = 未实测 = 不降权（fetchability 为 unknown）。
+platform_fetch:
+  x:
+    fetchable: true
+    channel: x_browser
+    evidence: "真实 pipeline 抓到正文 3260 字符（runs/air-20261129-2211-sample07/manifest.json）"
+  youtube:
+    fetchable: true
+    channel: invidious_subtitle
+    evidence: "真实 pipeline 抓到正文 11013 字符（实测记录）"
+  xiaoyuzhou:
+    fetchable: true
+    channel: xiaoyuzhou_http
+    evidence: "真实 pipeline 抓到正文 1305 字符（实测记录）"
+  bilibili:
+    fetchable: true
+    channel: generic_http
+    evidence: "真实 pipeline 抓到正文 49254 字符（runs/air-20261129-2209-sample05/manifest.json）"
+  rss:
+    fetchable: true
+    channel: generic_http
+    evidence: "真实 pipeline 抓到正文 3431 字符（runs/air-20261129-2222-sample03/manifest.json）"
+  douyin:
+    fetchable: true
+    channel: douyin_detail
+    evidence: "详情通道实测抓到描述正文 203 字符 + 媒体直链；纯 HTTP 抓同一详情页为 HTTP 200 / 72914 字节但正文 0 字符（实测记录）"
+  weibo:
+    fetchable: true
+    channel: weibo_detail
+    evidence: "列表 JSON 对长文是 isLongText 截断（实测第 4 条）；详情通道实测补到 283 字完整正文（实测记录）"
+actions:
+  fetch_x_post:
+    platform: x
+    kind: fetch
+    channels:
+      # X 串文与长文补全通道（借鉴批次）：免登录 syndication + 未登录状态页 HTML。
+      # 输入单帖 URL，输出整条作者串文（作者自回复进正文、他人回复独立分区）与
+      # 补全后的长文正文；全程不读 cookie、不带凭据。失败按熔断纪律自动落回下面
+      # 的镜像链。请求串行、单帖为单位；max_requests 是单次构建的硬上限，
+      # max_probe 限制单次验真的候选条数，超限在正文与诊断里如实标注。
+      - id: x_thread
+        probe: none
+        params:
+          timeout_s: 20
+          max_hops: 12
+          max_probe: 24
+          max_requests: 60
+      - id: x_fxtwitter
+        probe: x_status
+        params: {base_url: "https://api.fxtwitter.com"}
+      - id: x_vxtwitter
+        probe: x_status
+        params: {base_url: "https://api.vxtwitter.com"}
+      - id: x_syndication
+        probe: x_status
+        params: {base_url: "https://cdn.syndication.twimg.com"}
+      - id: x_browser
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD, timeout_s: 60}
+  fetch_subtitle:
+    platform: video
+    kind: fetch
+    channels:
+      - {id: ytdlp_subtitle, probe: none}
+      - {id: invidious_subtitle, probe: invidious_instances}
+  transcribe_video:
+    platform: video
+    kind: fetch
+    channels:
+      - {id: supadata_transcript, probe: none, needs: SUPADATA_API_KEY}
+      - {id: groq_asr, probe: none, needs: GROQ_API_KEY}
+      - {id: local_asr, probe: ytdlp_version}
+      - {id: invidious_audio, probe: invidious_instances}
+  read_web:
+    platform: web
+    kind: fetch
+    channels:
+      - {id: generic_http, probe: none}
+  search_youtube:
+    platform: youtube
+    kind: search
+    channels:
+      - {id: ytdlp_search, probe: ytdlp_search}
+      - {id: invidious_search, probe: invidious_search}
+  search_bilibili:
+    platform: bilibili
+    kind: search
+    channels:
+      - id: bilibili_search
+        probe: bilibili_spi
+        params:
+          api_base: "https://api.bilibili.com"
+          search_path: "/x/web-interface/search/type"
+          min_interval_ms: 1000
+          max_per_minute: 20
+          cookie_ttl_seconds: 1800
+  fetch_feed:
+    platform: rss
+    kind: fetch
+    channels:
+      - {id: rss_http, probe: rss_http}
+  search_x_timeline:
+    platform: x
+    kind: discover
+    channels:
+      # 钥匙串 GraphQL 直连通道（x_graphql_timeline）已退役：尖峰实测该凭据
+      # 401/403 失效，直连路径不可能成功，故从动作链移除。凭据层不动
+      # （air cred + 钥匙串仍在，将来别的通道可用）；探针 x_auth_probe 仍挂在
+      # 下方的 check_x_credential 动作上，继续回答「钥匙串里那份 cookie 还有效吗」。
+      - id: x_timeline_browser
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
+  check_x_credential:
+    platform: x
+    kind: discover
+    channels:
+      # 只做探针、不做发现：保留钥匙串凭据的健康信号，让 air doctor 还能回答
+      # 「已存的那份 X cookie 是否还有效」。通道没有可执行动作，故不参与任何
+      # 发现链，只被 doctor 枚举。
+      - id: x_credential_probe
+        probe: x_auth_probe
+        needs: AIR_CRED_X
+  search_douyin:
+    platform: douyin
+    kind: discover
+    channels:
+      - id: douyin_ego
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_pages: 3}
+      - id: douyin_browser
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
+  fetch_douyin_detail:
+    platform: douyin
+    kind: fetch
+    channels:
+      # 抖音详情抓取（优化轮 O3）：详情页 JS 渲染，纯 HTTP 抓不到正文
+      # （实测 HTTP 200 / 72914 字节 / 正文 0 字符）。本通道借浏览器的登录态
+      # 打开详情页，CDP 拦截页面自发的 /aweme/v1/web/aweme/detail/ 响应，
+      # 取描述正文与媒体直链；不复放请求、不读 cookie、不登录、不解验证码。
+      - id: douyin_detail
+        probe: none
+        params:
+          command_env: AIR_BROWSER_CMD_DOUYIN_DETAIL
+          timeout_s: 60
+          # transcribe=true 时把媒体直链交给既有音频转写链（ed.ingest.video.transcribe，
+          # Groq 云端腿）；默认 false，只用详情页描述正文，避免额外下载与转写开销。
+          transcribe: false
+  search_xhs:
+    platform: xiaohongshu
+    kind: discover
+    channels:
+      - id: xhs_browser
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
+  search_weibo:
+    platform: weibo
+    kind: discover
+    channels:
+      # 游客态通道（批二-1）：拦截优先、DOM 兜底，全程不登录不读 cookie；
+      # PC 搜索端实测为 SSO 登录墙，只有 m.weibo.cn 移动端游客态可达。
+      - id: weibo_guest
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_pages: 2}
+  search_github:
+    platform: github
+    kind: discover
+    channels:
+      - id: github_rest
+        probe: none
+        # PAT 仅声明、不录入：optional_needs 指向环境变量名，匿名即可跑通。
+        # 配 PAT 可提额（search 30 次/分、core 5000 次/时），使用者自备，本仓不写凭据。
+        # 与 needs 的区别：缺了它 doctor 不判 missing_credential，通道照跑。
+        optional_needs: GITHUB_TOKEN
+        params:
+          api_base: "https://api.github.com"
+          # 官方配额（docs.github.com REST rate limits）：匿名 search 10 次/分、core 60 次/时
+          min_interval_ms: 6000
+          search_per_minute: 10
+          core_hourly: 60
+          page_size: 10
+  fetch_podcast:
+    platform: xiaoyuzhou
+    kind: fetch
+    channels:
+      - id: xiaoyuzhou_http
+        probe: none
+        # P1-a：匿名只能拿 SSR 首屏。max_pages 上限就是 1；传 >1 的调用会在
+        # 发请求之前就报 INPUT_ERROR: pagination_unsupported（分页 API 匿名 401）。
+        params: {timeout_s: 30, max_pages: 1}
+  fetch_v2ex:
+    platform: v2ex
+    kind: fetch
+    channels:
+      # 主路（收尾补全批 B7）：官方公开 API 直连。2026-12-02 实测匿名直连
+      # hot.json / show.json 均为 HTTP 200 + 真实 JSON，推翻了 2026-11-30
+      # 「直连撞 Cloudflare 盾」的结论，所以直连升为主路。
+      - id: v2ex_direct
+        probe: none
+        params: {min_interval_ms: 3000, timeout_s: 30, max_replies: 20}
+      # 兜底：只读代理默认 https://r.jina.ai/，可用 AIR_V2EX_PROXY 覆盖；
+      # 直连被挑战/限流时由注册表链自动落回这里。
+      - id: v2ex_proxy
+        probe: none
+        params:
+          proxy_env: AIR_V2EX_PROXY
+          min_interval_ms: 3000
+          timeout_s: 30
+          max_replies: 20
+  fetch_zhihu:
+    platform: zhihu
+    kind: fetch
+    channels:
+      # 游客态通道（批二-2）：CDP 拦截仅作加载探针，回答读页面自身水合 DOM
+      # （尖峰实测游客问题页不请求 feeds API）；全程不登录不读 cookie 不签名。
+      # 需 AIR_BROWSER_CMD 指向桥命令，未设置时报 UPSTREAM_BROKEN。
+      - id: zhihu_guest
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_answers: 10}
+  fetch_weibo:
+    platform: weibo
+    kind: fetch
+    channels:
+      # 游客详情通道（收尾补全批 B1）：发现侧的列表 JSON 对长文只给
+      # isLongText + 「…全文」截断文本；详情页自己请求 /statuses/show 与
+      # /statuses/extend，桥只读回这两条响应，longTextContent 即全文。
+      # 全程不登录、不读 cookie、不签名；读不到响应时报 UPSTREAM_BROKEN。
+      - id: weibo_detail
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 60}
+      # 兜底：纯 HTTP 读状态页。移动端是 JS 应用，通常只拿到壳文本，
+      # 所以在详情通道之后；存在的意义是没配桥时退化成「有多少拿多少」。
+      - id: weibo_http
+        probe: none
+        params: {timeout_s: 30}
+  # ---------------------------------------------------------------------
+  # 登录骨架批（2026-12-02）：登录态搜索通道。骨架先行——通道、契约与登录态门
+  # 先建好，未登录一律 NEED_CREDENTIAL（detail 写明登录地址与环境变量），
+  # 不拿 EMPTY_RESULT 冒充登录墙。上线状态如实标注：本批只做了离线契约验证，
+  # 上游成功响应需登录态，未真验。
+  #
+  # 只有拿到公开样本（登录墙/页面结构）的三家注册；其余五家（小宇宙、
+  # LinkedIn、BOSS、Facebook、Instagram）只有 spike 笔记，未注册通道。
+  # ---------------------------------------------------------------------
+  search_zhihu:
+    platform: zhihu
+    kind: discover
+    channels:
+      # 知乎网页搜索（游客访问实测 2026-12-02：/api/v4/search_v3 返回
+      # code 40353 need_login 的登录墙 JSON，未登录拿不到结果）。
+      # 桥在登录态浏览器里打开搜索页，读页面自身请求的搜索响应并
+      # 归一成 {"results":[...]} 契约；AIR 不读 cookie 值，只判登录态有无。
+      - id: zhihu_search
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD_ZHIHU_SEARCH, min_interval_ms: 5000, timeout_s: 60}
+  search_xueqiu:
+    platform: xueqiu
+    kind: discover
+    channels:
+      # 雪球搜索（游客访问实测 2026-12-02：/k?q= 页面渲染
+      # 「登录后即可使用搜索」，SNOWMAN_ANTI_CRAWL.search=true）。
+      - id: xueqiu_search
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD_XUEQIU_SEARCH, min_interval_ms: 5000, timeout_s: 60}
+  search_reddit:
+    platform: reddit
+    kind: discover
+    channels:
+      # Reddit 搜索（匿名 .json 实测 2026-12-02 HTTP 403，拿到的不是结果）。
+      # 登录态下由桥读搜索页自身渲染的结果；未登录/无桥 → NEED_CREDENTIAL。
+      - id: reddit_search
+        probe: none
+        params: {command_env: AIR_BROWSER_CMD_REDDIT_SEARCH, min_interval_ms: 5000, timeout_s: 60}
+  search_x_topic:
+    platform: x
+    kind: discover
+    channels:
+      # X 话题搜索（第三部分-B）：路线 A —— 浏览器导航 + CDP 拦截页面自发的
+      # SearchTimeline 响应；全程不读 cookie、不用 air.cred.x（尖峰实测该凭据
+      # 已 401 失效）。限速先按 6/分钟跑，观察挑战页后再放宽。
+      - id: x_topic_ego
+        probe: none
+        params:
+          min_interval_ms: 3000
+          max_per_minute: 6
+          max_pages: 3
+          timeout_s: 60

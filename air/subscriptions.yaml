@@ -1,0 +1,32 @@
+version: 1
+sources:
+  - id: yt_cn
+    platform: youtube
+    type: query
+    query: AI 智能体
+    priority: 1
+    enabled: true
+  - id: yt_en
+    platform: youtube
+    type: query
+    query: AI agents 2026
+    priority: 1
+    enabled: true
+  - id: hn
+    platform: rss
+    type: feed
+    feed_url: https://hnrss.org/frontpage
+    priority: 1
+    enabled: true
+  - id: sspai
+    platform: rss
+    type: feed
+    feed_url: https://sspai.com/feed
+    priority: 2
+    enabled: true
+  - id: x_seramikimiki
+    platform: x
+    type: user
+    query: Seramikimiki
+    priority: 1
+    enabled: true
