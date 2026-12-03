@@ -122,8 +122,8 @@ actions:
     platform: video
     kind: fetch
     channels:
-      - {id: supadata_transcript, probe: none, needs: SUPADATA_API_KEY}
-      - {id: groq_asr, probe: none, needs: GROQ_API_KEY}
+      - {id: supadata_transcript, probe: supadata_transcript, needs: SUPADATA_API_KEY}
+      - {id: groq_asr, probe: groq_models, needs: GROQ_API_KEY}
       - {id: local_asr, probe: ytdlp_version}
       - {id: invidious_audio, probe: invidious_instances}
   read_web:

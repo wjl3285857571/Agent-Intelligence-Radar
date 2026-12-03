@@ -114,6 +114,11 @@ def test_doctor_json_has_all_channels_and_never_marks_no_probe_ok(tmp_path, monk
     from air import adapters
     from air.doctor import doctor
 
+    # 两条凭据通道现在挂真探针：清掉 key 让它们停在 missing_credential，
+    # 本测试只关心「没有探针的通道不会被标成 ok」。
+    monkeypatch.delenv("SUPADATA_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
     health_path = tmp_path / "health.json"
     monkeypatch.setenv("AIR_HEALTH_PATH", str(health_path))
     monkeypatch.setattr(adapters, "PROBES", {

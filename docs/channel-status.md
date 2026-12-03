@@ -190,8 +190,8 @@ PY
 | fetch_x_post | x_syndication | `pending` |
 | fetch_x_post | x_browser | `ok`（阶段 B，见下文） |
 | fetch_subtitle | invidious_subtitle | `pending` |
-| transcribe_video | supadata_transcript | `needs_credential`（`SUPADATA_API_KEY`） |
-| transcribe_video | groq_asr | `needs_credential`（`GROQ_API_KEY`） |
+| transcribe_video | supadata_transcript | `ok`（凭据探针，见阶段 K） |
+| transcribe_video | groq_asr | `ok`（凭据探针，见阶段 K） |
 | transcribe_video | local_asr | `pending` |
 | transcribe_video | invidious_audio | `pending` |
 | search_youtube | ytdlp_search | `pending` |
@@ -883,7 +883,7 @@ $ air fetch https://www.zhipin.com/job_detail/350c272b89bca8721HJz3Nm1ElFX.html 
 | # | 定义（任务书〇） | 核对结果 | 证据 |
 |---|---|---|---|
 | 1 | 每条通道都有明确结论（`ok` / `upstream_broken` / `needs_credential`），**不允许 `no_probe`** | ✅ 41/41 有结论：**38 `ok` / 3 `needs_credential` / 0 `upstream_broken` / 0 `no_probe`** | E.2 总表 + E.6 doctor 原始输出 |
-| 2 | 每条都有探针 | ✅ 39/41 挂真实探针；另 2 条（`supadata_transcript` / `groq_asr`）在 `air/registry.yaml` 里 `probe: none`，由 `needs: <KEY>` 门控——它们的结论由凭据门控决定（无凭据 → `missing_credential`），永远不会落到 `no_probe`。**这是刻意口径**：这两条是纯 HTTP 凭据通道，没 key 就没必要发请求，登记一个必然失败的网络探针只会让 `air doctor` 每次都打一次无意义的出站 | `air/registry.yaml`；`air doctor` 41 行（0 条 `no_probe`） |
+| 2 | 每条都有探针 | ✅ 41/41 挂真实探针（2026-12-04 阶段 K 补上最后两条：`supadata_transcript` / `groq_asr` 由 `probe: none` 改为带 key 的真探针） | `air/registry.yaml`；`air doctor` 41 行（0 条 `no_probe`） |
 | 3 | README 每句能力描述都能对上一条实测记录 | ✅ README / README.zh-CN 的平台表已按本文件的实测结论重写（18 平台 × 动作 × 状态），每行都能在 E.2 找到对应的通道行 | README.md / README.zh-CN.md 的 Channels 节 |
 | 4 | `upstream_broken` 只允许出现在依赖第三方风控的通道；纯 HTTP 通道不允许 broken | ✅ 注册通道里 **0 条** `upstream_broken`；2 条真 broken 的动作（Instagram 搜索、Facebook 帖子搜索）**故意不注册**，都依赖第三方登录墙/私有接口（见 E.4）。纯 HTTP 通道（`generic_http` / `github_rest` / `v2ex_*` / `rss_http` / `xiaoyuzhou_http` / `linkedin_*_http`）**全部 `ok`** | E.4 + E.2 |
 
@@ -898,8 +898,8 @@ $ air fetch https://www.zhipin.com/job_detail/350c272b89bca8721HJz3Nm1ElFX.html 
 | `fetch_x_post` | `x_browser` | `browser_login` | ok | 2026-12-03 | 登录态浏览器 |
 | `fetch_subtitle` | `ytdlp_subtitle` | `ytdlp_subtitle` | ok | 2026-12-03 | yt-dlp 取字幕轨 |
 | `fetch_subtitle` | `invidious_subtitle` | `invidious_instances` | ok | 2026-12-03 | Invidious 实例取字幕 |
-| `transcribe_video` | `supadata_transcript` | `none` | missing_credential | 2026-12-04 | 缺 `SUPADATA_API_KEY` |
-| `transcribe_video` | `groq_asr` | `none` | missing_credential | 2026-12-04 | 缺 `GROQ_API_KEY` |
+| `transcribe_video` | `supadata_transcript` | `supadata_transcript` | ok | 2026-12-04 | 真探针：最小 transcript 请求（阶段 K） |
+| `transcribe_video` | `groq_asr` | `groq_models` | ok | 2026-12-04 | 真探针：`/models` 带 UA（阶段 K） |
 | `transcribe_video` | `local_asr` | `ytdlp_version` | ok | 2026-12-03 | 本地 yt-dlp / 转写 |
 | `transcribe_video` | `invidious_audio` | `invidious_instances` | ok | 2026-12-03 | Invidious 取音频 |
 | `read_web` | `generic_http` | `generic_http` | ok | 2026-12-03 | 纯 HTTP 正文抽取 |
@@ -1782,3 +1782,39 @@ AIR 撞 429 的真实原因不是限流太严，而是 **`air doctor` 一次跑�
 | Facebook 帖子搜索 | `/search/top` 返回 Not Found | 上游设计如此 | J.2 + 阶段 C.4 实测 |
 | arXiv | 密集请求 429 / 超时 | 我们跑太密，非缺陷 | J.3 |
 | Semantic Scholar | 匿名池 429 | 共享池被占满 | J.4 |
+
+---
+
+# 阶段 K（2026-12-04）：`supadata_transcript` / `groq_asr` 补真探针
+
+> 仓库 `~/Documents/AIR-公开版` @ main ｜ 验证机 macOS / Python 3.15（临时干净 venv）｜ 日期 **2026-12-04**
+> 本段只记这两条通道：凭据从旧项目迁入 `~/.config/air/config.toml` 的 `[credentials]` 后，
+> 原来 `probe: none` 的写法让 `air doctor` 只能报 `no_probe`。现在两条都挂了真探针。
+
+## K.1 探针做法
+
+| 通道 | 探针名 | 做法 | 错误映射 |
+|---|---|---|---|
+| `groq_asr` | `groq_models` | `GET https://api.groq.com/openai/v1/models`（`Authorization: Bearer <key>`） | 401/403 → `NEED_CREDENTIAL`；402/429 → `RATE_LIMITED`；其余非 2xx → `UPSTREAM_BROKEN` |
+| `supadata_transcript` | `supadata_transcript` | `GET https://api.supadata.ai/v1/transcript?url=<公开短视频>&text=false`（`x-api-key: <key>`），只读 `lang` / `content` 条数 | 同上；`content` 空 → `EMPTY_RESULT` |
+
+- 两个探针都显式带 `User-Agent: hermes-agent/1.0`：Groq 走 Cloudflare，不带 UA 会被 403 `error code: 1010` 挡掉（主控实测）。
+- key 只从环境变量或 `~/.config/air/config.toml` 的 `[credentials]` 读（`air.config.resolve_credential`），仓库里没有任何 key。
+- 探针 detail 不回字幕正文、不回 key；doctor 的 `redact` 仍在最外层兜底。
+
+## K.2 `air doctor` 实跑输出（2026-12-04，本机）
+
+```
+动作               | 通道                  | 状态 | 错误类 | 耗时 ms   | 说明
+-----------------+---------------------+----+-----+---------+--------------------------------
+transcribe_video | supadata_transcript | ok |     | 2678.19 | Supadata transcript returned lang=en, 61 segments
+transcribe_video | groq_asr            | ok |     | 1192.09 | Groq /models returned 11 models
+transcribe_video | local_asr           | ok |     | 314.81  | yt-dlp 2026.10.21
+transcribe_video | invidious_audio     | ok |     | 1750.56 | instance API returned 6
+```
+
+失效 key 的真实上游响应也已实测：两条都被映射成 `NEED_CREDENTIAL`（HTTP 401），不是 `failed` / `UPSTREAM_BROKEN`。
+
+## K.3 离线契约测试
+
+`tests/air/test_probe_video_credentials.py`：registry 接线、UA/鉴权头、200/401/403/402/429/空字幕的映射、doctor 两条通道 `ok` 且不泄 key/字幕正文。全部 mock `urllib.request.urlopen`，不触网。

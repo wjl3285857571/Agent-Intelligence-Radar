@@ -268,6 +268,76 @@ def weibo_http_status(timeout, channel):
     return True, f"plain HTTP status page returned {len(body)} bytes"
 
 
+# 取料/转写通道的 API-key 探针。上游（Groq 走 Cloudflare）对不带 User-Agent
+# 的请求直接 403 `error code: 1010`，所以这里必须显式带 UA。
+PROBE_USER_AGENT = "hermes-agent/1.0"
+
+# Supadata 探针用的公开短视频：一次最小 transcript 请求，只花少量额度。
+SUPADATA_PROBE_VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+
+def _keyed_probe_get(url, timeout, headers):
+    """带 API key 的 GET，把上游状态码映射成 AIR 的错误类。
+
+    401/403 = key 失效（NEED_CREDENTIAL，不是 failed）；402/429 = 额度/限流；
+    其余非 2xx 与网络错误交给 ``errors.classify`` 归类。
+    """
+    merged = {**headers, "User-Agent": PROBE_USER_AGENT}
+    request = urllib.request.Request(url, headers=merged)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read()
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        if status in (401, 403):
+            raise ProbeError(f"upstream rejected the API key (HTTP {status})",
+                             "NEED_CREDENTIAL") from None
+        if status in (402, 429):
+            raise ProbeError(f"upstream quota or rate limit hit (HTTP {status})",
+                             "RATE_LIMITED") from None
+        raise ProbeError(f"upstream returned HTTP {status}", "UPSTREAM_BROKEN") from None
+
+
+def groq_models(timeout, channel):
+    """transcribe_video / groq_asr: Groq 的 /models 用当前 key 能列出来。"""
+    from .config import resolve_credential
+
+    key = resolve_credential("GROQ_API_KEY")
+    if not key:
+        raise ProbeError("GROQ_API_KEY is not configured", "NEED_CREDENTIAL")
+    base = (channel.get("params") or {}).get("api_base", "https://api.groq.com/openai/v1")
+    payload = json.loads(_keyed_probe_get(f"{base}/models", timeout,
+                                          {"Authorization": f"Bearer {key}"}))
+    models = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(models, list) or not models:
+        raise ProbeError("Groq /models returned no model list", "UPSTREAM_BROKEN")
+    return True, f"Groq /models returned {len(models)} models"
+
+
+def supadata_transcript(timeout, channel):
+    """transcribe_video / supadata_transcript: 一次最小 transcript 请求能出字幕。"""
+    from .config import resolve_credential
+
+    key = resolve_credential("SUPADATA_API_KEY")
+    if not key:
+        raise ProbeError("SUPADATA_API_KEY is not configured", "NEED_CREDENTIAL")
+    base = (channel.get("params") or {}).get("api_base", "https://api.supadata.ai")
+    video = os.environ.get("AIR_PROBE_SUPADATA_URL", SUPADATA_PROBE_VIDEO)
+    query = urllib.parse.urlencode({"url": video, "text": "false"})
+    payload = json.loads(_keyed_probe_get(f"{base}/v1/transcript?{query}", timeout,
+                                          {"x-api-key": key}))
+    if not isinstance(payload, dict):
+        raise ProbeError("Supadata returned a non-object payload", "UPSTREAM_BROKEN")
+    content = payload.get("content")
+    if not content:
+        raise ProbeError("Supadata returned an empty transcript", "EMPTY_RESULT")
+    lang = payload.get("lang") or "unknown"
+    # 只回语言与规模：详情里不出现字幕正文。
+    if isinstance(content, str):
+        return True, f"Supadata transcript returned lang={lang}, {len(content)} characters"
+    return True, f"Supadata transcript returned lang={lang}, {len(content)} segments"
+
+
 def ytdlp_subtitle(timeout, channel):
     """fetch_subtitle / ytdlp_subtitle: yt-dlp lists the video's subtitles."""
     import shutil
@@ -751,6 +821,8 @@ PROBES = {
     "ytdlp_search": ytdlp_search,
     "invidious_search": invidious_search,
     "bilibili_spi": bilibili_spi,
+    "supadata_transcript": supadata_transcript,
+    "groq_models": groq_models,
     "rss_http": rss_http,
     "x_auth_probe": _x_auth_probe,
     "hn_algolia": hn_algolia,

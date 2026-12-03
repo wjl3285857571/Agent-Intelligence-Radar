@@ -78,10 +78,18 @@ def test_unified_credentials_read_from_air_config_toml(monkeypatch, tmp_path):
     assert get_env("GROQ_API_KEY") == "gsk_test_placeholder"
     assert "gsk_test_placeholder" in get_all_env("GROQ_API_KEY")
 
+    # 两条通道已挂真探针：凭据在场时 doctor 会真跑探针（这里把上游换掉），
+    # 不再落回 no_probe。
+    from air import adapters
+
+    monkeypatch.setattr(adapters, "PROBES", {
+        "supadata_transcript": lambda timeout, channel: (True, "supadata ok"),
+        "groq_models": lambda timeout, channel: (True, "groq ok"),
+    })
     rows = doctor(action="transcribe_video", health=HealthStore(tmp_path / "health.json"))
     by_id = {row["channel_id"]: row for row in rows}
-    assert by_id["supadata_transcript"]["status"] == "no_probe"
-    assert by_id["groq_asr"]["status"] == "no_probe"
+    assert by_id["supadata_transcript"]["status"] == "ok"
+    assert by_id["groq_asr"]["status"] == "ok"
 
 
 def test_missing_unified_credentials_report_need_credential_single_entry(monkeypatch, tmp_path):
