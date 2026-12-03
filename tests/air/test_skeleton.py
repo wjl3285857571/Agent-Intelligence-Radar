@@ -20,6 +20,21 @@ def test_registry_declares_phase_one_actions():
         "fetch_podcast", "fetch_v2ex", "fetch_zhihu", "search_weibo",
         "search_x_topic", "fetch_douyin_detail", "check_x_credential",
         "fetch_weibo", "search_zhihu", "search_xueqiu", "search_reddit",
+        # 阶段 C 上半（2026-12-04）：LinkedIn / Facebook / Instagram。
+        "search_linkedin", "fetch_linkedin_job", "search_facebook",
+        "fetch_facebook_page", "fetch_instagram_page",
+        # 阶段 C 收尾（2026-12-04）：BOSS 直聘（登录态通道）。
+        "search_boss", "fetch_boss_job",
+        # 阶段 F（v0.3.0 卡 3-A，2026-12-04）：四个公开 API 平台，各一条搜索 + 一条读取。
+        "search_hackernews", "fetch_hn_item", "search_arxiv", "fetch_arxiv_paper",
+        "search_semantic_scholar", "fetch_semantic_scholar_paper",
+        "search_bluesky", "fetch_bluesky_post",
+        # 阶段 G（v0.3.0 卡 3-B，2026-12-04）：豆瓣 / 猎聘（游客态浏览器桥）。
+        "search_douban", "fetch_douban_subject", "search_liepin", "fetch_liepin_job",
+        # 阶段 H（v0.3.0 卡 3-C，2026-12-04）：闲鱼（登录态浏览器桥）。
+        "search_xianyu", "fetch_xianyu_item",
+        # 阶段 I（2026-12-04）：脉脉职言（登录态浏览器桥）。
+        "search_maimai", "fetch_maimai_post",
     }
     assert [channel["id"] for channel in data["actions"]["fetch_x_post"]["channels"]] == [
         "x_thread", "x_fxtwitter", "x_vxtwitter", "x_syndication", "x_browser",

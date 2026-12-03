@@ -90,6 +90,7 @@ try {
 } catch (error) {
   console.log("__AIR_JSON__" + JSON.stringify({ error_class: "UPSTREAM_BROKEN", reason: "page_load_failed" }));
 }
+try { await task.finish({ keep: [] }); } catch (e) {}
 EOF
 )
 RESULT=$(air_extract_json "$RAW")

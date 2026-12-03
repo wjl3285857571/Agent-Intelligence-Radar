@@ -33,7 +33,7 @@ def test_registry_adds_weibo_guest_channel_and_keeps_siblings():
         "platform": "weibo",
         "kind": "discover",
         "channels": [
-            {"id": "weibo_guest", "probe": "none",
+            {"id": "weibo_guest", "probe": "bridge_command",
              "params": {"command_env": "AIR_BROWSER_CMD_WEIBO_GUEST",
                         "fallback_command_env": "AIR_BROWSER_CMD",
                         "min_interval_ms": 5000, "max_pages": 2}},

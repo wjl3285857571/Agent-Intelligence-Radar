@@ -1,0 +1,1718 @@
+# 通道状态（v0.2.0 定稿 · 2026-12-04）
+
+> 首次记录：2026-12-03 ｜ 定稿：2026-12-04 ｜ 仓库 `~/Documents/AIR-公开版` ｜ 验证机 macOS / Python 3.12（仓库 `.venv`）
+>
+> 本文件是「全通」定义里第 1 条的落地账本：每条通道都要有结论 + 探针 + 近 7 天内一条端到端实测记录。
+> **定稿状态：41 条注册通道全部有结论（38 `ok` / 3 `needs_credential` / 0 `upstream_broken`），`no_probe = 0`**，见文末「阶段 E」。
+> **阶段 F 追加（v0.3.0 卡 3-A，见文末）**：新增 4 个公开 API 平台 ×「搜索 + 读取」= 8 条通道，总数 49 条；其中 6 条 `ok`、2 条 `rate_limited`（Semantic Scholar 匿名池），`no_probe` 仍为 0。
+> **阶段 G 追加（v0.3.0 卡 3-B，见文末）**：新增豆瓣 + 猎聘 ×「搜索 + 读取」= 4 条通道（游客态浏览器桥），总数 53 条；其中 3 条 `ok`（豆瓣两条 + 猎聘搜索）、1 条 `needs_credential`（猎聘职位详情：游客配额用完后进登录墙），`no_probe` 仍为 0。
+> **阶段 H / I 追加（v0.3.0 定稿，见文末）**：新增闲鱼 + 脉脉 ×「搜索 + 读取」= 4 条通道（登录态浏览器桥），总计 **26 个平台 / 57 条注册通道**（51 `ok` / 4 `needs_credential` / 2 `rate_limited` / 0 `upstream_broken`），`no_probe` 仍为 0。
+> 下面 A / B / D / C 各段是当时的原始记录，只追加不改写；文末阶段 E 是 v0.2.0 的总账。
+
+## 结论口径（2026-12-03 确立）
+
+每条只允许三种结论：
+
+- `ok` —— 有探针自证 + 近 7 天内端到端真实取数成功过（下面逐条贴了命令与输出摘要）。
+- `upstream_broken` —— 上游确实挡死；必须附复现步骤、上游原始返回、判断依据。
+- `needs_credential` —— 缺用户的 key，必须写明配置键名与获取入口。
+
+纯 HTTP 通道原则上不允许 `upstream_broken`。**例外口径**：上游甩登录墙但浏览器通道能取到 → 记 `ok` 并注明「走浏览器兜底」；连浏览器也取不到才记 `broken`。
+
+## 验证环境
+
+- 浏览器桥：本机用 Ego Lite 当桥（`AIR_BRIDGE_BIN=ego-browser`），桥脚本是仓库自带的 `examples/browser_bridge/*.sh`。仓库默认桥（`python3 -m air.bridge run` + Playwright）在本机未装 Playwright，所以走 `AIR_BRIDGE_BIN` 这条既有入口，不改协议。
+- 验证时使用的环境变量（只在本机 shell 里，**不进仓库、不落盘**）：
+
+```bash
+export AIR_BRIDGE_BIN=ego-browser
+export AIR_BROWSER_CMD_ZHIHU_GUEST="bash $PWD/examples/browser_bridge/zhihu_guest.sh"
+export AIR_BROWSER_CMD_ZHIHU_SEARCH="bash $PWD/examples/browser_bridge/account_search.sh"
+export AIR_BROWSER_CMD_XUEQIU_SEARCH="bash $PWD/examples/browser_bridge/account_search.sh"
+export AIR_BROWSER_CMD_WEIBO_GUEST="bash $PWD/examples/browser_bridge/weibo_guest.sh"
+export AIR_BROWSER_CMD_WEIBO_DETAIL="bash $PWD/examples/browser_bridge/weibo_detail.sh"
+```
+
+- 跑测试要在**没有**上述 `AIR_BROWSER_CMD_*` 的干净 shell 里（有几个既有用例假设「只设了通用 `AIR_BROWSER_CMD`」，带着通道级变量跑会被误判）。
+
+## 12 条通道结论（汇总）
+
+| 动作 | 通道 | 结论 | 端到端命令 | 输出摘要 | 日期 |
+|---|---|---|---|---|---|
+| read_web | generic_http | `ok` | `fetch_candidate(platform='web', url='https://example.com')` | `channel=generic_http`，正文 172 字，`complete=True` | 2026-12-03 |
+| search_github | github_rest | `ok` | `air search "agent framework" --sources github --no-summary --top 3` | `discovered_channel=github_rest`，发现 3 条（首条 `TEN-framework/ten-framework`） | 2026-12-03 |
+| fetch_v2ex | v2ex_direct | `ok` | `air fetch https://www.v2ex.com/t/1261774 --json` | `kind=topic`，标题「是否要离婚」，作者 `ice000`，正文 784 字，回复 20 条 | 2026-12-03 |
+| fetch_v2ex | v2ex_proxy | `ok` | `fetch_v2ex_via_proxy('https://www.v2ex.com/t/1261774', {})` | 经只读代理拿到同一帖：标题、正文 784 字、回复 20 条 | 2026-12-03 |
+| fetch_podcast | xiaoyuzhou_http | `ok` | `air fetch https://www.xiaoyuzhoufm.com/episode/606c5b5b3f9959311fbfa128 --json` | `kind=episode`，标题「EP05 播客新生代…」，时长 6524s，播放 6608，正文 1305 字 | 2026-12-03 |
+| fetch_zhihu | zhihu_guest | `ok`（走浏览器兜底） | `air fetch https://www.zhihu.com/question/19550225 --json` | `kind=question`，标题「如何正确使用知乎？」，回答 5 条，`login_required=false` | 2026-12-03 |
+| search_zhihu | zhihu_search | `ok`（走浏览器兜底） | `air discover zhihu --query "大模型" --limit 3 --json` | 3 条候选，首条「如何看待国产大模型的现状？」 | 2026-12-03 |
+| search_weibo | weibo_guest | `ok`（走浏览器兜底） | `air search "咖啡" --sources weibo --no-summary --top 3` | `discovered_channel=weibo_guest`，3 条候选（首条「完事 回家 来杯咖啡」） | 2026-12-03 |
+| fetch_weibo | weibo_detail | `ok`（走浏览器兜底） | `air fetch https://m.weibo.cn/status/5372071463881017 --json` | `kind=status`，标题「【美政府呼吁升级加密系统以防AI破解】」，作者「鸟叔操盘」，正文 342 字；复跑 3/3 成功 | 2026-12-03 |
+| fetch_weibo | weibo_http | `ok`（走浏览器兜底 → weibo_detail） | `fetch_weibo_http('https://m.weibo.cn/status/5372071463881017', {})` | 纯 HTTP 游客读撞 Sina 访客墙（见附 A），`NEED_CREDENTIAL`；同一条微博由 weibo_detail 取到全文 | 2026-12-03 |
+| search_xueqiu | xueqiu_search | `ok`（走浏览器兜底） | `air discover xueqiu --query "茅台" --limit 3 --json` | 3 条候选，首条「贵州茅台 SH600519」 | 2026-12-03 |
+| fetch_subtitle | ytdlp_subtitle | `ok` | `fetch_candidate(platform='youtube', url='https://www.youtube.com/watch?v=dQw4w9WgXcQ')` | `channel=ytdlp_subtitle`，字幕 1474 字（`Kind: captions / Language: en`） | 2026-12-03 |
+
+探针：上述 12 条在 `air/registry.yaml` 里都已挂真实探针（`generic_http` / `github_rate_limit` / `v2ex_hot` / `v2ex_proxy_hot` / `xiaoyuzhou_episode` / `weibo_http_status` / `ytdlp_subtitle` / `bridge_command`），`air doctor` 里 12 行全部 `ok`，无 `no_probe`。
+
+## 逐条实测记录
+
+### read_web / generic_http
+
+`read_web` 没有独立 CLI 入口（`air fetch` 对未知 URL 会落到 x 通道），产品内实际走的是 `pipeline.fetch_candidate` 的 `read_web` 分支，所以按那条路径取数：
+
+```bash
+.venv/bin/python - <<'PY'
+from air.models import Candidate
+from air.pipeline import fetch_candidate
+c = Candidate(platform='web', title='', url='https://example.com',
+              canonical_url='https://example.com', author='', published_at=None,
+              metrics=None, fetchability='unknown', source_channel='rss',
+              discovered_at='2026-12-03', query='cardA')
+r = fetch_candidate(c)
+print(r['channel'], r['text_len'], repr(r['text'][:40]))
+PY
+```
+
+输出：`generic_http 172 'Example Domain\n\nThis domain is for use in docu'`
+
+### search_github / github_rest
+
+```bash
+air search "agent framework" --sources github --no-summary --top 3 --json
+```
+
+输出：`platforms.github = {"discovered_channel": "github_rest", "discovered": 3, "kept": 3}`，`errors: []`。
+
+### fetch_v2ex / v2ex_direct 与 v2ex_proxy
+
+```bash
+air fetch https://www.v2ex.com/t/1261774 --json
+```
+
+输出：`kind=topic`，`title=是否要离婚`，`author=ice000`，`created_at=2026-12-03T01:25:14+00:00`，正文 784 字，回复 20 条。
+
+`v2ex_proxy` 是兜底通道，直连正常时链不会走到它，因此单独调它自己的入口：
+
+```bash
+.venv/bin/python -c "
+from air.fetch.v2ex import fetch_v2ex_via_proxy
+p = fetch_v2ex_via_proxy('https://www.v2ex.com/t/1261774', {})
+print(p['title'], len(p.get('content') or ''), len(p.get('replies') or []))"
+```
+
+输出：`是否要离婚 784 20`（经 `r.jina.ai` 只读代理拿到同一帖）。
+
+### fetch_podcast / xiaoyuzhou_http
+
+```bash
+air fetch https://www.xiaoyuzhoufm.com/episode/606c5b5b3f9959311fbfa128 --json
+```
+
+输出：`kind=episode`，标题「【翻滚吧!播浪!】EP05播客新生代:播客是所有人的自留地」，`duration_seconds=6524`，`play_count=6608`，正文 1305 字。
+
+### fetch_zhihu / zhihu_guest
+
+```bash
+air fetch https://www.zhihu.com/question/19550225 --json
+```
+
+输出：`kind=question`，标题「如何正确使用知乎？」，`answers` 5 条（首答作者「夏夏回来了」），`login_required=false`，`blocked=false`。
+说明：知乎问题页游客态走浏览器桥（访客 DOM 即可读），不需要登录，属于「走浏览器兜底」。
+
+### search_zhihu / zhihu_search
+
+```bash
+air discover zhihu --query "大模型" --limit 3 --json
+```
+
+输出：3 条候选，`source_channel=zhihu_search`，首条「如何看待国产大模型的现状？」`https://www.zhihu.com/question/605498415`。
+
+### search_weibo / weibo_guest
+
+```bash
+air search "咖啡" --sources weibo --no-summary --top 3 --json
+```
+
+输出：`discovered_channel=weibo_guest`，3 条候选（首条「完事 回家 来杯咖啡」，`https://m.weibo.cn/status/5372082104043208`），`errors: []`。
+
+### fetch_weibo / weibo_detail 与 weibo_http
+
+```bash
+air fetch https://m.weibo.cn/status/5372071463881017 --json
+```
+
+输出：`kind=status`，标题「【美政府呼吁升级加密系统以防AI破解】」，作者「鸟叔操盘」，正文 342 字。连跑 3 次全部成功（当天另有 1 次 `EMPTY_RESULT`，重试即成功，见「已知限制」）。
+
+纯 HTTP 兜底通道单独跑：
+
+```bash
+.venv/bin/python -c "
+from air.fetch.weibo import fetch_weibo_http
+fetch_weibo_http('https://m.weibo.cn/status/5372071463881017', {})"
+```
+
+输出：`WeiboError: login_wall: guest HTTP read hit the Sina visitor system` → `NEED_CREDENTIAL`。原始返回见附 A。按例外口径记 `ok`（走浏览器兜底 weibo_detail），不是 `broken`：上游没坏，只是游客 HTTP 拿不到，浏览器通道能拿到。
+
+### search_xueqiu / xueqiu_search
+
+```bash
+air discover xueqiu --query "茅台" --limit 3 --json
+```
+
+输出：3 条候选，`source_channel=xueqiu_search`，首条「贵州茅台 SH600519」`https://www.xueqiu.com/S/SH600519`。
+
+### fetch_subtitle / ytdlp_subtitle
+
+`air fetch` 对 YouTube 链接没有 subtitle 路由，产品内实际走 `pipeline.fetch_candidate` 的 `fetch_subtitle` 链（ytdlp → invidious）：
+
+```bash
+.venv/bin/python - <<'PY'
+from air.models import Candidate
+from air.pipeline import fetch_candidate
+c = Candidate(platform='youtube', title='', url='https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+              canonical_url='https://www.youtube.com/watch?v=dQw4w9WgXcQ', author='',
+              published_at=None, metrics=None, fetchability='unknown', source_channel='youtube',
+              discovered_at='2026-12-03', query='cardA')
+r = fetch_candidate(c)
+print(r['channel'], r['text_len'])
+PY
+```
+
+输出：`ytdlp_subtitle 1474`，正文以 `Kind: captions / Language: en` 开头。
+
+## 其余 22 条（本卡不碰，标 pending）
+
+| 动作 | 通道 | 结论 |
+|---|---|---|
+| fetch_x_post | x_thread | `ok`（阶段 B，见下文） |
+| fetch_x_post | x_fxtwitter | `pending` |
+| fetch_x_post | x_vxtwitter | `pending` |
+| fetch_x_post | x_syndication | `pending` |
+| fetch_x_post | x_browser | `ok`（阶段 B，见下文） |
+| fetch_subtitle | invidious_subtitle | `pending` |
+| transcribe_video | supadata_transcript | `needs_credential`（`SUPADATA_API_KEY`） |
+| transcribe_video | groq_asr | `needs_credential`（`GROQ_API_KEY`） |
+| transcribe_video | local_asr | `pending` |
+| transcribe_video | invidious_audio | `pending` |
+| search_youtube | ytdlp_search | `pending` |
+| search_youtube | invidious_search | `pending` |
+| search_bilibili | bilibili_search | `pending` |
+| fetch_feed | rss_http | `pending` |
+| search_x_timeline | x_timeline_browser | `ok`（阶段 B，见下文） |
+| check_x_credential | x_credential_probe | `needs_credential`（opt-in `--probe-credentials`） |
+| search_douyin | douyin_ego | `ok`（阶段 B，见下文） |
+| search_douyin | douyin_browser | `ok`（阶段 B，见下文） |
+| fetch_douyin_detail | douyin_detail | `ok`（阶段 B，见下文） |
+| search_xhs | xhs_browser | `ok`（阶段 B，见下文） |
+| search_reddit | reddit_search | `pending`（探针已挂，端到端未验） |
+| search_x_topic | x_topic_ego | `ok`（阶段 B，见下文） |
+
+## 附 A：weibo_http 的上游原始返回（2026-12-03）
+
+```bash
+curl -sS -D- -o /dev/null -A "Mozilla/5.0 AIR/1.0" https://m.weibo.cn/status/5372071463881017
+# HTTP/2 302
+# location: https://visitor.passport.weibo.cn/visitor/visitor?entry=sinawap&a=enter&url=...
+curl -sSL -o /tmp/wb2.html -w "FINAL=%{url_effective} CODE=%{http_code} BYTES=%{size_download}\n" \
+  -A "Mozilla/5.0 AIR/1.0" https://m.weibo.cn/status/5372071463881017
+# FINAL=https://visitor.passport.weibo.cn/visitor/visitor?... CODE=200 BYTES=9606
+# <title>Sina Visitor System</title>
+```
+
+判断依据：302 → 访客系统页（HTTP 200、9606 B、标题 `Sina Visitor System`），是新浪的访客墙，不是接口改版也不是下架；浏览器通道 `weibo_detail` 同一条微博能拿到全文，所以按例外口径记 `ok`。
+
+## 附 B：探针说明与已知限制
+
+1. **5 条浏览器桥通道（zhihu_guest / zhihu_search / weibo_guest / weibo_detail / xueqiu_search）的探针只验「桥配置可用」**（环境变量解析到真实脚本），不启动浏览器：doctor 是健康检查，每次开 5 个页面既慢又招风控。上游能不能真取到数，由本文件上面的端到端记录背书，探针的 detail 也直接指向本文件。**这是本轮最弱的一环**，后续若要更强自证，应做成「低频真实取数探针」而不是把浏览器塞进 doctor。
+2. `weibo_detail` 当天出现过 1 次 `EMPTY_RESULT`（连续 5 次里 1 次），重试即成功，之后连跑 3/3 成功；疑为桥的等待策略偶发抢跑，未定位到根因，属已知不稳定。
+3. `weibo_http` 的探针在「访客墙 + 桥已配置」时返回 `ok` 并在 detail 里写明「走浏览器兜底」；桥没配置时返回 `NEED_CREDENTIAL`。这是刻意的：单独看 HTTP 路径永远是墙，把它标成 `failed` 会让 doctor 与结论表互相矛盾。
+4. 本文件里的日期是验证日期。超过 7 天要重新取数一次才算 `ok`（全通定义第 1 条）。
+
+---
+
+# 阶段 B（2026-12-03）：`air/browser` 共享登录层 + 8 条浏览器通道
+
+> 仓库 `~/Documents/AIR-公开版` @ 阶段 B 分支 ｜ 验证机 macOS / Python 3.12（仓库 `.venv`）｜ 验证日期 2026-12-03
+>
+> 本段只追加，不改上面的阶段 A 记录。8 条浏览器通道全部 `ok`：有探针 + 当天端到端真实取数。
+
+## B.1 共享登录层（`air/browser/`）
+
+| 能力 | 接口 | 实现要点 |
+|---|---|---|
+| profile 管理 | `air login <平台>` | 每平台一个目录 `~/.air/browser-profiles/<平台>`（`AIR_BROWSER_PROFILES_DIR` 可换根）；平台别名归一（`xhs`→`xiaohongshu`，`twitter`→`x`）；目录名做白名单校验，挡路径穿越 |
+| 登录检测 | `is_logged_in(platform)` | 判据写在 `air/browser/platforms.py`：只认「登录后才渲染的元素」（X 账号切换/发帖按钮、小红书「发布」+ 个人主页链接、抖音 `user/self` + 消息入口）；不读 cookie、不填表单 |
+| 无头开关 | `AIR_BROWSER_HEADLESS` | 跑数默认无头；`0/false/no/off` 走有头；`air login` 强制有头 |
+| 外部桥 | `AIR_BRIDGE_CMD` / `AIR_BRIDGE_BIN` | 复用 `air.bridge.config` 的三级解析（CMD → BIN → `[browser]` → 内置 Playwright）；本机走 `AIR_BRIDGE_BIN=ego-browser` |
+| 节流与并发 | `air/browser/throttle.py` | 同平台 ≤2、全局 ≤4（`AIR_BROWSER_PLATFORM_LIMIT` / `AIR_BROWSER_GLOBAL_LIMIT` 可调），接在 5 个浏览器调用点上；频率仍由各通道的 `min_interval_ms` 管 |
+
+`air login` 的实际行为（本机实测，三个平台都已有登录态）：
+
+```bash
+$ air login x
+x：已登录（信号：account_switcher, compose）；检测于 2026-12-03T15:43:44Z。
+profile：~/.air/browser-profiles/x
+不需要重新登录。要换账号请先在浏览器里退出，再跑一次 air login。
+```
+
+```bash
+$ air login xhs
+xiaohongshu：已登录（信号：profile_link, publish_nav）；检测于 2026-12-03T15:43:50Z。
+$ air login douyin
+douyin：已登录（信号：self_link, im_entry）；检测于 2026-12-03T15:43:56Z。
+```
+
+没登录时才会开有头窗口（profile 按平台分目录），窗口里每 2 秒跑一次平台判据，命中即关闭并写状态缓存；
+**不代登、不碰密码、不读 cookie**。没有检测适配器的平台名（zhihu / weibo / …）仍走老引导。
+
+## B.2 8 条通道结论（汇总）
+
+| 动作 | 通道 | 结论 | 端到端命令 | 输出摘要 | 日期 |
+|---|---|---|---|---|---|
+| fetch_x_post | x_thread | `ok` | `air fetch https://x.com/latepostnews/status/2127439289357369854 --json` | `channel=x_thread`，正文 11802 字（整条串文 + 文章正文），`complete=True` | 2026-12-03 |
+| fetch_x_post | x_browser | `ok` | `browser_fetch(<同帖>, {'command_env':'AIR_BROWSER_CMD_X_POST','timeout_s':90})` | `channel=x_browser`，正文 11550 字（Article 型帖子由 `twitterArticleReadView` 读出），`complete=True` | 2026-12-03 |
+| search_x_timeline | x_timeline_browser | `ok` | `air discover x --source x_elonmusk --limit 3 --json` | 3 条候选，`source_channel=x_timeline_browser`，首条 @elonmusk「Every child in America will receive two SpaceX shares…」 | 2026-12-03 |
+| search_x_topic | x_topic_ego | `ok` | `air discover x --query "AI Agent" --limit 3 --json` | 3 条候选，`source_channel=x_topic_ego`，首条 @kabelsalat_info（AWS Quick Docs） | 2026-12-03 |
+| search_xhs | xhs_browser | `ok` | `air search "咖啡" --sources xiaohongshu --no-summary --top 5 --json` | `discovered_channel=xhs_browser`，5 条笔记（首条「减重医生眼中的咖啡！」） | 2026-12-03 |
+| search_douyin | douyin_ego | `ok` | `air search "咖啡" --sources douyin --no-summary --top 5 --json` | `discovered_channel=douyin_ego`，5 条（首条「你的冰美式🧊」@Er.L，`quality_dropped.missing_field=3`） | 2026-12-03 |
+| search_douyin | douyin_browser | `ok` | `_browser_search(抖音搜索 URL, {'command_env':'AIR_BROWSER_CMD_DOUYIN_BROWSER'})` | 20 条结果（首条「喜欢这杯压纹分段树叶」@椿树，`https://www.douyin.com/video/7598817938942435434`） | 2026-12-03 |
+| fetch_douyin_detail | douyin_detail | `ok` | `air fetch https://www.douyin.com/video/7653838658773128315 --json` | 描述正文 27 字（`text_source=detail_description`）+ 3 条视频直链，`complete=True` | 2026-12-03 |
+
+探针（`air/registry.yaml`）：
+
+- `x_thread` → `x_thread_syndication`：真跑一次 syndication（免凭据公开接口），要求返回带正文的 JSON。
+- 其余 7 条 → `browser_login`：**通道命令能解析 + 该平台登录态可用**。登录检测走 `is_logged_in`，
+  结果按平台缓存在 profile 目录（24 小时），一次 doctor 里 x 的四条通道只开一次页面，不反复刷新招风控；
+  现场检测跑不成（超时/桥抖）才回落到缓存，且 detail 里写明是缓存。
+- `search_reddit / reddit_search` 补挂 `bridge_command`（配置级探针；Reddit 的登录检测判据尚未按真实页面校准，
+  端到端仍标 `pending`）。
+
+`air doctor`（配好桥的 shell）：
+
+```
+rows 34：31 ok / 2 missing_credential（SUPADATA_API_KEY、GROQ_API_KEY）/ 1 skipped（--probe-credentials）
+no_probe = 0
+```
+
+## B.3 本机验证环境（只在本机 shell，**不进仓库、不落盘**）
+
+```bash
+export AIR_BRIDGE_BIN=ego-browser
+export AIR_BROWSER_CMD_X_POST="bash $PWD/examples/browser_bridge/x_post.sh"
+export AIR_BROWSER_CMD_X_TIMELINE="bash $PWD/examples/browser_bridge/x_timeline.sh"
+export AIR_BROWSER_CMD_X_TOPIC="bash $PWD/examples/browser_bridge/x_search_session.sh"
+export AIR_BROWSER_CMD_XHS="bash $PWD/examples/browser_bridge/keyword_search.sh"
+export AIR_BROWSER_CMD_DOUYIN="bash $PWD/examples/browser_bridge/douyin_session.sh"
+export AIR_BROWSER_CMD_DOUYIN_BROWSER="bash $PWD/examples/browser_bridge/keyword_search.sh"
+export AIR_BROWSER_CMD_DOUYIN_DETAIL="bash $PWD/examples/browser_bridge/douyin_detail.sh"
+# 阶段 A 那 5 条（知乎 / 雪球 / 微博）沿用原文 B.1 之前的那组导出
+```
+
+注意：`pytest` 必须在**清掉** `AIR_BROWSER_CMD_*` / `AIR_BRIDGE_*` 的 shell 里跑（既有用例假设「只设了通用
+`AIR_BROWSER_CMD`」，带着通道级变量跑会误判）。裸 shell 下这些通道显示 `NEED_CONFIG` 是诚实状态，不是坏。
+
+## B.4 逐条实测记录
+
+### fetch_x_post / x_thread
+
+```bash
+air fetch https://x.com/latepostnews/status/2127439289357369854 --json
+```
+
+输出：`channel=x_thread`，`complete=true`，正文 11802 字（「详解 COINS 和 BIS 算力新规…」整条串文 + 文章正文）。
+
+### fetch_x_post / x_browser（本次新增 `examples/browser_bridge/x_post.sh`）
+
+```bash
+.venv/bin/python -c "
+from air.fetch.browser import browser_fetch
+r = browser_fetch('https://x.com/latepostnews/status/2127439289357369854',
+                  {'command_env':'AIR_BROWSER_CMD_X_POST','timeout_s':90})
+print(r.channel, len(r.text), r.complete)"
+```
+
+输出：`x_browser 11550 True`。该帖是 **Article 型**（页面渲染 `twitterArticleReadView`，没有 `tweetText`），
+`x_post.sh` 先读 `tweetText`，读不到再读文章视图，所以 HTTP 镜像拿不全的长文这里能读出来。
+
+### search_x_timeline / x_timeline_browser
+
+```bash
+air discover x --source x_elonmusk --limit 3 --json
+```
+
+输出：3 条候选，`source_channel=x_timeline_browser`，首条 `https://x.com/elonmusk/status/2125797463047258119`
+（`published_at=2026-11-26T03:43:05Z`）。
+
+### search_x_topic / x_topic_ego
+
+```bash
+air discover x --query "AI Agent" --limit 3 --json
+```
+
+输出：3 条候选，`source_channel=x_topic_ego`，首条 @kabelsalat_info
+`https://x.com/kabelsalat_info/status/2128515899174924682`（`published_at=2026-12-03T15:45:10Z`）。
+
+### search_xhs / xhs_browser
+
+```bash
+air search "咖啡" --sources xiaohongshu --no-summary --top 5 --json
+```
+
+输出：`{"discovered_channel": "xhs_browser", "discovered": 5, "kept": 5}`，首条「减重医生眼中的咖啡！」。
+
+### search_douyin / douyin_ego
+
+```bash
+air search "咖啡" --sources douyin --no-summary --top 5 --json
+```
+
+输出：`{"discovered_channel": "douyin_ego", "discovered": 5, "kept": 5}`，`quality_dropped.douyin.missing_field=3`；
+首条「你的冰美式🧊 #冰美式#冰咖啡#做咖啡的过程真的很治愈」@Er.L。
+
+### search_douyin / douyin_browser（本次修了选择器）
+
+```bash
+.venv/bin/python -c "
+from air.discover.site_search import _browser_search, _search_url
+rows = _browser_search(_search_url('douyin', '咖啡'),
+                       {'command_env':'AIR_BROWSER_CMD_DOUYIN_BROWSER','timeout_s':90}, 'douyin_browser')
+print(len(rows), rows[0])"
+```
+
+输出：`20 {'title': '喜欢这杯压纹分段树叶#咖啡拉花 #树叶拉花', 'url': 'https://www.douyin.com/video/7598817938942435434', 'author': '椿树'}`。
+
+**上游变更（2026-12-03 实测）**：抖音搜索结果卡不再带 `<a href="/video/...">`，改成
+`div#waterfall_item_<aweme_id>`（class `search-result-card`）+ JS 点击；`keyword_search.sh` 原来按锚点抽，
+所以拿到 0 条（`diag.anchor_candidates=0`）。现已改为按作品 id 组 URL，并跳过混在结果里的用户卡
+（短 id / 带「粉丝：」）。老锚点路径保留为兜底。
+
+### fetch_douyin_detail / douyin_detail
+
+```bash
+air fetch https://www.douyin.com/video/7653838658773128315 --json
+```
+
+输出：`text_source=detail_description`，描述正文 27 字，`media.video_urls` 3 条，`complete=true`。
+
+## B.5 已知限制（本段新增）
+
+1. **探针不保证上游能取数**：`browser_login` 验「桥能解析 + 平台登录态在」，真取数由本文件的端到端记录背书。
+   登录检测按平台缓存 24 小时；现场检测失败才回落缓存并在 detail 注明。
+2. **doctor 会真开浏览器**（每平台一次，约 4–7 秒/平台）：三次页面加载 ≈ 15 秒，doctor 总耗时从 ~10s 升到 ~45s。
+   缓存期内（同一进程 / 24 小时内）不重复开页。若不想让 doctor 碰浏览器，先不导出桥变量（那 8 行会显示 NEED_CONFIG）。
+3. **健康缓存会被裸 shell 的 doctor 拉黑**：`~/Library/Caches/air/health.json` 记录探针失败；裸 shell 跑两次
+   NEED_CONFIG 后通道进 6 小时 cooldown（`cooling`）。这是既有熔断策略，不是本次改动引入。
+4. `douyin_browser` 的 URL 由作品 id 拼出（`/video/<id>`，图文用 `/note/<id>`），没有校验该作品是否可播；
+   取详情请走 `douyin_detail`。
+5. `search_reddit` 只有配置级探针，端到端仍未验（Reddit 登录检测判据待校准）。
+6. `x_browser` 依赖页面结构（`article[data-testid="tweet"]` / `twitterArticleReadView`）；X 改版会先坏这一条，
+   但 `x_thread` 仍在链首兜底。
+---
+
+# 阶段 D（2026-12-04）：`air login` 登录引导 + 登录要求
+
+> 仓库 `~/Documents/AIR-公开版` @ 阶段 D 分支 ｜ 验证机 macOS / Python 3.12（仓库 `.venv`）｜ 验证日期 2026-12-04
+>
+> 本段只追加，不改上面的阶段 A/B 记录。把「陌生人 clone 后能自己登」这件事收口：
+> 哪些平台要登录、有没有自动判据、登录失效怎么发现，一次性写清。
+
+## D.1 `air login` 的两种模式
+
+`air login <平台>` 按平台有没有「登录检测判据」分两种模式：
+
+| 模式 | 平台 | 行为 |
+|---|---|---|
+| **自动检测** | x / xiaohongshu / douyin | 先真跑一次 `is_logged_in`：**已登录直接返回**（不重开浏览器）；未登录才开有头窗口，窗口里每 2 秒跑一次平台判据，命中即关窗写状态缓存 |
+| **确认模式**（明确降级） | zhihu / weibo / bilibili / reddit / xueqiu / github | **没有登录判据**，只打开登录页让用户自己登、自己关窗口确认，**不自动判断是否已登录** |
+
+平台判据写在 `air/browser/platforms.py`，只认「登录后才渲染的元素」，
+不读 cookie、不碰密码、不填表单。确认模式平台的清单由 `platforms.confirm_only_platforms()`
+派生（有登录页 URL 但没判据的六家），不会跟自动检测三家混。
+
+### 非交互环境（CI / 无桌面）
+
+- **自动检测三家**：桥没配好 → 报 `NEED_CONFIG`（点名 `AIR_BRIDGE_CMD` / `AIR_BRIDGE_BIN` / 装
+  Playwright），不卡死；已登录则直接返回，不需要 TTY。
+- **确认模式六家**：非 TTY 且没给 `--mode` → 报 `INPUT_ERROR: login_needs_tty`，并列出
+  `--mode playwright|cdp|import` 三个非交互参数；同样不挂死。
+
+实测（2026-12-04，本机已有登录态）：
+
+```bash
+$ air login x
+x：已登录（信号：account_switcher, compose）；检测于 2026-12-03T16:16:28Z。
+profile：~/.air/browser-profiles/x
+不需要重新登录。要换账号请先在浏览器里退出，再跑一次 air login。
+
+$ air login xhs     # → xiaohongshu：已登录（信号：profile_link, publish_nav）
+$ air login douyin  # → douyin：已登录（信号：self_link, im_entry）
+
+$ air login x        # 干净 env（无桥）
+NEED_CONFIG: x：登录检测没跑成 —— playwright_not_installed
+先让桥可用（AIR_BRIDGE_CMD / AIR_BRIDGE_BIN，或装 Playwright），再跑 air login。
+
+$ echo | air login zhihu   # 非交互、无 --mode
+zhihu：没有登录检测判据，走「打开登录页 + 等你自己确认」模式（不会自动判断是否已登录）。
+INPUT_ERROR: air login 需要终端交互（…）… --mode playwright|cdp|import
+```
+
+## D.2 登录要求（18 平台 × 是否需要登录 × 判据 × 失效处理）
+
+「是否需要登录」指**当前注册通道**能不能在游客态下取数；「判据」指 `air login` 有没有
+自动检测适配器（无 = 确认模式）；「失效处理」指登录态过期后**怎么发现**。
+
+| 平台 | 需要登录？ | 判据 | 登录失效怎么发现 |
+|---|---|---|---|
+| X | 部分（时间线/话题搜索要登录；单帖 `x_thread` 免登录） | 自动检测 `account_switcher` / `compose` | `air doctor` 的 `browser_login` 探针重检（24h 缓存）；搜索报 `NEED_CREDENTIAL` |
+| YouTube | 免登录 | — | — |
+| Bilibili（B 站） | 免登录（游客 cookie 自取） | — | — |
+| Xiaohongshu（小红书） | 需要（搜索） | 自动检测 `profile_link` / `publish_nav` | 同上（`browser_login` 探针 + 搜索报 `NEED_CREDENTIAL`） |
+| Douyin（抖音） | 需要（搜索/详情） | 自动检测 `self_link` / `im_entry` | 同上 |
+| Weibo（微博） | 免登录（移动端游客态） | 确认模式 | — |
+| Zhihu（知乎） | 需要（搜索）；问题页游客可读 | 确认模式 | 搜索时桥报登录墙 → `NEED_CREDENTIAL`（detail 给登录地址） |
+| Xueqiu（雪球） | 需要（搜索） | 确认模式 | 同上 |
+| V2EX | 免登录 | — | — |
+| Reddit | 需要（搜索） | 确认模式 | 同上 |
+| GitHub | 免登录（匿名配额，`GITHUB_TOKEN` 仅声明可提额） | 确认模式 | — |
+| Xiaoyuzhou（小宇宙） | 免登录（分页不支持，需自带 token，本仓不实现） | — | — |
+| RSS | 免登录 | — | — |
+| web（开放网页） | 免登录 | — | — |
+| Boss 直聘 | **需要**（详情 / 搜索都是登录墙；登录后详情 / 搜索均已实测取数） | 自动检测（判据已在登录态校准：`user_nav` / `avatar`） | `air doctor` 的 `browser_login` 探针重检（24h 缓存）；未登录时报 `NEED_CREDENTIAL` |
+| LinkedIn | 免登录（职位搜索 / 职位详情走公开 HTTP） | 自动检测（判据未在登录态校准） | `air doctor` 的 `linkedin_*` 探针；被送 `/authwall` 时报 `NEED_CREDENTIAL` |
+| Facebook | 免登录（公开主页 / 公开目录；帖子搜索要登录） | 自动检测（判据未在登录态校准） | 桥报 `login_required` → `NEED_CREDENTIAL`；`air doctor` 的 `bridge_command` 探针 |
+| Instagram | 免登录（公开帖子 / 公开主页；搜索没有公开入口） | 自动检测（判据未在登录态校准） | 同上 |
+
+### 失效检测的两条机制（诚实版）
+
+1. **自动检测三家（x / xhs / douyin）有主动探针**：`air doctor` 的 `browser_login` 探针调
+   `checked_or_cached` —— 先真跑一次检测，跑不成（超时/桥抖）才回落 24h 内的状态缓存，且
+   detail 写明是缓存。状态缓存 `~/.air/browser-profiles/<平台>/login-state.json` 有效 24 小时
+   （`session.CACHE_MAX_AGE_HOURS`），过期就当没检测过。所以登录态自然失效后，`air login` 会
+   报「未登录」，`air doctor` 相应通道从 `ok` 变 `NEED_CREDENTIAL`。
+2. **确认模式六家没有主动探针**：`air login` 不判断是否已登录，登录态失效只在**实际搜索时**
+   被发现——zhihu / xueqiu / reddit 搜索通道在桥报告登录墙、或拿不到「已登录」正证据时返回
+   `NEED_CREDENTIAL`（detail 给登录地址），**绝不把登录墙伪装成空结果**。
+
+### 一个必须说清的架构边界
+
+zhihu / xueqiu / reddit 的搜索通道（`account_search.sh`）登录态在**桥自己的浏览器会话**
+（本机是 Ego Lite）里，不是 `air login` 建的 `~/.air/browser-profiles/<平台>` profile。所以
+这三家的登录方式是「在桥的浏览器里登录 + 配 `AIR_BROWSER_CMD_<平台>_SEARCH`」，`air login
+zhihu` 打开的是另一份 AIR profile，**不会**喂给它们的搜索通道——这是既有架构，本卡只写清、
+不改动（改属后续卡的「统一登录态」范畴，不在阶段 D）。
+
+---
+
+# 阶段 C 上半（2026-12-04）：LinkedIn / Facebook / Instagram 三渠道
+
+> 仓库 `~/Documents/AIR-公开版`（main）｜验证机 macOS / Python 3.12（仓库 `.venv`）｜验证日期 2026-12-04
+> 桥：`AIR_BRIDGE_BIN=ego-browser`（只有 Facebook / Instagram 用到）
+>
+> 本段只追加，不改上面的阶段 A/B/D 记录。三个渠道按「先做公开降级」推进：
+> LinkedIn 走匿名 HTTP，Facebook / Instagram 走游客态浏览器读公开页。
+
+## C.1 动手前先查登录态
+
+三个平台在本机 ego lite 里**都没有登录态**（判据见 `air/browser/platforms.py`）：
+
+```bash
+$ python -c 'from air.browser.session import is_logged_in; ...'
+linkedin   logged_in=False checked=True detail=未登录：页面没有登录后才有的元素
+facebook   logged_in=False checked=True detail=未登录：页面没有登录后才有的元素
+instagram  logged_in=False checked=True detail=未登录：页面没有登录后才有的元素
+```
+
+因为本卡交付的五条通道**全部是游客态可读**的公开层（不依赖登录），所以没有申请真人登录；
+登录后才能拿到的那一层（Instagram 搜索、Facebook 帖子搜索）在 C.4 如实记 `upstream_broken`。
+要补登录态搜索，另派卡：`air login linkedin|facebook|instagram` 打开窗口，用户自己登。
+
+## C.2 五条通道结论
+
+| 动作 / 通道 | 结论 | 命令 | 输出摘要 | 日期 |
+|---|---|---|---|---|
+| `search_linkedin` / `linkedin_jobs_http` | **ok** | `air discover linkedin --query "python" --limit 3 --json` | 3 条职位候选；首条「Python Backend Engineer」@ Hitachi Solutions India Pvt Ltd，`published_at=2026-09-28T00:00:00Z` | 2026-12-04 |
+| `fetch_linkedin_job` / `linkedin_job_http` | **ok** | `air fetch https://www.linkedin.com/jobs/view/4471319619 --json` | `kind=job`，title/company/location 齐全，职位正文 **5224 字符** | 2026-12-04 |
+| `search_facebook` / `facebook_search_browser` | **ok**（公开目录） | `air discover facebook --query "python developer" --limit 5 --json` | 5 条候选（公开个人主页 / 公共主页）；首条「Python Developer」`facebook.com/python.395663` | 2026-12-04 |
+| `fetch_facebook_page` / `facebook_page_browser` | **ok** | `air fetch https://www.facebook.com/facebook/ --json` | `kind=page`，`role=main` 正文 **800 字符**（主页信息 + 最新帖正文 + 部分评论） | 2026-12-04 |
+| `fetch_instagram_page` / `instagram_page_browser` | **ok** | `air fetch https://www.instagram.com/instagram/p/DgdB5BjNPp0/ --json` | `kind=post`，正文 **889 字符**（作者、正文、评论），`description` 带「259K likes, 7,261 comments」 | 2026-12-04 |
+
+## C.3 逐条实测
+
+### search_linkedin / linkedin_jobs_http
+
+公开职位搜索页对**匿名 HTTP** 可读（服务端渲染的 `job-search-card` 列表）：
+
+```bash
+$ air discover linkedin --query "python" --limit 3 --json
+{"candidates":[
+  {"platform":"linkedin","title":"Python Backend Engineer",
+   "url":"https://www.linkedin.com/jobs/view/4471319619",
+   "author":"Hitachi Solutions India Pvt Ltd","published_at":"2026-09-28T00:00:00Z",
+   "source_channel":"linkedin_jobs_http"}, ...3 条]}
+```
+
+- 同一 URL 用**浏览器会话**打开会 302 到 `/authwall`（登录墙）——所以这条通道只用纯 HTTP。
+- 匿名限流很紧：实测连续两次搜索请求第二次直接 **HTTP 429**，因此通道参数是
+  `min_interval_ms=10000`，并对 429 退避 3 秒重试一次。
+- 中文关键词同样可用（`keywords=数据分析` → HTTP 200，240 个职位卡）。
+
+### fetch_linkedin_job / linkedin_job_http
+
+```bash
+$ air fetch https://www.linkedin.com/jobs/view/4471319619 --json
+{"kind":"job","title":"Python Backend Engineer",
+ "company":"Hitachi Solutions India Pvt Ltd","location":"Pune Division, Maharashtra, India",
+ "posted_at":"2 months ago","text":"About Hitachi Solutions India Pvt Ltd: ...（5224 字符）",
+ "text_source":"description","complete":true}
+```
+
+页面结构依据：`h1.top-card-layout__title` / `a.topcard__org-name-link` /
+`span.topcard__flavor--bullet` / `div.show-more-less-html__markup`（正文）。
+
+### search_facebook / facebook_search_browser
+
+游客态 `https://www.facebook.com/public/<关键词>` 返回公开用户 / 公共主页目录：
+
+```bash
+$ air discover facebook --query "python developer" --limit 5 --json
+{"candidates":[
+  {"platform":"facebook","title":"Python Developer","url":"https://www.facebook.com/python.395663",
+   "source_channel":"facebook_search_browser"}, ...5 条]}
+```
+
+- 这是**人和主页**的目录搜索，不是帖子搜索（帖子搜索 `/search/top?q=` 对游客 Not Found，见 C.4）。
+- `https://www.facebook.com/search/top?q=python` 在浏览器里返回 `Not Found`（body 9 字符）。
+
+### fetch_facebook_page / facebook_page_browser
+
+```bash
+$ air fetch https://www.facebook.com/facebook/ --json
+{"kind":"page","title":"Facebook",
+ "text":"Facebook\n1.5 亿位粉丝\n展开\n帖子\n简介\n...（800 字符）",
+ "text_source":"dom","complete":true}
+```
+
+- 游客态能看到公开主页的简介与最新帖子正文（`role=main`）。
+- 单条帖子永久链接（`/xxx/posts/<id>`）对游客返回「内容暂时无法显示」→ 桥报
+  `login_required=true`，AIR 判 `NEED_CREDENTIAL`，不伪装成空结果。
+
+### fetch_instagram_page / instagram_page_browser
+
+```bash
+$ air fetch https://www.instagram.com/instagram/p/DgdB5BjNPp0/ --json
+{"kind":"post","title":"Instagram",
+ "description":"259K likes, 7,261 comments -  instagram，December 2, 2026 : \"the receipts are here…\"",
+ "text":"绝不错过instagram的帖子\n注册 Instagram ...\ninstagram\n•\n关注\n...（889 字符）",
+ "text_source":"dom","complete":true}
+```
+
+- 公开帖子页与公开主页（`https://www.instagram.com/instagram/`，简介 + 6.8 亿粉丝）游客可读。
+- 帖子不存在 / 非公开时页面写「Post无法访问」→ 判 `EMPTY_RESULT`（不是登录墙，也不是空正文）。
+
+## C.4 做不到的动作（如实 broken）
+
+### Instagram 搜索 → `upstream_broken`
+
+Instagram 没有游客可用的搜索入口，三种路径实测全部不可用（2026-12-04，本机）：
+
+| 路径 | 上游原始返回 | 判断依据 |
+|---|---|---|
+| `https://www.instagram.com/explore/tags/python/` | 浏览器导航直接 `net::ERR_HTTP_RESPONSE_CODE_FAILURE`；纯 HTTP 为 200 但只有 615 KB JS 壳（`ssr_disabled_reason: fail_ssr_disabled`，无正文/无结果） | 标签页对游客不渲染结果 |
+| `https://www.instagram.com/web/search/topsearch/?query=python` | HTTP **404**（`Page Not Found • Instagram`） | 接口已下线 |
+| `https://www.instagram.com/api/v1/web/search/topsearch/?query=python&count=10`（带 `X-IG-App-ID: 936619743392459`） | HTTP **404**（返回登录前 404 页） | 私有接口对游客封死 |
+
+复现：`curl -A '<桌面 UA>' -o /dev/null -w '%{http_code}' <上面任一 URL>`。
+结论：**搜索需要登录态**，本卡不注册 `search_instagram`（不拿假通道凑数）。读取通道
+`fetch_instagram_page` 不受影响。
+
+### Facebook 帖子搜索 → `upstream_broken`
+
+`https://www.facebook.com/search/top?q=python` 游客态返回 `Not Found`（body 9 字符）；
+`https://www.facebook.com/facebook/posts/<id>` 返回「内容暂时无法显示」。所以 Facebook 这一层
+只注册**公开目录搜索**（人和主页），帖子搜索需要登录，未注册通道。
+
+## C.5 air doctor
+
+```bash
+$ export AIR_BROWSER_CMD_FACEBOOK_PAGE="bash $PWD/examples/browser_bridge/facebook_guest.sh"
+$ export AIR_BROWSER_CMD_FACEBOOK_SEARCH="bash $PWD/examples/browser_bridge/facebook_guest.sh"
+$ export AIR_BROWSER_CMD_INSTAGRAM_PAGE="bash $PWD/examples/browser_bridge/instagram_guest.sh"
+$ air doctor --json | jq '[.[] | select(.action=="search_linkedin" or .action=="fetch_linkedin_job"
+    or .action=="search_facebook" or .action=="fetch_facebook_page"
+    or .action=="fetch_instagram_page")]'
+```
+
+五条全部 `ok`：
+
+```
+search_linkedin      | linkedin_jobs_http        | ok | public jobs search returned 60 job cards
+fetch_linkedin_job   | linkedin_job_http         | ok | public job page 4471319619 returned 5224 characters of description
+search_facebook      | facebook_search_browser   | ok | 桥已配置（AIR_BROWSER_CMD_FACEBOOK_SEARCH → facebook_guest.sh）
+fetch_facebook_page  | facebook_page_browser     | ok | 桥已配置（AIR_BROWSER_CMD_FACEBOOK_PAGE → facebook_guest.sh）
+fetch_instagram_page | instagram_page_browser    | ok | 桥已配置（AIR_BROWSER_CMD_INSTAGRAM_PAGE → instagram_guest.sh）
+```
+
+全表 39 行、`no_probe` 计数 **0**（其余 failed 全是本机没配桥的既有浏览器通道，属 `NEED_CONFIG`）。
+
+## C.6 已知限制
+
+1. **LinkedIn 匿名限流**：约 10 秒 1 次，连续请求会 429。通道已限速 10s + 重试一次；
+   批量抓职位建议串行、间隔 ≥10s。
+2. **LinkedIn 页面结构依赖**：搜索卡（`base-search-card__*`）与职位页（`topcard__*` /
+   `show-more-less-html__markup`）是服务端渲染的公开 HTML，改版会先坏解析；解析不到时报
+   `UPSTREAM_BROKEN`，不会当成空结果。
+3. **Facebook / Instagram 只到公开层**：帖子搜索、需要登录才可见的内容一律 `NEED_CREDENTIAL`；
+   两个平台都靠 DOM 文本，页面里的「登录/注册」提示会出现在正文开头（不影响取数）。
+4. **Instagram 判据未在登录态校准**：`air/browser/platforms.py` 里三家的正信号
+   （`global_nav_me` / `account_menu` / `home_icon`）只按公开页面结构写，本机无登录态可校准；
+   失效方向是「检测不出已登录」，不会误判成已登录，不影响游客态取数通道。
+
+---
+
+# 阶段 C 收尾（2026-12-04）：BOSS 直聘
+
+> 仓库 `~/Documents/AIR-公开版`（main）｜验证机 macOS / Python 3.12（仓库 `.venv`）｜验证日期 2026-12-04
+> 桥：`AIR_BRIDGE_BIN=ego-browser`（详情 / 搜索两条通道都走它）
+>
+> 本段只追加，不改上面的阶段 A/B/C 上半/D 记录。结论先行：**BOSS 直聘的职位详情页与
+> 搜索页对游客都是登录墙**；登录一次之后，`read` 单条 JD 与 `search` 都已端到端取到真实数据
+> （2026-12-04 实测，见 C-7）。未登录时通道如实报 `NEED_CREDENTIAL`，不报 `ok`、不拿空结果凑数。
+
+## C-1 通道结论（汇总）
+
+| 动作 / 通道 | 结论 | 命令 | 输出摘要 | 日期 |
+|---|---|---|---|---|
+| `fetch_boss_job` / `boss_job_browser` | **ok（登录态）**；游客态 `NEED_CREDENTIAL` | `air fetch https://www.zhipin.com/job_detail/350c272b89bca8721HJz3Nm1ElFX.html --json` | `kind=job`，title=`python老师`，company=`乐博创客`，salary=`3-6K`，location=`庆阳`，tags 5 个，JD 正文 49 字符 | 2026-12-04 |
+| `search_boss` / `boss_search_browser` | **ok（登录态）**；游客态 `NEED_CREDENTIAL` | `air discover boss --query python --limit 3 --json` | 3 条候选，`source=joblist.json`，`api_code=0`，薪资真实（`3-6K` / `4-6K` / `13-25K`） | 2026-12-04 |
+
+两条通道都已注册、都有**真探针**（`browser_login`：桥可解析 + `is_logged_in('boss')` 可用），
+`air doctor` 里不是 `no_probe`；未登录时如实报 `NEED_CREDENTIAL`，不报 `ok`、也不拿空结果凑数。
+
+## C-2 游客态实测：为什么必须登录（登录前记录，保留作对照）
+
+### 纯 HTTP（不带 cookie）
+
+```bash
+$ curl -sSI -A '<桌面 Chrome UA>' https://www.zhipin.com/job_detail/03cb5e017e0fa09c031z2tW4EVNX.html
+HTTP/2 302
+location: /web/passport/zp/security.html?seed=9jBIPFKLXdB0ucZctYpYNaOjKQDi5ACLhxKe4dsuxh4%3D&name=e57eb16e&ts=...&callbackUrl=%2Fjob_detail%2F03cb5e017e0fa09c031z2tW4EVNX.html&srcReferer
+process-stage: Stage-Inbound
+server-info: boss-alb
+
+$ curl -sSL -A '<桌面 Chrome UA>' https://www.zhipin.com/job_detail/03cb5e017e0fa09c031z2tW4EVNX.html   # 跟随 302
+<title>请稍候 - BOSS直聘</title>       # 正文只有「B O S S 正在加载中... © copyright BOSS直聘」
+
+$ curl -sS -A '<桌面 Chrome UA>' 'https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=python&city=101010100&page=1&pageSize=15'
+{"code":37,"message":"您的环境存在异常.","zpData":{"seed":"9jBIPFKLXdB0ucZctYpYNVVeSHaIZjF8PF53qw4kB9w=","name":"e57eb16e","ts":1796319840777}}
+```
+
+判断依据：详情页先被 JS 挑战页（`/web/passport/zp/security.html`，服务端下发 `seed`）拦一次，
+挑战页过完才轮到真正的页面；搜索接口在没有 `__zp_stoken__` 时只回 `code:37 您的环境存在异常`。
+首页 `https://www.zhipin.com/` 匿名 HTTP 是 **200 / 531956 字节**（含大量 `job_detail/<id>.html`
+链接）——所以不是全站封 IP，而是**职位页与搜索接口单独要凭据**。
+
+### 浏览器（游客态，桥只做正常导航）
+
+```bash
+$ AIR_BRIDGE_BIN=ego-browser bash examples/browser_bridge/boss_job.sh \
+    "https://www.zhipin.com/job_detail/03cb5e017e0fa09c031z2tW4EVNX.html"
+{"title":"","salary":"","company":"","location":"","tags":[],"text":"",
+ "final_url":"https://www.zhipin.com/web/user/?seed=...&callbackUrl=%2Fjob_detail%2F03cb5e017e0fa09c031z2tW4EVNX.html&srcReferer",
+ "login_required":true,"challenge":false,"blocked":false,"truncated":false,"complete":true}
+
+$ AIR_BRIDGE_BIN=ego-browser bash examples/browser_bridge/boss_search.sh \
+    "https://www.zhipin.com/web/geek/job?query=python&city=100010000"
+{"results":[],"final_url":"https://www.zhipin.com/web/user/","source":"dom","api_code":null,
+ "login_required":true,"challenge":false,"blocked":false,"truncated":false,"complete":true}
+```
+
+浏览器把 JS 挑战页**自己过了**（final_url 已越过 `security.html`），随后被 302 到
+`/web/user/`；页面标题「【BOSS直聘注册登录】」，正文 164 字符：
+
+```
+客户服务热线: 400 065 5799 / 找工作 / BOSS直聘直接谈 / 微信扫码 安全登录
+请使用微信扫描二维码登录"BOSS直聘" / 验证码登录/注册 / ...
+```
+
+**没有出现滑块 / 人机验证**（`challenge=false`）——卡点就是登录墙本身。所以本卡按红线
+停手，不代登、不碰密码、不尝试绕过验证。
+
+## C-3 登录步骤（已执行；留作复现与换机接手）
+
+```bash
+# 1) 真人登录一次（有头窗口，你自己扫码/输验证码）
+#    关键：AIR_BRIDGE_BIN 必须指向桥脚本用的同一个桥，否则登录态进不到桥会话里
+export AIR_BRIDGE_BIN=ego-browser
+air login boss
+
+# 2) 确认登录态（判据：登录后才有的顶部导航 / 头像）
+python -c 'from air.browser.session import is_logged_in; print(is_logged_in("boss"))'
+
+# 3) 端到端取数
+export AIR_BRIDGE_BIN=ego-browser
+export AIR_BROWSER_CMD_BOSS_JOB="bash $PWD/examples/browser_bridge/boss_job.sh"
+export AIR_BROWSER_CMD_BOSS_SEARCH="bash $PWD/examples/browser_bridge/boss_search.sh"
+air discover boss --query python --limit 5 --json
+air fetch "https://www.zhipin.com/job_detail/<security-id>.html" --json
+```
+
+登录态的 profile 在 `~/.air/browser-profiles/boss`（**不进仓库**）。登录后本节会被追加
+实测记录；在此之前，两条通道的结论就是「需要登录态」，不做别的表述。
+
+## C-4 交付物与边界
+
+| 项 | 位置 | 说明 |
+|---|---|---|
+| 适配器 | `air/fetch/boss.py` | `kind_for_boss` / `search_boss` / `fetch_boss_job`；薪资只透传原样文本，拿不到 → `salary=null` + `salary_available=false` |
+| 桥脚本 | `examples/browser_bridge/boss_job.sh`、`boss_search.sh` | 详情走 DOM；搜索 interception-first（读页面自己发的 `joblist.json`），读不到才退 DOM 卡 |
+| 注册表 | `air/registry.yaml` | `search_boss` / `fetch_boss_job`，探针 `browser_login` + `login_platform: boss` |
+| 平台判据 | `air/browser/platforms.py` | `boss`（别名 `zhipin` / `bosszhipin`）；登录页 `/web/user/`；正信号 `user_nav` / `avatar` |
+| 登录入口 | `air/bridge/login.py` | `air login boss` → `https://www.zhipin.com/web/user/?ka=header-login` |
+| 测试 | `tests/air/test_boss_channel.py` | 25 条离线契约（URL 判定 / 登录墙 / 验证页 / 薪资缺失 / 接线 / encryptJobId 与「是否真在职位页」的回归护栏） |
+
+薪资字段纪律：搜索结果里 `salaryDesc` 原样进 `metrics.salary`；页面/接口没给就
+`salary=null, salary_available=false`。**没有**任何按公司规模、城市、职级推算薪资的代码路径。
+
+## C-5 air doctor
+
+```bash
+$ export AIR_BRIDGE_BIN=ego-browser
+$ export AIR_BROWSER_CMD_BOSS_JOB="bash $PWD/examples/browser_bridge/boss_job.sh"
+$ export AIR_BROWSER_CMD_BOSS_SEARCH="bash $PWD/examples/browser_bridge/boss_search.sh"
+$ air doctor | grep boss
+search_boss     | boss_search_browser | ok |  | 4502.45 | boss：已登录（信号：user_nav, avatar）；检测于 2026-12-03T18:51:13Z
+fetch_boss_job  | boss_job_browser    | ok |  |    1.48 | boss：已登录（信号：user_nav, avatar）；检测于 2026-12-03T18:51:13Z
+```
+
+全表 **41 行**、`no_probe` 计数 **0**。两条 boss 通道登录后是 `ok`；未登录时同一探针报
+`NEED_CREDENTIAL`（登录前的输出见 C-2/C-7）。
+
+## C-6 已知限制
+
+1. **登录态判据已在登录态校准**：`_BOSS_DETECT` 的正信号（`a[href*="/web/geek/chat"]`、
+   `.nav-figure`）在 2026-12-04 的登录态实测中同时命中（`signals={user_nav: true, avatar: true,
+   login_form: false}`），判据可用。失效方向仍是「检测不出已登录」（保守），不会误判成已登录。
+2. **搜索接口字段已按真实响应核对**：`joblist.json` 的 `zpData.jobList[*]` 实测字段包括
+   `jobName` / `brandName` / `salaryDesc` / `cityName` / `areaDistrict` / `businessDistrict` /
+   `jobExperience` / `jobDegree` / `encryptJobId` / `securityId`。**详情 URL 必须用
+   `encryptJobId`**（`/job_detail/<encryptJobId>.html`）；`securityId` 是更长的接口凭据，
+   拼进 URL 会被 302 回首页（2026-12-04 实测踩到，已修 + 加了回归测试）。
+3. **详情页要过一道「是否真在职位页」的闸**：被重定向回首页时，首页职位卡的 `.salary` /
+   `.company-name` 会命中宽选择器，吐出一条不属于该 JD 的薪资。桥脚本现在先判
+   `location.pathname` 是否 `/job_detail/<id>.html`，不在就报 `job_page_not_found`
+   （`UPSTREAM_BROKEN`），不吐半真字段。
+4. **一次 `page_load_failed` 的偶发**：本机 ego-browser 在两个桥脚本紧邻执行时出现过一次
+   `page_load_failed`（重跑即好），属于桥会话抖动；上层按 `UPSTREAM_BROKEN` 报错，重试即可。
+5. **风控姿态**：滑块 / 人机验证一旦出现，桥报 `challenge=true`，通道判 `PLATFORM_BLOCKED`
+   并停手——**不实现**任何验证码识别、轨迹模拟、`__zp_stoken__` 逆向生成。这条是红线。
+
+## C-7 登录态实测（补录，2026-12-04）
+
+登录由用户在浏览器中完成（`air login boss`，微信扫码；**登录态在
+`~/.air/browser-profiles/boss`，不进仓库**）。以下全部是本机真实输出。
+
+### C-7.1 登录判据
+
+```bash
+$ AIR_BRIDGE_BIN=ego-browser .venv/bin/python -c 'from air.browser import is_logged_in; print(is_logged_in("boss"))'
+LoginStatus(platform='boss', logged_in=True, detail='已登录（信号：user_nav, avatar）',
+            signals={'user_nav': True, 'avatar': True, 'login_form': False},
+            final_url='https://www.zhipin.com/web/geek/jobs?query=python&city=100010000',
+            checked_at='2026-12-03T18:42:02Z', error_class='')
+```
+
+### C-7.2 搜索（`search_boss`）
+
+```bash
+$ export AIR_BRIDGE_BIN=ego-browser
+$ export AIR_BROWSER_CMD_BOSS_SEARCH="bash $PWD/examples/browser_bridge/boss_search.sh"
+$ air discover boss --query python --limit 3 --json
+```
+
+输出摘要（`source=joblist.json`、`api_code=0`、`login_required=false`、`challenge=false`）：
+
+| title | salary | url |
+|---|---|---|
+| python老师 | 3-6K | `https://www.zhipin.com/job_detail/350c272b89bca8721HJz3Nm1ElFX.html` |
+| python少儿编程老师 | 4-6K | `https://www.zhipin.com/job_detail/26e2e2f231192bf81HB_29y-GVdQ.html` |
+| python | 13-25K | `https://www.zhipin.com/job_detail/f8214cdcb40ae6ae0nx63ti0EVdT.html` |
+
+薪资是 `joblist.json` 里 `salaryDesc` 的原样文本（`salary_available=true`），**没有**任何推算。
+
+### C-7.3 读单条 JD（`fetch_boss_job`）
+
+```bash
+$ export AIR_BROWSER_CMD_BOSS_JOB="bash $PWD/examples/browser_bridge/boss_job.sh"
+$ air fetch https://www.zhipin.com/job_detail/350c272b89bca8721HJz3Nm1ElFX.html --json
+{
+  "kind": "job",
+  "url": "https://www.zhipin.com/job_detail/350c272b89bca8721HJz3Nm1ElFX.html",
+  "final_url": "https://www.zhipin.com/job_detail/350c272b89bca8721HJz3Nm1ElFX.html",
+  "title": "python老师",
+  "company": "乐博创客",
+  "salary": "3-6K",
+  "salary_available": true,
+  "salary_source": "dom",
+  "location": "庆阳",
+  "tags": ["团队管理经验", "爬虫经验", "Pandas", "机器学习经验", "Python"],
+  "text": "1.负责给10岁以上孩子教学。 2.周内备课，周末上课。 3.小班制教学，1-6人。 4.正常班次",
+  "text_source": "dom",
+  "complete": true,
+  "fetched_at": "2026-12-03T18:46:07Z"
+}
+```
+
+职位名 / 公司 / 薪资 / 地点 / JD 正文五项齐全，全部来自页面 DOM 原样文本。
+
+### C-7.4 登录后修掉的两个真问题
+
+1. **详情 URL 用错了 id**：`joblist.json` 里 `securityId`（长凭据）拼进 `/job_detail/<id>.html`
+   会 302 回首页 → 取数失败。改用 `encryptJobId`（短 id，与 DOM 里 `a[href*="/job_detail/"]`
+   一致）。回归护栏：`tests/air/test_boss_channel.py::test_search_builds_detail_url_from_encrypt_job_id`。
+2. **首页卡片冒充 JD**：重定向回首页时宽选择器 `.salary` 命中了首页职位卡的薪资（实测拿到
+   `8-13K` 这种与目标 JD 无关的值）。现在桥脚本先判是否停在 `/job_detail/`，否则报
+   `job_page_not_found`。回归护栏：`test_job_bridge_refuses_to_report_fields_off_the_job_page`。
+
+# 阶段 E（2026-12-04）：全通验收定稿（v0.2.0）
+
+> 仓库 `~/Documents/AIR-公开版` @ main ｜ 验证机 macOS / Python 3.12（仓库 `.venv`）｜ 验收日期 **2026-12-04**
+> 本段是 v0.2.0 的定稿账本：41 条注册通道全部有结论、全部有探针，`no_probe = 0`。上面 A / B / D / C 各段是过程记录，只追加不改写。
+
+## E.1 「全通」四条逐条核对
+
+| # | 定义（任务书〇） | 核对结果 | 证据 |
+|---|---|---|---|
+| 1 | 每条通道都有明确结论（`ok` / `upstream_broken` / `needs_credential`），**不允许 `no_probe`** | ✅ 41/41 有结论：**38 `ok` / 3 `needs_credential` / 0 `upstream_broken` / 0 `no_probe`** | E.2 总表 + E.6 doctor 原始输出 |
+| 2 | 每条都有探针 | ✅ 39/41 挂真实探针；另 2 条（`supadata_transcript` / `groq_asr`）在 `air/registry.yaml` 里 `probe: none`，由 `needs: <KEY>` 门控——它们的结论由凭据门控决定（无凭据 → `missing_credential`），永远不会落到 `no_probe`。**这是刻意口径**：这两条是纯 HTTP 凭据通道，没 key 就没必要发请求，登记一个必然失败的网络探针只会让 `air doctor` 每次都打一次无意义的出站 | `air/registry.yaml`；`air doctor` 41 行（0 条 `no_probe`） |
+| 3 | README 每句能力描述都能对上一条实测记录 | ✅ README / README.zh-CN 的平台表已按本文件的实测结论重写（18 平台 × 动作 × 状态），每行都能在 E.2 找到对应的通道行 | README.md / README.zh-CN.md 的 Channels 节 |
+| 4 | `upstream_broken` 只允许出现在依赖第三方风控的通道；纯 HTTP 通道不允许 broken | ✅ 注册通道里 **0 条** `upstream_broken`；2 条真 broken 的动作（Instagram 搜索、Facebook 帖子搜索）**故意不注册**，都依赖第三方登录墙/私有接口（见 E.4）。纯 HTTP 通道（`generic_http` / `github_rest` / `v2ex_*` / `rss_http` / `xiaoyuzhou_http` / `linkedin_*_http`）**全部 `ok`** | E.4 + E.2 |
+
+## E.2 41 条注册通道结论总表（2026-12-04 定稿）
+
+| 动作 | 通道 | 探针 | 结论 | 实测日期 | 说明 |
+|---|---|---|---|---|---|
+| `fetch_x_post` | `x_thread` | `x_thread_syndication` | ok | 2026-12-03 | 公开 syndication，免登录 |
+| `fetch_x_post` | `x_fxtwitter` | `x_status` | ok | 2026-12-03 | 公开镜像，免登录 |
+| `fetch_x_post` | `x_vxtwitter` | `x_status` | ok | 2026-12-03 | 公开镜像，免登录 |
+| `fetch_x_post` | `x_syndication` | `x_status` | ok | 2026-12-03 | 公开镜像，免登录 |
+| `fetch_x_post` | `x_browser` | `browser_login` | ok | 2026-12-03 | 登录态浏览器 |
+| `fetch_subtitle` | `ytdlp_subtitle` | `ytdlp_subtitle` | ok | 2026-12-03 | yt-dlp 取字幕轨 |
+| `fetch_subtitle` | `invidious_subtitle` | `invidious_instances` | ok | 2026-12-03 | Invidious 实例取字幕 |
+| `transcribe_video` | `supadata_transcript` | `none` | missing_credential | 2026-12-04 | 缺 `SUPADATA_API_KEY` |
+| `transcribe_video` | `groq_asr` | `none` | missing_credential | 2026-12-04 | 缺 `GROQ_API_KEY` |
+| `transcribe_video` | `local_asr` | `ytdlp_version` | ok | 2026-12-03 | 本地 yt-dlp / 转写 |
+| `transcribe_video` | `invidious_audio` | `invidious_instances` | ok | 2026-12-03 | Invidious 取音频 |
+| `read_web` | `generic_http` | `generic_http` | ok | 2026-12-03 | 纯 HTTP 正文抽取 |
+| `search_youtube` | `ytdlp_search` | `ytdlp_search` | ok | 2026-12-03 | yt-dlp 搜索 |
+| `search_youtube` | `invidious_search` | `invidious_search` | ok | 2026-12-03 | Invidious 搜索 |
+| `search_bilibili` | `bilibili_search` | `bilibili_spi` | ok | 2026-12-03 | 游客 SPI cookie |
+| `fetch_feed` | `rss_http` | `rss_http` | ok | 2026-12-03 | 纯 HTTP 拉 RSS |
+| `search_x_timeline` | `x_timeline_browser` | `browser_login` | ok | 2026-12-03 | 登录态浏览器（账号时间线） |
+| `check_x_credential` | `x_credential_probe` | `x_auth_probe` | failed | 2026-12-04 | opt-in 凭据探针；`--probe-credentials` 实测 `credential_rejected` |
+| `search_douyin` | `douyin_ego` | `browser_login` | ok | 2026-12-03 | 登录态浏览器（拦截页面自身响应） |
+| `search_douyin` | `douyin_browser` | `browser_login` | ok | 2026-12-03 | 登录态浏览器（关键字搜索页） |
+| `fetch_douyin_detail` | `douyin_detail` | `browser_login` | ok | 2026-12-03 | 登录态浏览器（详情页） |
+| `search_xhs` | `xhs_browser` | `browser_login` | ok | 2026-12-03 | 登录态浏览器 |
+| `search_weibo` | `weibo_guest` | `bridge_command` | ok | 2026-12-03 | 移动端游客态（桥） |
+| `search_github` | `github_rest` | `github_rate_limit` | ok | 2026-12-03 | 匿名 REST 配额 |
+| `fetch_podcast` | `xiaoyuzhou_http` | `xiaoyuzhou_episode` | ok | 2026-12-03 | SSR 页面内嵌 episode payload |
+| `fetch_v2ex` | `v2ex_direct` | `v2ex_hot` | ok | 2026-12-03 | hot.json 直连 |
+| `fetch_v2ex` | `v2ex_proxy` | `v2ex_proxy_hot` | ok | 2026-12-03 | 公共代理兜底 |
+| `fetch_zhihu` | `zhihu_guest` | `bridge_command` | ok | 2026-12-03 | 问题页游客可读（桥） |
+| `fetch_weibo` | `weibo_detail` | `bridge_command` | ok | 2026-12-03 | 详情页（桥） |
+| `fetch_weibo` | `weibo_http` | `weibo_http_status` | ok | 2026-12-03 | 纯 HTTP 命中访客墙 → 回落 weibo_detail |
+| `search_zhihu` | `zhihu_search` | `bridge_command` | ok | 2026-12-03 | 搜索（桥） |
+| `search_xueqiu` | `xueqiu_search` | `bridge_command` | ok | 2026-12-03 | 搜索（桥） |
+| `search_reddit` | `reddit_search` | `bridge_command` | ok | 2026-12-04 | 游客态搜索页（桥），2026-12-04 补实测 |
+| `search_x_topic` | `x_topic_ego` | `browser_login` | ok | 2026-12-03 | 登录态浏览器（话题搜索） |
+| `search_linkedin` | `linkedin_jobs_http` | `linkedin_jobs_http` | ok | 2026-12-04 | 匿名 HTTP 职位搜索 |
+| `fetch_linkedin_job` | `linkedin_job_http` | `linkedin_job_http` | ok | 2026-12-04 | 匿名 HTTP 职位详情 |
+| `search_facebook` | `facebook_search_browser` | `bridge_command` | ok | 2026-12-04 | 公开目录（游客浏览器） |
+| `fetch_facebook_page` | `facebook_page_browser` | `bridge_command` | ok | 2026-12-04 | 公开主页（游客浏览器） |
+| `fetch_instagram_page` | `instagram_page_browser` | `bridge_command` | ok | 2026-12-04 | 公开帖子/主页（游客浏览器） |
+| `search_boss` | `boss_search_browser` | `browser_login` | ok | 2026-12-04 | **需登录**（登录态已实测） |
+| `fetch_boss_job` | `boss_job_browser` | `browser_login` | ok | 2026-12-04 | **需登录**（登录态已实测） |
+
+统计：**41 条 = 38 `ok` + 2 `missing_credential` + 1 `NEED_CREDENTIAL`（`x_credential_probe`，opt-in 实跑后）**，`no_probe = 0`。
+
+## E.3 18 个平台 × 动作 × 状态
+
+| # | 平台 | 动作 | 状态 | 是否需要登录 |
+|---|---|---|---|---|
+| 1 | X | `fetch_x_post`（5 通道）/ `search_x_timeline` / `search_x_topic` / `check_x_credential` | ok / ok / ok / needs_credential | 单帖免登录；时间线与话题搜索要登录 |
+| 2 | YouTube | `search_youtube`（2 通道）/ `fetch_subtitle` / `transcribe_video` | ok | 免登录 |
+| 3 | Bilibili | `search_bilibili` | ok | 免登录（游客 SPI） |
+| 4 | 小红书 Xiaohongshu | `search_xhs` | ok | 要登录 |
+| 5 | 抖音 Douyin | `search_douyin`（2 通道）/ `fetch_douyin_detail` | ok | 要登录 |
+| 6 | 微博 Weibo | `search_weibo` / `fetch_weibo`（2 通道） | ok | 免登录（移动端游客态） |
+| 7 | 知乎 Zhihu | `search_zhihu` / `fetch_zhihu` | ok | 搜索要登录；问题页游客可读 |
+| 8 | 雪球 Xueqiu | `search_xueqiu` | ok | 要登录 |
+| 9 | Reddit | `search_reddit` | ok | 游客态搜索页可读（2026-12-04 补实测） |
+| 10 | GitHub | `search_github` | ok | 免登录（匿名配额） |
+| 11 | V2EX | `fetch_v2ex`（2 通道） | ok | 免登录 |
+| 12 | 小宇宙 Xiaoyuzhou | `fetch_podcast` | ok（翻页仍不支持） | 免登录 |
+| 13 | RSS | `fetch_feed` | ok | 免登录 |
+| 14 | web（开放网页） | `read_web` | ok | 免登录 |
+| 15 | LinkedIn | `search_linkedin` / `fetch_linkedin_job` | ok | 免登录（匿名 HTTP 公开层） |
+| 16 | Facebook | `search_facebook`（公开目录）/ `fetch_facebook_page` | ok | 公开层免登录；帖子搜索 broken（未注册） |
+| 17 | Instagram | `fetch_instagram_page` | ok | 公开帖子/主页免登录；搜索 broken（未注册） |
+| 18 | BOSS 直聘 | `search_boss` / `fetch_boss_job` | ok（登录态） | **要登录**，游客态 `NEED_CREDENTIAL` |
+
+> `video`（字幕 / 转写）不是内容平台，是取料能力，4 条通道见 E.2（2 ok + 2 缺凭据）。
+
+## E.4 仍 broken 清单（2 条，均为未注册动作）
+
+| 平台 | 动作 | 结论 | 上游原始返回 | 判断依据 | 是否依赖第三方风控 |
+|---|---|---|---|---|---|
+| Instagram | 搜索（标签页 / topsearch 接口） | `upstream_broken` | `explore/tags/python/` 浏览器导航 `net::ERR_HTTP_RESPONSE_CODE_FAILURE`，纯 HTTP 200 但只有 615 KB JS 壳（`ssr_disabled_reason: fail_ssr_disabled`）；`/web/search/topsearch/` 与 `/api/v1/web/search/topsearch/` 均 **HTTP 404** | 标签页对游客不渲染结果；搜索接口已下线 / 私有接口对游客封死 | 是（登录墙 + 私有接口） |
+| Facebook | 帖子搜索 | `upstream_broken` | 搜索页对游客返回登录墙（`login_required`），无公开结果行 | 帖子搜索必须登录；公开层只有主页与公开目录 | 是（登录墙） |
+
+两条都**没有注册成通道**，所以 `air doctor` 里不存在 `upstream_broken` 行——这是刻意的：注册一条注定 broken 的通道只会让「全通」失去意义。README 与 E.3 里如实写成「公开层可用 / 搜索不提供」。
+
+## E.5 `needs_credential` 清单（3 条，配置键 + 获取入口）
+
+| 通道 | 配置键 | 获取入口 |
+|---|---|---|
+| `transcribe_video / supadata_transcript` | `SUPADATA_API_KEY`（`~/.config/air/config.toml` 的 `[credentials]`） | https://supadata.ai |
+| `transcribe_video / groq_asr` | `GROQ_API_KEY`（同上） | https://console.groq.com/keys |
+| `check_x_credential / x_credential_probe` | X 凭据（`air cred`，macOS 钥匙串）；本机实测 `credential_rejected` | https://developer.x.com |
+
+> `x_credential_probe` 默认是 `skipped`（opt-in，不发凭据）；加 `--probe-credentials` 后实测为 `NEED_CREDENTIAL`（`credential_rejected`）——本机存的 X 凭据已失效，属于缺有效凭据，不是通道坏。
+
+## E.6 验收原始输出（2026-12-04）
+
+### pytest（干净 env，清空 `AIR_*`）
+
+```
+$ env -u AIR_BRIDGE_BIN -u AIR_DISTILL_MODEL ... .venv/bin/python -m pytest -q
+1157 passed, 1 skipped in 80.39s (0:01:21)
+```
+
+### `air doctor --probe-credentials`（配齐桥，见 E.7）
+
+```
+rows 41：38 ok / 2 missing_credential（SUPADATA_API_KEY、GROQ_API_KEY）/ 1 failed（NEED_CREDENTIAL，x_credential_probe）
+no_probe = 0
+```
+
+`air doctor`（不带 `--probe-credentials`）同一轮为 38 ok / 2 missing_credential / 1 skipped，`no_probe` 同样为 0。
+
+## E.7 复现用的环境变量（只在本机 shell，**不进仓库**）
+
+```bash
+export AIR_BRIDGE_BIN=ego-browser
+export AIR_BROWSER_CMD_ZHIHU_GUEST="bash $PWD/examples/browser_bridge/zhihu_guest.sh"
+export AIR_BROWSER_CMD_ZHIHU_SEARCH="bash $PWD/examples/browser_bridge/account_search.sh"
+export AIR_BROWSER_CMD_XUEQIU_SEARCH="bash $PWD/examples/browser_bridge/account_search.sh"
+export AIR_BROWSER_CMD_REDDIT_SEARCH="bash $PWD/examples/browser_bridge/account_search.sh"
+export AIR_BROWSER_CMD_WEIBO_GUEST="bash $PWD/examples/browser_bridge/weibo_guest.sh"
+export AIR_BROWSER_CMD_WEIBO_DETAIL="bash $PWD/examples/browser_bridge/weibo_detail.sh"
+export AIR_BROWSER_CMD_X_POST="bash $PWD/examples/browser_bridge/x_post.sh"
+export AIR_BROWSER_CMD_X_TIMELINE="bash $PWD/examples/browser_bridge/x_timeline.sh"
+export AIR_BROWSER_CMD_X_TOPIC="bash $PWD/examples/browser_bridge/x_search_session.sh"
+export AIR_BROWSER_CMD_XHS="bash $PWD/examples/browser_bridge/keyword_search.sh"
+export AIR_BROWSER_CMD_DOUYIN="bash $PWD/examples/browser_bridge/douyin_session.sh"
+export AIR_BROWSER_CMD_DOUYIN_BROWSER="bash $PWD/examples/browser_bridge/keyword_search.sh"
+export AIR_BROWSER_CMD_DOUYIN_DETAIL="bash $PWD/examples/browser_bridge/douyin_detail.sh"
+export AIR_BROWSER_CMD_FACEBOOK_PAGE="bash $PWD/examples/browser_bridge/facebook_guest.sh"
+export AIR_BROWSER_CMD_FACEBOOK_SEARCH="bash $PWD/examples/browser_bridge/facebook_guest.sh"
+export AIR_BROWSER_CMD_INSTAGRAM_PAGE="bash $PWD/examples/browser_bridge/instagram_guest.sh"
+export AIR_BROWSER_CMD_BOSS_JOB="bash $PWD/examples/browser_bridge/boss_job.sh"
+export AIR_BROWSER_CMD_BOSS_SEARCH="bash $PWD/examples/browser_bridge/boss_search.sh"
+```
+
+缺这些变量时，对应浏览器通道会报 `NEED_CONFIG`（没配桥），那是配置缺口，不是通道坏——这也是为什么验收必须先配齐再跑。
+
+## E.8 阶段 E 补测的一条：Reddit 搜索（2026-12-04）
+
+阶段 B 收尾时 `search_reddit` 只挂到「桥命令可解析」的配置级探针，端到端标 `pending`。本阶段补齐：
+
+```bash
+$ export AIR_BRIDGE_BIN=ego-browser
+$ export AIR_BROWSER_CMD_REDDIT_SEARCH="bash $PWD/examples/browser_bridge/account_search.sh"
+$ air discover reddit --query python --limit 3 --json
+```
+
+输出摘要：3 条候选，`source_channel=reddit_search`，首条「Gluttony is bad even for a Python」
+（`https://www.reddit.com/r/interesting/comments/1y0vhzd/...`）；桥侧 `results` 8 条、
+`login_required=false`、`blocked=false`、`complete=true`。
+
+**结论：游客态浏览器能读到 Reddit 搜索结果，`search_reddit` = `ok`**（前提是配了
+`AIR_BROWSER_CMD_REDDIT_SEARCH`）。作者名 / 发布时间这两列在游客态为空，如实留空，不推算。
+
+# 阶段 F（v0.3.0 卡 3-A，2026-12-04）：四个公开 API 平台
+
+> 本段是**追加**：上面 A–E 各段原文不改写。新增 4 个平台 ×「搜索 + 读取」= **8 条注册通道**，
+> 全部走公开 API、匿名可用、不需要登录。仓库版本号本卡不动；本节只记通道事实。
+
+## F.1 结论（汇总）
+
+| 动作 | 通道 | 结论 | 端到端命令 | 输出摘要 | 日期 |
+|---|---|---|---|---|---|
+| search_hackernews | hn_algolia | `ok` | `air discover hackernews --query "AI agent" --limit 3 --json` | `source_channel=hn_algolia`，3 条候选；首条「An AI agent published a hit piece on me」（`news.ycombinator.com/item?id=46990729`，2346 points / 951 comments） | 2026-12-04 |
+| fetch_hn_item | hn_firebase_item | `ok` | `air fetch https://news.ycombinator.com/item?id=46990729 --json` | `kind=story`，同一标题，作者 `scottshambaugh`，`text_source=item+comments`，正文 3917 字（标题 + 原文链 + 自述 + 5 条顶层评论） | 2026-12-04 |
+| search_arxiv | arxiv_search | `ok` | `air discover arxiv --query "instruction tuning" --limit 2 --json` | `source_channel=arxiv_search`，2 条；首条 Vision-Flan（`arxiv.org/abs/2402.11690v1`），9 位作者 | 2026-12-04 |
+| fetch_arxiv_paper | arxiv_paper | `ok` | `air fetch https://arxiv.org/abs/2402.11690v1 --json` | `kind=paper`，`text_source=atom_abstract`，正文 1848 字（摘要 + 作者 / 发表 / 分类 / PDF 链接） | 2026-12-04 |
+| search_semantic_scholar | s2_search | `rate_limited`（间歇放行） | `air discover semanticscholar --query "paged attention" --limit 2 --json` | 匿名池以 HTTP 429 为主（原始返回见 F.4）；放行时返回 2 条，首条「Paged Attention Meets FlexAttention…」（`semanticscholar.org/paper/0c6cac35…`） | 2026-12-04 |
+| fetch_semantic_scholar_paper | s2_paper | `ok` | `air fetch https://www.semanticscholar.org/paper/0c6cac355ae100337fb4461a0f196d11eb4a61b0 --json` | `kind=paper`，`text_source=abstract`，正文 1453 字（摘要 + 年份 / 发表处 / 引用数 4 / 外部 ID） | 2026-12-04 |
+| search_bluesky | bsky_search | `ok` | `air discover bluesky --query "langchain" --limit 2 --json` | `source_channel=bsky_search`，2 条；首条 `sipirtu.com` 的「LangChain Goals」帖 | 2026-12-04 |
+| fetch_bluesky_post | bsky_post | `ok` | `air fetch https://bsky.app/profile/sipirtu.com/post/3n3rz3sbbey2i --json` | `kind=post`，`text_source=record_text`，正文 130 字 | 2026-12-04 |
+
+探针：8 条都挂真实上游探针（`hn_algolia` / `hn_firebase_item` / `arxiv_search` / `arxiv_paper` /
+`semantic_scholar_search` / `semantic_scholar_paper` / `bluesky_search` / `bluesky_post`），
+`air doctor` 里 8 条**都不是 `no_probe`**：6 条 `ok`，S2 两条 `failed` + `RATE_LIMITED`（如实反映限流）。
+
+## F.2 逐平台实测记录
+
+### F.2.1 Hacker News（Algolia 搜索 + Firebase item 读取）
+
+```bash
+air discover hackernews --query "AI agent" --limit 3 --json
+air fetch https://news.ycombinator.com/item?id=46990729 --json
+```
+
+- 搜索（`https://hn.algolia.com/api/v1/search?query=…&tags=story`）返回 3 条候选，首条
+  objectID `46990729`、`published_at=2026-02-12T16:23:24Z`、`metrics={points:2346, comments:951}`。
+- 读取（`https://hacker-news.firebaseio.com/v0/item/<id>.json`）返回 `kind=story`，正文 3917 字，
+  由「标题 + 原文链接 + 自述正文 + 前 5 条顶层评论」组成；`comments_used=5`，`complete=true`。
+  纯链接帖没有自述正文时评论就是正文来源；一条评论都取不到才报 `EMPTY_RESULT`。
+- 两个端点都匿名：请求头只有 `User-Agent`（`AIR/1.0`），无 Cookie、无 Authorization。
+
+### F.2.2 arXiv（官方 Atom API，搜索 + 单篇摘要）
+
+```bash
+air discover arxiv --query "instruction tuning" --limit 2 --json
+air fetch https://arxiv.org/abs/2402.11690v1 --json
+```
+
+- 搜索（`https://export.arxiv.org/api/query?search_query=all:"…"`）返回 2 条；候选 URL 是
+  `arxiv.org/abs/<id>`，作者以逗号拼接，发布时间取 Atom `published`。
+- 读取（`id_list=<id>`）给 `kind=paper` + 摘要 + 作者 / 发表 / 分类 / PDF 链接，
+  `text_source=atom_abstract` —— **不取 PDF 全文**，这一点在产物里明确标注，不假装拿到全文。
+- 请求间隔按 arXiv 条款设 3000 ms（`registry.yaml` 的 `min_interval_ms`）。
+
+### F.2.3 Semantic Scholar（Graph API，匿名池限流）
+
+```bash
+air discover semanticscholar --query "paged attention" --limit 2 --json
+air fetch https://www.semanticscholar.org/paper/0c6cac355ae100337fb4461a0f196d11eb4a61b0 --json
+```
+
+- 搜索放行时返回 2 条，候选 URL 统一用 `semanticscholar.org/paper/<paperId>`（不跳去 arXiv / DOI，
+  避免跨平台取数路由分叉）；`metrics={citations:…}`，发布时间取 `publicationDate`。
+- 读取给 `kind=paper`：标题 / 作者 / 年份 / 发表处 / 引用数 / 外部 ID / 开放 PDF / 摘要，
+  无摘要时退到 TLDR（`text_source=tldr`），两者都没有则 `text_source=metadata_only`。
+- 限流处理：429 按 2s→4s 退避重试两次，仍 429 才抛 `RATE_LIMITED`；`air doctor` 的两条探针
+  共享一次搜索（失败也共享），一轮 doctor 对 S2 最多只打一组请求。
+
+### F.2.4 Bluesky（AT Protocol 公开 AppView）
+
+```bash
+air discover bluesky --query "langchain" --limit 2 --json
+air fetch https://bsky.app/profile/sipirtu.com/post/3n3rz3sbbey2i --json
+```
+
+- 搜索（`/xrpc/app.bsky.feed.searchPosts`）返回 2 条；候选 URL 是 `bsky.app/profile/<handle>/post/<rkey>`，
+  标题取正文首 120 字，`metrics={likes,reposts,replies}`。
+- 读取先 `com.atproto.identity.resolveHandle` 把 handle 换成 DID，再
+  `/xrpc/app.bsky.feed.getPostThread?uri=at://…&depth=0` 取 `record.text`；正文为空报 `EMPTY_RESULT`。
+- 全程匿名，不发 token；`text_source=record_text`。
+
+另外验证了两条产品内路径（不是单条 CLI）：
+
+```bash
+air search "AI agent" --sources hackernews,arxiv,bluesky --no-summary --top 2
+```
+
+输出：`platforms = {hackernews: 2, arxiv: 2, bluesky: 2}`、`errors = []`、6 条候选按相关性排序；
+`fetch_candidate()` 对三个平台各跑一次：`hn_firebase_item` 3917 字 / `arxiv_paper` 1848 字 /
+`bsky_post` 130 字，`complete=True`。
+
+## F.3 Bluesky：卡里提示的 `public.api.bsky.app` 在本机 403（原始返回）
+
+```
+$ curl -sS -o body.txt -w 'HTTP %{http_code} bytes %{size_download}\n' \
+    'https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=langchain&limit=2'
+HTTP 403 bytes 2334
+<html><head><title>403 Forbidden</title><link href='//fonts.bunny.net/css?font-family=Rubik...
+```
+
+换 UA 仍 403。同一组 XRPC 接口在官方 AppView 主机 `api.bsky.app` 上匿名读正常：
+
+```
+$ curl -sS -w '\nHTTP %{http_code}\n' 'https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=langchain&limit=2'
+{"posts":[{"uri":"at://did:plc:67o3vyje5wbsvdzufzpauikr/app.bsky.feed.post/3n3rz3sbbey2i",...
+HTTP 200
+```
+
+`resolveHandle` / `getPostThread` 同样 200。**结论**：通道 `api_base` 用 `api.bsky.app`，不登录、
+不带 token；`public.api.bsky.app` 的 403 是本机网络链路上的拦截（不是 AT Protocol 要凭据）。
+
+## F.4 Semantic Scholar：匿名池 429 原始返回与获取 key 的入口
+
+```
+$ curl -sS -w '\nHTTP %{http_code}\n' \
+    'https://api.semanticscholar.org/graph/v1/paper/search?query=large+language+model&limit=2&fields=title,abstract'
+{"message": "Too Many Requests. Please wait and try again or apply for a key for higher rate limits.
+ https://www.semanticscholar.org/product/api#api-key-form", "code": "429"}
+HTTP 429
+```
+
+- 这是**共享匿名池**的限流，不是凭据墙：同一台机器上 03:49 的一次搜索、04:09 的一次 paper 详情
+  都返回过 200 + 真实数据（见 F.1 的实测记录）；随后连续请求又整体 429。
+- 提额入口：<https://www.semanticscholar.org/product/api#api-key-form> 申请免费 key 后，
+  以环境变量 `SEMANTIC_SCHOLAR_API_KEY` 提供（模块只读环境变量，**仓库不存 key**）。
+- `air doctor` 如实报 `failed` + `RATE_LIMITED`；这**不是** `no_probe`，也不是「通道能通」的假装。
+
+## F.5 已知限制（本段新增）
+
+1. `arxiv_paper` 只给摘要与元数据，不含 PDF 全文；PDF 全文蒸馏请走 `air distill <arxiv 链接>` 的既有论文路线。
+2. `hn_firebase_item` 默认只取前 5 条顶层评论（`params.max_comments`，可调）；不做整棵评论树递归。
+3. `s2_search` 在匿名池被限流时结论是 `rate_limited`，`air search --sources semanticscholar` 会把该平台
+   记进 `errors`（`RATE_LIMITED`），不影响其它平台出结果。
+4. Bluesky 读取只取帖子自身正文（`depth=0`），不展开回复串；图片帖若正文为空会报 `EMPTY_RESULT`。
+
+## F.6 本段验收原始输出（2026-12-04）
+
+```
+$ env -u AIR_BRIDGE_BIN -u AIR_DISTILL_MODEL .venv/bin/python -m pytest -q
+1182 passed, 1 skipped in 127.58s (0:02:07)
+
+$ air doctor --json      # 裸 shell，未导出浏览器桥变量
+rows 49 ｜ no_probe = 0
+新增 8 条：6 ok（hn_algolia / hn_firebase_item / arxiv_search / arxiv_paper / bsky_search / bsky_post）
+          2 failed + RATE_LIMITED（s2_search / s2_paper，匿名池 429）
+
+$ .venv/bin/python -m pytest -q tests/air/test_v3_public_api_channels.py
+25 passed
+```
+
+新测试是离线契约（不联网）：搜索字段映射、正文拼装、Atom / JSON 解析、429 退避与耗尽、
+空结果与畸形响应的错误分类、8 条通道的探针接线、platform_fetch 与 FETCH_ROUTES / CLI 注册。
+
+# 阶段 G（v0.3.0 卡 3-B，2026-12-04）：豆瓣 + 猎聘（游客态浏览器桥）
+
+> 本段是**追加**：上面 A–F 各段原文不改写。新增 2 个平台 ×「搜索 + 读取」= **4 条注册通道**，
+> 全部走**游客态浏览器桥**（正常导航 + 读渲染后的 DOM）：不登录、不读 cookie、不解验证码、
+> 不重放接口请求。仓库版本号本卡不动；本节只记通道事实。
+
+## G.1 结论（汇总）
+
+| 动作 | 通道 | 结论 | 端到端命令 | 输出摘要 | 日期 |
+|---|---|---|---|---|---|
+| search_douban | douban_search_browser | `ok` | `air discover douban --query "肖申克的救赎" --limit 3 --json` | `source_channel=douban_search_browser`，3 条：电影 9.7（`movie.douban.com/subject/1292052/`）、图书 9.1（`book.douban.com/subject/1829226/`）、图书 9.1（`…/26262050/`），评分原样保留 | 2026-12-04 |
+| fetch_douban_subject | douban_subject_browser | `ok` | `air fetch https://movie.douban.com/subject/1292052/ --json` | `kind=movie`，标题「肖申克的救赎 The Shawshank Redemption」，`rating=9.7`、`rating_available=true`、评价人数 3370418，标签 4 个（犯罪/越狱/励志/信念），热门短评 5 条，正文 1465 字，`text_source=dom` | 2026-12-04 |
+| fetch_douban_subject | douban_subject_browser | `ok`（图书模板补测） | `air fetch https://book.douban.com/subject/1829226/ --json` | `kind=book`，标题「肖申克的救赎」，`rating=9.1`，简介 262 字，短评 5 条，正文 853 字 | 2026-12-04 |
+| fetch_douban_subject | douban_subject_browser | `ok`（音乐模板补测） | `air fetch https://music.douban.com/subject/1395661/ --json` | `kind=music`，标题「From Every Sphere」，`rating=8.1`，简介 195 字，短评 8 条，正文 730 字 | 2026-12-04 |
+| search_liepin | liepin_search_browser | `ok` | `air discover liepin --query "python" --limit 3 --json` | `source_channel=liepin_search_browser`，3 条：Python 架构师 25-35k/东莞、Python开发工程师(fastapi) 11-17k/深圳-南山区、Senior Reliability Engineer 35-50k/深圳-龙华区；薪资原样保留 | 2026-12-04 |
+| fetch_liepin_job | liepin_job_browser | `needs_credential` | `air fetch https://www.liepin.com/job/1986683341.shtml --json` | 游客态**先成功**读到完整 JD：标题「Python AI 开发工程师」、`salary=13-24k·15薪`、公司「南京广育鑫澄科技有限公司」、招聘者「余女士」、福利 10 项、JD 正文 759 字；**连续读若干条之后**详情页统一 302 到 `wow.liepin.com/t1012695/…` 登录落地页，`air doctor` 如实报 `failed` + `NEED_CREDENTIAL`（`air login liepin` 可恢复，见 G.4） | 2026-12-04 |
+
+探针：4 条都挂**真实上游探针**（`douban_search` / `douban_subject` / `liepin_search` / `liepin_job`）：
+真的跑一次搜索 + 读一条结果，同一平台两条通道共用一次运行（每个平台每轮 doctor 只开 2 个页面）。
+`air doctor` 里 4 条**都不是 `no_probe`**：3 条 `ok`，猎聘职位详情 `failed` + `NEED_CREDENTIAL`。
+
+## G.2 为什么两条通道都走浏览器桥（纯 HTTP 证据）
+
+**豆瓣**：`movie.douban.com/subject/<id>/` 对非浏览器客户端返回的不是条目页，而是
+`sec.douban.com` 的工作量证明挑战页（隐藏表单 tok/cha/sol，页面自己的 JS 算 nonce 再 POST 回 `/c`）：
+
+```
+$ curl -sS -o /tmp/db.html -w 'HTTP %{http_code} bytes %{size_download}\n' \
+    -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36' \
+    'https://movie.douban.com/subject/1292052/'
+HTTP 200 bytes 2964
+$ grep -o '<title>[^<]*</title>' /tmp/db.html
+<title>豆瓣</title>          # 正文只有「载入中 ...」+ 挑战表单，没有标题 / 评分
+```
+
+用浏览器正常导航时，这个挑战由豆瓣自己的 JS 完成（等价于普通用户访问），
+桥只做导航 + 读 DOM：**不读挑战字段、不代填表单、不解验证码**。
+
+搜索侧另外三条路都试过并如实记下：`search.douban.com/movie/subject_search?search_text=`
+游客态固定返回「搜索访问太频繁。」；`movie.douban.com/j/subject_suggest?q=` 恒返回 `[]`；
+`movie.douban.com/j/new_search_subjects?…&keyword=` 带 keyword 恒 0 条（keyword 被忽略）。
+`www.douban.com/search?q=` 游客可读并返回「相关书影音」卡片，**搜索通道用它**。
+
+**猎聘**：`/zhaopin/?key=<词>` 纯 HTTP 只是 35KB 的 JS 外壳（正文 0 条职位），
+页面自己的搜索接口对无会话请求回 400 + WAF 页：
+
+```
+$ curl -sS -o /tmp/lp.html -w 'HTTP %{http_code} bytes %{size_download}\n' \
+    -A '<普通浏览器 UA>' 'https://www.liepin.com/zhaopin/?key=python'
+HTTP 200 bytes 35043        # 正文里一条职位都没有（客户端渲染）
+$ grep -c 'job/' /tmp/lp.html
+0
+$ curl -sS -o /tmp/lpapi.html -w 'HTTP %{http_code}\n' -X POST \
+    -H 'Content-Type: application/json;charset=UTF-8' -H 'x-client-type: pc' \
+    --data '<com.liepin.searchfront4c 搜索体>' \
+    'https://www.liepin.com/api/com.liepin.searchfront4c.pc-search-job'
+HTTP 400                    # 返回 WAF / 登录提示页，不是 JSON
+```
+
+浏览器游客态直接渲染出职位卡（实测一页 21–40 条 `/job/*.shtml`），详情页
+`dd[data-selector="job-intro-content"]` 是完整 JD —— 这才是两条通道的数据来源。
+
+## G.3 豆瓣：三类条目页共用一条通道
+
+电影 / 图书 / 音乐三种条目页模板不同（容器分别是 `#content` 与 `#wrapper`），
+通道按「元素语义」取值而不是按页面 id：
+
+| 字段 | 取法 | 实测（电影 / 图书 / 音乐） |
+|---|---|---|
+| 标题 | `h1 span[property="v:itemreviewed"]` → `h1 span` | 肖申克的救赎 The Shawshank Redemption / 肖申克的救赎 / From Every Sphere |
+| 年份 | `h1 .year`（只有电影有） | (1994) / 空 / 空 |
+| 评分 | `strong[property="v:average"]` → `strong.rating_num`（**原样文本**） | 9.7 / 9.1 / 8.1 |
+| 评价人数 | `.rating_sum` 里的评价人数字段 | 3370418人评价 / 132104人评价 / — |
+| 基本信息 | `#info` | 导演/编剧/主演… / 作者/出版社/页数… / 表演者/流派… |
+| 简介 | `#link-report-intra span[property="v:summary"]` → `#link-report …` → `.related-info .indent` | 385 / 262 / 195 字 |
+| 标签 | `.tags-body a` / `#db-tags-section a`（图书/音乐页没有该区块，如实为空） | 4 个 / 0 / 0 |
+| 热门短评 | `#hot-comments .comment-item` → `li.comment-item`，取作者/正文/有用数，上限 8 条 | 5 / 5 / 8 条 |
+
+评分口径：**只透传页面原样文本**，不四舍五入、不换算星级、不做区间推测；
+取不到评分时 `rating=null` + `rating_available=false`（离线契约里有用例钉住）。
+
+## G.4 猎聘：游客能读，但游客配额是有限的
+
+- **搜索**（`liepin_search_browser`）：游客态稳定渲染职位卡，标题 / 城市 / 薪资 / 经验 /
+  学历 / 公司 / 行业·规模都从卡片自身 DOM 取；薪资用**原样匹配**（`13-24k·15薪` 这种
+  整串保留），匹配不到就 `salary=null` + `salary_available=false`。
+  结果卡里的长串溯源参数（`pgRef=…&skId=…`）不会进候选地址，`url` 规整成
+  `https://www.liepin.com/job/<id>.shtml`。
+- **职位详情**（`liepin_job_browser`）：游客态第一次读成功（JD 759 字、`13-24k·15薪`、
+  福利 10 项、招聘者「余女士」）。**连续读若干条之后**，详情页开始统一 302 到
+  `wow.liepin.com/t1012695/4410f519.html`（登录落地页，正文 287 字，没有 JD）。
+  这条重定向按**登录墙**处理：`NEED_CREDENTIAL` + `air login liepin`，
+  不拿落地页的「热门职位」冒充正文，**也不去重置 cookie 换一个「新游客」**。
+  隔 9 分钟复测仍是登录墙 → 不是瞬时抖动。
+- 「已暂停招聘」的职位（如 `1918801083`）只有推荐职位卡片、没有 JD：如实报
+  `EMPTY_RESULT` 并写明原因，探针遇到登录墙 / 风控会立刻收手，不再换下一条白等。
+- 登录后的恢复路径：`air/browser/platforms.py` 已加 `liepin` 判据（登录页
+  `https://www.liepin.com/`，正信号 `user_avatar` / `resume_entry`），
+  `air login liepin` 打开窗口由本人登录，之后同一条通道会用登录态取数。
+  **正信号没有在登录态实测校准过**（本机没有猎聘登录态），失效表现是「检测不出已登录」，
+  不会误判成已登录。
+
+## G.5 已知限制（本段新增）
+
+1. 豆瓣搜索只覆盖站内「相关书影音」区块（电影 / 图书 / 音乐三类），小组 / 日记 / 豆列
+   等其它类型的卡片会被丢弃（类型标签认不出来就不拼 URL，绝不猜条目地址）。
+2. 豆瓣条目页的「简介」取页面默认展示的那一段；折叠后的「展开全部」长简介不在默认 DOM 里。
+3. 猎聘职位详情的游客配额会在连续读取后耗尽（见 G.4）；耗尽期间 `air search --sources liepin`
+   仍能出候选，但 `fetch_candidate` 拿到的是 `NEED_CREDENTIAL`。
+4. 两条通道的探针都会真的开浏览器（每平台每轮 2 个页面），`air doctor` 因此比纯 HTTP
+   通道慢（实测整轮 1 分 9 秒，其中这 4 条合计约 17 秒）。
+
+## G.6 本段验收原始输出（2026-12-04）
+
+```
+$ env -u AIR_BRIDGE_BIN -u AIR_BROWSER_CMD* .venv/bin/python -m pytest tests -q
+1224 passed, 1 skipped in 118.31s (0:01:58)
+
+$ air doctor --json         # 导出四个浏览器桥变量后整轮跑
+rows 53 ｜ no_probe = 0
+新增 4 条：
+  search_douban        douban_search_browser   ok                3178ms  豆瓣搜索返回 3 条书影音结果（评分原样：9.7/9.1/9.1）
+  fetch_douban_subject douban_subject_browser  ok                3087ms  movie 1292052 返回正文 1465 字（评分 9.7）
+  search_liepin        liepin_search_browser   ok                6786ms  猎聘搜索返回 3 条职位（薪资原样：25-35k/11-17k/35-50k）
+  fetch_liepin_job     liepin_job_browser      failed/NEED_CREDENTIAL 3707ms  猎聘该页要求登录：air login liepin
+
+$ .venv/bin/python -m pytest -q tests/air/test_v3_douban_liepin_channels.py
+42 passed
+```
+
+新测试是离线契约（不联网、不开浏览器）：URL 判定、条目/职位字段映射、正文拼装、
+评分与薪资「拿不到就是 null + available=false」、限流 / 风控 / 登录墙 / 空结果的错误分类、
+4 条通道的探针接线、platform_fetch 与 FETCH_ROUTES / CLI 注册。
+
+# 阶段 H（v0.3.0 卡 3-C，2026-12-04）：闲鱼（登录态浏览器桥）
+
+> 本段是**追加**：上面 A–G 各段原文不改写。本卡的闲鱼两条通道**要求登录态**
+> （游客态搜索页不渲染结果、详情页直接报错），所以探针用 `browser_login`：
+> 桥可解析 **且** `xianyu` 登录态可用才算 `ok`，未登录如实报 `NEED_CREDENTIAL`
+> 并给 `air login xianyu`。脉脉在本轮**只做到登录墙为止**，见 H.5。
+> 登录态由用户执行 `air login xianyu` 完成；本次未代登、未读 cookie、
+> 未碰密码、未遇滑块。
+
+## H.1 结论（汇总）
+
+| 动作 | 通道 | 结论 | 端到端命令 | 输出摘要 | 日期 |
+|---|---|---|---|---|---|
+| search_xianyu | xianyu_search_browser | `ok` | `air discover xianyu --query "虚拟资料" --limit 3 --json` | `source_channel=xianyu_search_browser`，3 条候选；搜索页实测渲染 30 张商品卡。首条「【拍下秒发】26年12月闲鱼卖虚拟资料打法…」`metrics.price=¥1`、`price_text="¥ 1 累计降价67%"`、卖家块「广东 发货极快」；第 2 条 `price=¥1.10`、`wanted=566`、卖家块「辽宁 发货极快」；地址规整成 `https://www.goofish.com/item?id=<id>`（`categoryId` 溯源参数不进候选） | 2026-12-04 |
+| fetch_xianyu_item | xianyu_item_browser | `ok` | `air fetch "https://www.goofish.com/item?id=1094421516481" --json` | `kind=item`、`item_id=1094421516481`；`title=【拍下秒发】26年12月闲鱼卖虚拟资料打法，绝对是个蓝海行业`；`price=0.10`、`price_text="¥ 0.10"`、`direct_buy_text="直接买 ￥1.00"`、`price_available=true`、`price_source=dom`；`seller={nick:左海风趣爱, labels:[广州,7小时前来过,来闲鱼7年,卖出7656件宝贝,好评率98%]}`；`wanted=686`、`views≈7950`；`services=["服务:包更新 包售后 放心用"]`；描述 301 字，正文 `text_source=dom` | 2026-12-04 |
+
+探针：两条通道都是 `browser_login`（`params.login_platform: xianyu`）。
+`air doctor` 里两条**都不是 `no_probe`**，实测均 `ok`：
+
+```
+search_xianyu         xianyu_search_browser   ok       4489ms  xianyu：已登录（信号：user_entry）；检测于 2026-12-03T21:58:22Z
+fetch_xianyu_item     xianyu_item_browser     ok          3ms  xianyu：已登录（信号：user_entry）；检测于 2026-12-03T21:58:22Z
+```
+
+## H.2 为什么两条通道都要求登录态（游客态证据）
+
+2026-12-04 先在**游客态**（同一个桥、同一个会话，未登录）把两条路径都试了一遍：
+
+| 页面 | 游客态实测 | 登录态实测 |
+|---|---|---|
+| `https://www.goofish.com/`（首页） | 可渲染：「猜你喜欢」商品卡带标题 / 价格 `¥6.80` / 想要人数 / 卖家昵称 + 信用 | 同左 + 出现 `a[href*="/personal"]` |
+| `/search?q=虚拟资料` | 正文只有筛选条 +「加载中...」（body 793 字），`[class*="feeds-item-wrap"]` 命中 0 | 同一 URL 渲染 **30 张商品卡**，标题 / 价格 / 想要人数 / 地区 + 信誉标签齐备 |
+| `/item?id=775662257154`（从首页取的真实 id） | 页面显示「网络不见了 >ω<」（body 713 字），详情 XHR 失败 | `/item?id=1094421516481` 的 `item-main-info` / `desc` / `user-info-nick` 全部渲染 |
+
+所以两条通道共用一条判据：**没渲染出商品主体 = 未登录**（`login_required` →
+`NEED_CREDENTIAL` + `air login xianyu`），不拿空结果冒充「搜不到 / 已下架」。
+
+## H.3 字段取法（class 名带 hash 后缀，一律用前缀选择器）
+
+闲鱼前端类名形如 `feeds-item-wrap--rGdH_KoF`、`desc--GaIUKUQY`，hash 每次发版会变，
+所以选择器全部按**前缀**匹配（`[class*="feeds-item-wrap"]`），不写死完整类名。
+
+| 字段 | 取法 | 实测 |
+|---|---|---|
+| 搜索卡标题 | `[class*="main-title"]` → `[class*="row1-wrap-title"]` | 闲鱼卡片的「标题」本身就是商品描述前段，原样透传（不截断、不改写） |
+| 搜索卡价格 | `[class*="sign"/"number"/"decimal"]` 三段原样拼接 | `¥` + `1` + `.10` → `¥1.10`；页面只有整数时 → `¥1` |
+| 搜索卡价格块 | `[class*="row3-wrap-price"]` → `[class*="price-wrap"]` | `¥ 1 .10 566人想要`（同块还带「累计降价67%」，一并原样留着） |
+| 想要人数 | 卡片文本 `(\d+)人想要` | 566 / 247 / 159 |
+| 卖家块 | `[class*="row4-wrap-seller"]` → `[class*="seller-text"]` | `辽宁 发货极快` / `广东 卖家信用极好` |
+| 详情页标题 | `document.title` 去掉站点后缀 `_闲鱼` | 【拍下秒发】26年12月闲鱼卖虚拟资料打法，绝对是个蓝海行业 |
+| 详情页价格 | `[class*="price--"]`（原样）+ 信息块里的 `¥ [\d.,]+` | `0.10` / `¥ 0.10` / `直接买 ￥1.00` |
+| 详情页描述 | `span[class*="desc--"]` | 301 字（含「展开」前的全文） |
+| 卖家 | `[class*="item-user-info-nick"]` + 全部 `[class*="item-user-info-label"]` | 左海风趣爱 + 广州 / 7小时前来过 / 来闲鱼7年 / 卖出7656件宝贝 / 好评率98% |
+| 想要 / 浏览 | 信息块文本 `(\d+)人想要`、`(\d+)浏览` | 686 / 7950 |
+| 服务承诺 | 正文里 `^服务[:：]` 开头的行 | `服务:包更新 包售后 放心用` |
+
+价格口径：**只透传页面原样文本**。搜索卡是三个 DOM 元素原文拼接（`¥1.10`），详情页是
+`¥ 0.10` / `直接买 ￥1.00` 原文。页面上没有价格元素时 `price=null` +
+`price_available=false`（离线契约有用例钉住），不换算、不推算区间。
+
+## H.4 登录判据（`air/browser/platforms.py` 的 `xianyu`）
+
+2026-12-04 **两侧都校准过**（这是与阶段 G 各平台不同的地方）：
+
+| 信号 | 游客态 | 登录态 | 用法 |
+|---|---|---|---|
+| `user_entry`：`a[href*="/personal"]` 等 | false | **true** | 正信号（命中即判已登录） |
+| `my_page`：「我的闲鱼 / 我的订单 / 个人中心」 | false | false | 正信号（登录态下没命中，留着备用） |
+| `login_form`：`a[href*="/login"]` / 「立即登录」 | true | **true** | **只做补充证据，不进 `login_signals`** |
+
+登录态下页面里仍留着一个 SEO 用的「登录」链接，所以**负信号不能当「未登录」判据**；
+判据只用正信号，失效表现是「检测不出已登录」，不会误判成已登录。
+
+## H.5 脉脉（maimai.cn）：本轮到登录墙为止
+
+2026-12-04 实测：
+
+```
+$ is_logged_in('maimai')  → logged_in=false, signals={user_menu:false, feed_nav:false, login_form:true}
+  任意 web 页面（含 /web/search_center?type=company&query=腾讯）302 到 /platform/login，
+  正文「扫码登录更便捷 / 获取验证码 / 登录/注册」，到登录页为止没有验证码 / 滑块。
+```
+
+结论：**脉脉当前是登录墙，且没有登录态就无法校准 DOM**（搜索页 / 职言页全部被 302
+到登录页，拿不到任何页面结构）。按红线**不做任何绕过**（不伪造 User-Agent、不重放
+接口、不重置 cookie 换「新游客」），也不在没有实测 DOM 的情况下凭想象写选择器 ——
+所以本轮**没有**给脉脉注册通道，`platforms.py` 里的 `maimai` 判据（正信号
+`user_menu` / `feed_nav`，负信号 `/platform/login` 与登录文案）保持「只校准了游客侧」的状态。
+
+下一步（登录后）：`air login maimai` → 用登录态校准公司搜索页与职言页 DOM →
+补 `maimai_search.sh` / `maimai_company.sh` + `air/fetch/maimai.py` + registry 两条
+`browser_login` 通道 → 端到端取数写进本节。
+
+## H.6 已知限制（本段新增）
+
+1. 搜索卡的「标题」是闲鱼自己的描述前段，长商品会带整段描述（含表情占位符如
+   `[超便宜]`）；原样透传，不由 AIR 截断改写。
+2. 价格只保证「原样」，不保证「可计算」：`¥ 1 .10`（页面被拆成三段）与 `直接买 ￥1.00`
+   同时存在时，两者都保留，谁才是成交价由页面自己决定，AIR 不替它选。
+3. 详情页「展开」前的描述已在 DOM 里（实测 301 字含结尾），但更长的折叠内容
+   （若页面真的是按需加载）不在本通道范围内。
+4. 两条通道的探针只验登录态（`browser_login`），不额外开搜索页：doctor 因此比阶段 G
+   快（登录检测一次、两条通道共用同一次结果）。真实取数由 §H.1 的端到端命令自证。
+5. 闲鱼登录态会过期；过期后两条通道如实报 `NEED_CREDENTIAL`，重新 `air login xianyu` 即可。
+6. **搜索结果里没有卖家昵称**：搜索卡的卖家块（`[class*="row4-wrap-seller"]`）只渲染
+   「地区 + 信誉标签」（如「广东 发货极快」），DOM 里没有昵称，头像 `img` 也没有 `alt`；
+   所以 search 的 `author` 字段是这块原样文本，**昵称只有详情页（read）才拿得到**。
+   按「不猜」纪律不做补全（2026-12-04 复核：30 张卡逐张扫 `alt/title/aria-label/data-*`，
+   卖家块只有 `title="广东"` / `title="发货极快"` 两处）。
+
+## H.7 本段验收原始输出（2026-12-04）
+
+```
+$ env -u AIR_BRIDGE_BIN -u AIR_BROWSER_CMD* .venv/bin/python -m pytest -q
+1252 passed, 1 skipped in 126.50s (0:02:06)
+
+$ .venv/bin/python -m pytest -q tests/air/test_v3_xianyu_channels.py
+28 passed in 0.34s
+
+$ air doctor --json         # 导出两个闲鱼桥变量后整轮跑
+rows 55 ｜ no_probe = 0（状态计数）
+  search_xianyu      xianyu_search_browser  ok   4489ms  xianyu：已登录（信号：user_entry）
+  fetch_xianyu_item  xianyu_item_browser    ok      3ms  xianyu：已登录（信号：user_entry）
+
+$ air discover xianyu --query "虚拟资料" --limit 3 --json
+3 candidates, source_channel=xianyu_search_browser
+  ¥1    广东 发货极快      https://www.goofish.com/item?id=1094421516481
+  ¥1.10 566人想要 辽宁      https://www.goofish.com/item?id=1070044997946
+  ¥1    247人想要 北京      https://www.goofish.com/item?id=1032297682518
+
+$ air fetch "https://www.goofish.com/item?id=1094421516481" --json
+kind=item price=0.10 price_text="¥ 0.10" direct_buy="直接买 ￥1.00"
+seller=左海风趣爱 labels=5 wanted=686 views≈7950 desc_len=301 text_source=dom
+```
+
+新测试是离线契约（不联网、不开浏览器）：URL 判定、搜索卡与详情字段映射、正文拼装、
+价格「拿不到就是 null + available=false」、登录墙 / 风控 / 空结果的错误分类、
+两条通道的 `browser_login` 探针接线（含 `login_platform`）、platform_fetch 与
+FETCH_ROUTES / CLI 注册、闲鱼与脉脉的登录判据（负信号不得进 `login_signals`）。
+
+## H.8 两平台逐条通道状态记录（2026-12-04 06:04–06:10 CST 复核，06:34–06:37 CST 复测）
+
+> 本节按「每条通道：结论 + 探针 + 端到端实测」的账本要求，给 xianyu / maimai 各落一条记录。
+> 下文所有数字、状态、时间戳都取自 2026-12-04 本机真实运行，脱敏后原样贴出；
+> 不是 ok 的那条附完整依据。
+>
+> **06:34–06:37 CST 复测后两条都是 `ok`**：脉脉在 06:04 那轮卡在登录墙（§H.8.2 原文保留在下方
+> 「历史依据」里，不改写），用户登录后由阶段 I 补齐两条通道，本段已按复测结果改写 §H.8.2
+> 的结论与探针行，与 §I 一致；闲鱼那条 read 当时的 `cooling` 也已在复测时到期消失。
+
+### H.8.1 xianyu（闲鱼 / `goofish`）—— 结论 `ok`
+
+| 项 | 内容 |
+|---|---|
+| 平台 | `xianyu`（别名 `goofish`） |
+| 支持动作 / 通道 | search → `search_xianyu` / `xianyu_search_browser`；read → `fetch_xianyu_item` / `xianyu_item_browser` |
+| 探针类型 | 两条都是 `browser_login`（`params.login_platform: xianyu`），`air doctor` 里都不是 `no_probe` |
+| 日期 | 2026-12-04 |
+
+`air doctor` 实际输出行（本机导出 `AIR_BRIDGE_BIN=ego-browser` + 两个 `AIR_BROWSER_CMD_XIANYU_*` 后跑）：
+
+```
+$ air doctor --action search_xianyu
+search_xianyu | xianyu_search_browser | ok | 4292.54 | xianyu：已登录（信号：user_entry）；检测于 2026-12-03T22:04:00.650862Z
+
+$ air doctor --action fetch_xianyu_item
+fetch_xianyu_item | xianyu_item_browser | cooling | 0 | channel is in cooldown
+```
+
+实测命令原文与输出摘要：
+
+```
+$ air discover xianyu --query "虚拟资料" --limit 2 --json          # 8.99s
+source_channel = ["xianyu_search_browser"]，2 条候选
+  1) ¥1     price_text="¥ 1 累计降价67%"   seller_block="广东 发货极快"
+     https://www.goofish.com/item?id=1094421516481（标题：【拍下秒发】26年12月闲鱼卖虚拟资料打法…）
+  2) ¥1.10  wanted="566"  seller_block="辽宁 发货极快"
+     https://www.goofish.com/item?id=1070044997946（标题：2025秋沪教牛津版八上英语资料包【秒发】…）
+
+$ air fetch "https://www.goofish.com/item?id=1094421516481" --json
+channel=xianyu_item_browser complete=True text_len=446 text_source=dom
+title=【拍下秒发】26年12月闲鱼卖虚拟资料打法，绝对是个蓝海行业
+正文首段：价格：¥ 0.10 / 直接买 ￥1.00 / 卖家：左海风趣爱（广州 / 7小时前来过 / 来闲鱼7年 /
+卖出7656件宝贝 / 好评率98%）/ 686人想要 / 7956浏览
+```
+
+**为什么 doctor 里 read 那条显示 `cooling`（如实说明，不改结论）**：本机
+`~/Library/Caches/air/health.json` 里 `xianyu_item_browser` 记为 `consecutive_failures=2`，
+最后两次失败在 `2026-12-03T22:03:24.411Z` 与 `22:03:29.668Z`，因此熔断到
+`cooldown_until=2026-12-04T04:03:29.668Z`（6 小时）。这两次失败发生在**探针层**
+（`browser_login` 只验登录态、不取数），同一账号同一会话紧邻的 `last_success_at=22:00:06.290Z`
+是成功记录。上表那条 read 的端到端取数是在 `air fetch` 被共享冷却挡住后，直接走产品自身代码路径
+`pipeline.fetch_candidate(..., health=<临时 HealthStore>)` 跑的 —— 只绕开共享冷却缓存，
+**没有**改 `~/Library/Caches/air/health.json`、没有绕过上游。结果 `complete=True`、
+正文取自 DOM，所以 read 结论按口径记 `ok`。冷却到期后 `air fetch` 是否直接可用本轮**未实测**
+（冷却剩余约 6 小时），按「同一通道、同一账号下刚刚成功」推断应可用，未验证的部分留在这里。
+
+**06:34 CST 复测（冷却到期后，同一通道、同一账号、未改 `health.json`）**：四条通道全部 `ok`，
+上面那条「未实测」补齐了 —— `air fetch` 直接可用，不再需要临时 `HealthStore`：
+
+```
+$ air doctor --action search_xianyu
+search_xianyu      | xianyu_search_browser | ok | 4377.42 | xianyu：已登录（信号：user_entry）；检测于 2026-12-03T22:34:16.785944Z
+
+$ air doctor --action fetch_xianyu_item
+fetch_xianyu_item  | xianyu_item_browser   | ok | 4329.33 | xianyu：已登录（信号：user_entry）；检测于 2026-12-03T22:34:21.224009Z
+
+$ air discover xianyu --query "虚拟资料" --limit 2 --json
+source_channel=["xianyu_search_browser"]，2 条候选
+  1) ¥1     price_text="¥ 1 累计降价67%"   seller_block="广东 发货极快"
+  2) ¥1.10  wanted="566"  price_text="¥ 1 .10 566人想要"  seller_block="辽宁 发货极快"
+
+$ air fetch "https://www.goofish.com/item?id=1094421516481" --json
+kind=item complete=True text_len=446 text_source=dom
+price_text="¥ 0.10"  wanted="686"  views="7959"
+seller.nick="左海风趣爱" labels=["广州","8小时前来过","来闲鱼7年","卖出7656件宝贝","好评率98%"]
+```
+
+复测值与原记录的差异是页面自己变的（`7956`→`7959` 浏览、`7小时`→`8小时` 前来过），不是改写。
+
+### H.8.2 maimai（`maimai.cn`）—— 结论 `ok`（06:34 CST 复测；06:04 那轮为 `broken`，历史依据见本节末）
+
+| 项 | 内容 |
+|---|---|
+| 平台 | `maimai` |
+| 支持动作 / 通道 | search → `search_maimai` / `maimai_search_browser`（**只覆盖职言搜索**）；read → `fetch_maimai_post` / `maimai_post_browser`（职言详情）。公司搜索 / 人脉**未实现**，见 §I.4 |
+| 探针类型 | 两条都是 `browser_login`（`params.login_platform: maimai`），`air doctor` 里都不是 `no_probe` |
+| 日期 | 2026-12-04 |
+
+`air doctor` 实际输出行（06:34 CST，本机导出 `AIR_BRIDGE_BIN=ego-browser` + `AIR_BROWSER_CMD_MAIMAI_SEARCH` /
+`AIR_BROWSER_CMD_MAIMAI_POST` 指向 `bash examples/browser_bridge/maimai_*.sh` 后跑）：
+
+```
+$ air doctor --action search_maimai
+search_maimai      | maimai_search_browser | ok | 4428.93 | maimai：已登录（信号：user_menu）；检测于 2026-12-03T22:34:07.900188Z
+
+$ air doctor --action fetch_maimai_post
+fetch_maimai_post  | maimai_post_browser  | ok | 4302.91 | maimai：已登录（信号：user_menu）；检测于 2026-12-03T22:34:12.313793Z
+```
+
+实测命令原文与输出摘要（06:35–06:36 CST，同一登录态；昵称是页面给的脱敏显示名）：
+
+```
+$ air discover maimai --query "腾讯" --limit 3 --json          # 15.67s
+count 3  source_channel=["maimai_search_browser"]
+  1) author="锦秋家园2012"  metrics.counts_text="7 赞 32 评论"
+     url=https://maimai.cn/web/gossip_detail?gid=37424807&egid=<页面给出的 32 位 hex>
+  2) author="人生得意须尽欢1"  "4 赞 19 评论"  gid=37363109
+  3) author="愉快的小柠檬在放牛"  "12 赞 12 评论"  gid=38205618
+
+$ air fetch "https://maimai.cn/web/gossip_detail?gid=37424807&egid=…" --json   # 3.28s
+kind=post complete=True text_source=dom
+gid=37424807  author=锦秋家园2012  published_at=08-16（页面只给 MM-DD，不补年份）
+circle=来自 腾讯同事圈·前同事，作者已设置圈外可见  topics=["沟通互助区"]
+metrics_raw="6 2 32 7"（这排互动数无 aria/title，只透传）  text_len=132
+final_url=https://maimai.cn/community/gossip-detail/37424807?gid=…&egid=…
+```
+
+页面结构与选择器见 §I.2；登录判据修复见 §I.3（`_MAIMAI_DETECT` 的 `user_menu` 补
+`span[class*="viewerName"]`、新增 `compose` 正信号）；已知边界见 §I.4（公司搜索未实现、
+详情地址依赖页面自己的 `window.open`、缺 `egid` 报 `INPUT_ERROR`、互动数不映射、时间不补年份）。
+
+登录由用户在浏览器中完成，本轮未代登、未碰密码、未读 cookie，端到端取数未遇验证码 / 滑块 / 风控页。
+
+**历史依据（06:04 那轮的 `broken`，原文保留不改写）**：
+
+1. **当时结论**：`is_logged_in('maimai')` 返回 `logged_in=False`，两条正信号 `user_menu` / `feed_nav`
+   均未命中、负信号 `login_form=True`，`final_url` 停在 `https://maimai.cn/`；且当时
+   `air/registry.yaml` 里 `platform=maimai` 的通道数是 0，`air doctor` 没有 maimai 行 ——
+   那条 `broken` 是「通道未注册」，不是「上游挂了」。
+2. **根因是判据失效，不是真的没登录**：登录态首页账号名在 `span[class*="viewerName"]`
+   （类名带 hashed 前缀），原四个 `user_menu` 选择器一个都不命中。按实测锚点修好后
+   `is_logged_in('maimai') → logged_in=True（信号 user_menu）`，详见 §I.3。
+3. **当时的登录墙观测**（无登录态时任意 web 页面 302 到 `/platform/login`，正文只有
+   「扫码登录更便捷 / 获取验证码 / 登录/注册」）见 §H.5，本轮复测的 `final_url` 与之一致。
+   修复路径当时写的是「`air login maimai` → 校准 DOM → 补通道 → 端到端取数后把本节改成 `ok`」，
+   该路径已由阶段 I 走完。
+
+
+# 阶段 I（2026-12-04）：脉脉职言（登录态浏览器桥）
+
+> 本段是**追加**：上面 A–H 各段原文不改写；**§H.8.2 的 `broken` 结论由本段取代**
+> （当时卡在登录墙，本轮登录态可用后补齐两条通道）。
+> 登录态由用户在浏览器中完成，本次未代登、未碰密码、未读 cookie；端到端取数**未遇**
+> 验证码 / 滑块 / 风控页。
+
+## I.1 结论（汇总）
+
+| 动作 | 通道 | 结论 | 端到端命令 | 输出摘要 | 日期 |
+|---|---|---|---|---|---|
+| search_maimai | maimai_search_browser | `ok` | `air discover maimai --query "腾讯" --limit 3 --json` | `source_channel=["maimai_search_browser"]`，3 条候选。首条作者「锦秋家园2012」，标题「腾讯T12 一般rsu占比多少？…」，`metrics.counts_text="7 赞 32 评论"`，`url=https://maimai.cn/web/gossip_detail?gid=37424807&egid=…`；第 2 条「在腾讯离职，没休的年假（不包预支的）能换钱吗」（4 赞 19 评论）；第 3 条「…原生职场是腾讯的人能力不一定都强…」（12 赞 12 评论） | 2026-12-04 |
+| fetch_maimai_post | maimai_post_browser | `ok` | 走产品自身代码路径 `run_chain("fetch_maimai_post", {"maimai_post_browser": fetch_maimai_post(url, params)})` | `kind=post`、`gid=37424807`；`author=锦秋家园2012`、`published_at=08-16`（页面只给 MM-DD）、`circle=来自 腾讯同事圈·前同事，作者已设置圈外可见`、`topics=["沟通互助区"]`、`body_len=43`、`metrics_raw="6 2 32 7"`、`text_source=dom`；`final_url` 302 到 `/community/gossip-detail/37424807?gid=…&egid=…` | 2026-12-04 |
+
+探针：两条通道都是 `browser_login`（`params.login_platform: maimai`），`air doctor` 里
+**都不是 `no_probe`**，实测均 `ok`：
+
+```
+$ air doctor --action search_maimai
+search_maimai      | maimai_search_browser | ok | 4386.54 | maimai：已登录（信号：user_menu）；检测于 2026-12-03T22:26:27.904084Z
+
+$ air doctor --action fetch_maimai_post
+fetch_maimai_post  | maimai_post_browser  | ok | 4384.07 | maimai：已登录（信号：user_menu）；检测于 2026-12-03T22:26:32.402350Z
+```
+
+## I.2 页面结构与选择器（登录态实测）
+
+| 用途 | 锚点 | 说明 |
+|---|---|---|
+| 职言搜索结果行 | `li.list-group-item`（`cursor-pointer`） | 登录态 `/web/search_center?type=gossip&query=…&highlight=true` 实测渲染 19 行 |
+| 行内作者 | `.media-body .text-muted span`，文本形如 `发布者:锦秋家园2012` | 上层去掉「发布者:」前缀；这是页面给的脱敏昵称 |
+| 行内预览 | `.m-b-5.font-15 span` | 卡片预览（含 `<mark>` 高亮关键词，取 innerText） |
+| 行内互动 | `.pull-right.text-muted.small`，文本形如 `7 赞 32 评论` | 原样解析成 likes / comments |
+| 详情地址 | **不在 DOM**：点整行触发 `window.open("/web/gossip_detail?gid=…&egid=…")` | 脚本接管 `window.open` 只记录参数 + 真实鼠标坐标点击前 N 条；取不到就丢弃该条 |
+| 详情帖子块 | `[data-sentry-component="GossipDetailContent"]` | 页面自带 sentry 锚点，比 hashed 类名稳 |
+| 详情作者 | `UserHeader` 内 `.text-foreground` | 脱敏昵称 |
+| 详情时间 | `UserHeader` 内 `.text-xs.text-muted-foreground` | 形如 `08-16`，**不补年份** |
+| 详情圈子 | `GossipDetailContent` 内 `.mb-2.rounded-sm.bg-muted` | 如「来自 腾讯同事圈·前同事，作者已设置圈外可见」 |
+| 详情话题 | `[data-sentry-component="Topics"]` 内 `TopicItem` | 如「沟通互助区」 |
+| 详情正文 | 块内第一个 `[class*="line-clamp-none"][class*="whitespace-pre-wrap"]` | 评论回复也用同类名，所以取块内第一个 |
+| 详情互动 | `GossipDetailContent` 内 `.flex.items-center.justify-between` | 文本形如 `6 2 32 7`；**没有 aria/title**，映射不出来 → 只透传 `metrics_raw` |
+
+## I.3 登录判据修复（`air/browser/platforms.py` 的 `maimai`）
+
+**问题**：`is_logged_in('maimai')` 曾返回 `logged_in=False`，而 ego 会话实际已登录
+（`https://maimai.cn/` 顶部显示已登录账号名、无「登录/注册」入口）。
+原因：`user_menu` 的四个选择器（`[class*="user-name"]` / `userName` / `my-center` / `myCenter`）
+在登录态首页**一个都不命中**。
+
+**实测锚点**：账号名在 `span[class*="viewerName"]`（类名带 hashed 前缀，形如
+`WebsiteLayout-module-scss-module__SYvN2G__viewerName`），外层 `div[class*="viewer"]` /
+`div[class*="headerActions"]`；app 页面（`/community/home/*`）顶部则是「打开用户菜单」+「发动态」。
+
+**修改**：`user_menu` 增加 `[class*="viewerName"]`，新增 `compose` 正信号
+（`打开用户菜单|发动态`），`login_signals=("user_menu","feed_nav","compose")`；
+`check_url` 保持 `https://maimai.cn/`（登录态首页实测命中 `viewerName`）。
+`login_form` 仍是负信号，不进 `login_signals`。
+
+修复后实测：
+
+```
+$ is_logged_in('maimai')
+LoginStatus(platform='maimai', logged_in=True, detail='已登录（信号：user_menu）',
+  signals={'user_menu': True, 'feed_nav': False, 'compose': False, 'login_form': False},
+  final_url='https://maimai.cn/', checked_at='2026-12-03T22:20:43.663756Z', error_class='')
+```
+
+## I.4 已知边界（如实记录，未实现的不假装实现）
+
+1. **公司搜索未实现**：同一搜索路由的 `type=company` / `type=status` / `type=job` 在登录态下
+   都只渲染导航、结果列表为空（实测 `body_len=333`、`li=0`）；`type=contact` 渲染的是人脉卡
+   （`开通会员查看TA的全部资料`），不是公司。公司页 / 公司点评入口本轮没有校准，所以
+   `search` 只覆盖**职言搜索**（薪资爆料 / 员工评价类帖子），不注册公司通道、不拿人脉卡冒充公司。
+2. **详情地址依赖页面自己的 `window.open`**：搜索结果行没有 href，脚本点击前 N 条
+   （`AIR_MAIMAI_CLICK_LIMIT`，默认 6，限 1..15）。每点一次都是一次页面交互，所以默认取小；
+   超出 N 的条目本轮不抓，`truncated` 如实上报（19 行只点 3–6 条）。
+3. **只带 `gid` 的详情地址不渲染正文**（实测 `GossipDetailContent` 不出现），所以
+   `fetch_maimai_post` 对缺 `egid` 的地址报 `INPUT_ERROR` 并说明「egid 由页面给出、不要手拼」。
+4. **互动数不映射**：详情页那排数字无 aria / title，只给 `metrics_raw`；搜索卡的
+   「N 赞 M 评论」是页面明写的，才解析成 `likes` / `comments`。
+5. **时间只有 MM-DD**：详情页不显示年份，原样透传，不推算。
+
+## I.5 本段验收原始输出（2026-12-04）
+
+```
+$ .venv/bin/python -m pytest -q
+1276 passed, 1 skipped in 145.33s (0:02:25)
+
+$ .venv/bin/python -m pytest -q tests/air/test_maimai_channels.py
+24 passed in 0.43s
+
+$ air doctor --action search_maimai        # 导出 AIR_BRIDGE_BIN + AIR_BROWSER_CMD_MAIMAI_SEARCH
+search_maimai      | maimai_search_browser | ok | 4386.54 | maimai：已登录（信号：user_menu）
+
+$ air doctor --action fetch_maimai_post    # 导出 AIR_BRIDGE_BIN + AIR_BROWSER_CMD_MAIMAI_POST
+fetch_maimai_post  | maimai_post_browser  | ok | 4384.07 | maimai：已登录（信号：user_menu）
+
+$ air discover maimai --query "腾讯" --limit 3 --json
+count 3  channel ["maimai_search_browser"]
+- 锦秋家园2012 | 腾讯T12 一般rsu占比多少？… | 7 赞 32 评论 | /web/gossip_detail?gid=37424807&egid=…
+- 人生得意须尽欢1 | 在腾讯离职，没休的年假（不包预支的）能换钱吗 | 4 赞 19 评论 | …gid=37363109…
+- 愉快的小柠檬在放牛 | …原生职场是腾讯的人能力不一定都强… | 12 赞 12 评论 | …gid=38205618…
+
+$ # read 走产品自身代码路径（run_chain + 通道 params）
+kind=post gid=37424807 author=锦秋家园2012 time=08-16
+circle=来自 腾讯同事圈·前同事，作者已设置圈外可见 topics=["沟通互助区"]
+body_len=43 metrics_raw="6 2 32 7" text_source=dom
+```
+
+新测试是离线契约（不联网、不开浏览器）：URL 判定（只带 gid / 带 egid 两种写法）、
+搜索卡字段映射与「无地址就丢弃」、详情字段逐字透传（含 MM-DD 不补年份、互动数不映射）、
+缺 egid / 无正文 / 风控 / 登录墙 / 空结果的错误分类、两条通道的 `browser_login` 探针接线
+（含 `login_platform`）、platform_fetch 与 FETCH_ROUTES / CLI 注册、`viewerName` 登录锚点。

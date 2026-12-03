@@ -71,7 +71,7 @@ def test_registry_grows_a_weibo_fetch_action_with_detail_first():
     assert channels[0]["params"]["command_env"] == "AIR_BROWSER_CMD_WEIBO_DETAIL"
     assert channels[0]["params"]["fallback_command_env"] == "AIR_BROWSER_CMD"
     # 纯 HTTP 只是兜底，必须排在详情通道之后。
-    assert channels[1].get("probe") == "none"
+    assert channels[1].get("probe") == "weibo_http_status"
 
 
 @pytest.mark.parametrize("value,expected", [
@@ -134,6 +134,9 @@ def test_the_http_fallback_reports_it_is_not_the_full_text(monkeypatch):
         def __exit__(self, *args):
             return False
 
+        def geturl(self):
+            return STATUS_URL
+
         def read(self):
             return "<html><body><div>服务端渲染的壳文本</div></body></html>".encode("utf-8")
 
@@ -142,6 +145,31 @@ def test_the_http_fallback_reports_it_is_not_the_full_text(monkeypatch):
     assert result["text"] == "服务端渲染的壳文本"
     assert result["text_source"] == "http_fallback"
     assert result["channel"] == "weibo_http"
+
+
+def test_the_http_fallback_reports_the_sina_visitor_wall_as_needing_a_credential(monkeypatch):
+    """游客态被 Sina 访客系统挡住时是 NEED_CREDENTIAL，不能把墙当正文返回。"""
+    from air.fetch import weibo
+
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def geturl(self):
+            return "https://passport.weibo.com/visitor/visitor?entry=miniblog"
+
+        def read(self):
+            return ("<html><head><title>Sina Visitor System</title></head>"
+                    "<body>visitor/visitor</body></html>").encode("utf-8")
+
+    monkeypatch.setattr(weibo.urllib.request, "urlopen", lambda request, timeout: _Response())
+    with pytest.raises(weibo.WeiboError) as excinfo:
+        weibo.fetch_weibo_http(STATUS_URL)
+    assert excinfo.value.error_class == "NEED_CREDENTIAL"
+    assert "visitor" in str(excinfo.value)
 
 
 def test_the_pipeline_routes_a_weibo_candidate_through_the_detail_channel(monkeypatch, tmp_path):

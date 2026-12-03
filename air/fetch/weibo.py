@@ -127,6 +127,11 @@ def fetch_weibo_http(value, params=None):
     The mobile page is a JS app, so this usually returns the shell only; it is
     registered *after* ``weibo_detail`` and exists so a machine without the
     browser bridge still degrades to whatever server-rendered text exists.
+
+    As a guest the server normally answers with Sina's visitor-wall page
+    (``Sina Visitor System``, or the ``visitor/visitor`` skeleton). Returning
+    that shell as ``text`` would dress a login wall up as post content, so it
+    is reported as ``NEED_CREDENTIAL`` instead.
     """
     params = dict(params or {})
     if kind_for_input(value) != "status":
@@ -135,9 +140,14 @@ def fetch_weibo_http(value, params=None):
     try:
         note_http_request(request.full_url)
         with urllib.request.urlopen(request, timeout=params.get("timeout_s", 30)) as response:
+            final_url = response.geturl()
             page = response.read().decode("utf-8", errors="replace")
     except Exception as exc:
         raise WeiboError(f"weibo request failed: {exc}") from exc
+    if "Sina Visitor System" in page or "visitor/visitor" in page or "/visitor/" in final_url:
+        raise WeiboError("login_wall: guest HTTP read hit the Sina visitor system "
+                         "(use the browser channel weibo_detail)",
+                         ErrorClass.NEED_CREDENTIAL)
     text = htmltext(page).strip()
     if not text:
         raise WeiboError("no_content", ErrorClass.EMPTY_RESULT)

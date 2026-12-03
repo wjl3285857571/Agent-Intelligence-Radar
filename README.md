@@ -12,8 +12,8 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/tests-1004%20passed-brightgreen.svg" alt="Tests: 1004 passed" />
-  <img src="https://img.shields.io/badge/version-0.1.0-informational.svg" alt="Version: 0.1.0" />
+  <img src="https://img.shields.io/badge/tests-1276%20passed-brightgreen.svg" alt="Tests: 1276 passed" />
+  <img src="https://img.shields.io/badge/version-0.3.0-informational.svg" alt="Version: 0.3.0" />
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
   </picture>
 </p>
 
-A.I.R (Agent Intelligence Radar) is a web-wide intelligence tool built for AI agents: search any topic across 14 platforms, or distill links, books, papers, and videos on demand. Drop it into your agent as a skill and it works out of the box with zero model setup — using your host agent's own model while the pipeline handles fetching, chunking, templates, and archiving. Every output ships with verifiable provenance so nothing gets made up along the way.
+A.I.R (Agent Intelligence Radar) is a web-wide intelligence tool built for AI agents: search any topic across 26 platforms, or distill links, books, papers, and videos on demand. Drop it into your agent as a skill and it works out of the box with zero model setup — using your host agent's own model while the pipeline handles fetching, chunking, templates, and archiving. Every output ships with verifiable provenance so nothing gets made up along the way.
 
 | You have | You say to your agent | You get |
 |---|---|---|
@@ -96,15 +96,44 @@ The command table below is a reference for standalone CLI mode and for developer
 
 ## Channels
 
-34 registered channels across X, YouTube, Bilibili, TikTok CN (Douyin), RedNote (Xiaohongshu), Weibo, Zhihu, Xueqiu, Reddit, GitHub, V2EX, Xiaoyuzhou, RSS and the open web.
+57 registered channels across 26 platforms, all measured on 2026-12-04: **51 `ok`, 4 `needs_credential`, 2 `rate_limited` (Semantic Scholar anonymous pool, stage F.4), 0 `no_probe`, 0 `upstream_broken`**. The 51 `ok` rows include the 26 browser channels measured with the bridge environment from `docs/channel-status.md` §E.7 / §G / §H / §I; in a bare shell those report `NEED_CONFIG`. Every claim below maps to a row in [`docs/channel-status.md`](docs/channel-status.md) (stages E, F, G, H and I, with the command and output summary for each).
 
-- **No login needed**: X threads & long-form (via public syndication), RSS, GitHub, V2EX, Bilibili search, Weibo guest API, Xiaoyuzhou public pages, generic web reading.
-- **Login needed**: X timeline/topic search, TikTok CN (Douyin), RedNote (Xiaohongshu), Zhihu, Weibo detail, Zhihu/Xueqiu/Reddit search. These return `NEED_CREDENTIAL` when not logged in — never a fake empty result.
-- **Not yet supported**: Xiaoyuzhou pagination, LinkedIn, BOSS Zhipin, Facebook, Instagram. These are simply not wired up yet — if you can bring one of them online, contributions are very welcome: email me (address at the end of this README) or open a PR.
+| Platform | Actions | Status | Login |
+|---|---|---|---|
+| X | `fetch_x_post` (5 channels), `search_x_timeline`, `search_x_topic` | `ok` | Single posts: none (public syndication). Timeline / topic search: login |
+| YouTube | `search_youtube` (2), `fetch_subtitle`, `transcribe_video` | `ok` | None |
+| Bilibili | `search_bilibili` | `ok` | None (visitor SPI) |
+| RedNote (Xiaohongshu) | `search_xhs` | `ok` | Login |
+| TikTok CN (Douyin) | `search_douyin` (2), `fetch_douyin_detail` | `ok` | Login |
+| Weibo | `search_weibo`, `fetch_weibo` (2) | `ok` | None (mobile guest) |
+| Zhihu | `search_zhihu`, `fetch_zhihu` | `ok` | Search: login. Question pages: guest |
+| Xueqiu | `search_xueqiu` | `ok` | Login |
+| Reddit | `search_reddit` | `ok` | None (guest search page) |
+| GitHub | `search_github` | `ok` | None (anonymous quota) |
+| V2EX | `fetch_v2ex` (2) | `ok` | None |
+| Xiaoyuzhou | `fetch_podcast` | `ok` (no pagination) | None |
+| RSS | `fetch_feed` | `ok` | None |
+| open web | `read_web` | `ok` | None |
+| LinkedIn | `search_linkedin`, `fetch_linkedin_job` | `ok` | None (anonymous public layer) |
+| Facebook | `search_facebook` (public directory), `fetch_facebook_page` | `ok` | Public layer only. Post search: `upstream_broken` (login wall, deliberately not registered) |
+| Instagram | `fetch_instagram_page` | `ok` | Public posts / profiles only. Search: `upstream_broken` (guest endpoints 404, deliberately not registered) |
+| BOSS Zhipin | `search_boss`, `fetch_boss_job` | `ok` after `air login boss` | **Login required** (guests get 302 to `/web/user/`); reports `NEED_CREDENTIAL` until you log in |
+| Hacker News | `search_hackernews` (Algolia), `fetch_hn_item` (Firebase) | `ok` | None (public APIs) |
+| arXiv | `search_arxiv`, `fetch_arxiv_paper` | `ok` (abstract + metadata only) | None (public Atom API) |
+| Semantic Scholar | `search_semantic_scholar`, `fetch_semantic_scholar_paper` | `rate_limited` for search (anonymous pool 429); read verified once | None; optional `SEMANTIC_SCHOLAR_API_KEY` for higher quota |
+| Bluesky | `search_bluesky`, `fetch_bluesky_post` | `ok` | None (public AppView XRPC) |
+| Douban | `search_douban`, `fetch_douban_subject` (movie / book / music subject pages) | `ok` | None (guest browser; the subject pages' JS challenge is solved by the site's own script) |
+| Liepin | `search_liepin`, `fetch_liepin_job` | search `ok`; job detail `needs_credential` (guest quota exhausted → 302 to the login landing page) | Search: none. Reading JDs: `air login liepin` recommended |
+| Xianyu (Goofish) | `search_xianyu`, `fetch_xianyu_item` | `ok` (logged in; search cards carry raw price / wanted count / seller block, item pages give title / price / description / seller labels) | **Login required** (guest search page renders nothing, item page shows a network error) → `air login xianyu` |
+| Maimai | `search_maimai` (gossip search), `fetch_maimai_post` (single gossip post) | `ok` (logged in; search cards carry anonymized author / preview / likes / comments, post pages give author / time / circle / topics / body) | **Login required** (guests get 302 to `/platform/login`) → `air login maimai` |
 
-The full matrix — including which channels need a browser, which need an API key, and what is not yet supported — lives in [`air/README.md`](air/README.md).
+Four channels are `needs_credential`: three are missing a config key (listed below), the fourth is the Liepin job-detail login wall in the table above.
 
----
+- `transcribe_video / supadata_transcript` → `SUPADATA_API_KEY` ([supadata.ai](https://supadata.ai))
+- `transcribe_video / groq_asr` → `GROQ_API_KEY` ([console.groq.com/keys](https://console.groq.com/keys))
+- `check_x_credential / x_credential_probe` → an X API credential via `air cred` (opt-in probe; on this machine the stored one is rejected, reported as `NEED_CREDENTIAL`)
+
+Nothing here is faked: a channel that cannot deliver reports `NEED_CREDENTIAL`, `PLATFORM_BLOCKED` or `UPSTREAM_BROKEN` with the upstream response attached — never an empty result pretending to be a search. Xiaoyuzhou pagination is the one capability not wired up yet; contributions welcome (email at the end of this README, or open a PR).
 
 ## Two separate distillation modes
 
@@ -133,8 +162,21 @@ The full matrix — including which channels need a browser, which need an API k
 ## Browser & login
 
 A.I.R is browser-agnostic: it speaks a tiny stdin-JS / stdout-JSON bridge protocol and never reads cookie files by default.
-Run `air login <platform>` to log in once with A.I.R's own profile (`~/.air/browser-profile`), or attach via CDP (`--remote-debugging-port=9222`) to a browser you already logged into.
-Protocol details and custom adapters live in [`examples/browser_bridge/README.md`](examples/browser_bridge/README.md).
+
+Platforms that need login split into two groups, handled automatically by `air login <platform>`:
+
+| Platforms | How login works | Detection |
+|---|---|---|
+| **X / RedNote (Xiaohongshu) / Douyin / BOSS Zhipin** | Auto-detect: checks whether you're already logged in and returns immediately if so; otherwise opens a headed browser, you log in yourself, and the window re-checks every 2 s and saves the profile once it detects the login | Logged-in-only elements (account switcher / compose button, "Publish" + profile link, `user/self` + message entry, BOSS top nav + avatar) |
+| **LinkedIn / Facebook / Instagram** | Auto-detect, criteria not yet calibrated against a real logged-in session: it only ever reports "logged in" on a positive signal, so an unrecognised page counts as "not logged in" (conservative — never a false positive) | Logged-in-only elements; unverified |
+| **Zhihu / Xueqiu / Reddit / Weibo / Bilibili / GitHub** | Confirm-only: just opens the login page; you log in and close the window yourself — it does **not** auto-detect the login state | None |
+
+- **How to log in**: `air login <platform>`. Each platform gets its own profile (`~/.air/browser-profiles/<platform>`) so they never overwrite each other and are reused across runs. X / Xiaohongshu / Douyin / BOSS Zhipin have calibrated auto-detection, LinkedIn / Facebook / Instagram have uncalibrated ones; the other six are "open the page and confirm yourself".
+- **What happens if you can't log in**: with no bridge configured (Playwright not installed, `AIR_BRIDGE_CMD` / `AIR_BRIDGE_BIN` not set) you get `NEED_CONFIG` with a copy-paste install command; with a bridge but no login, searches report `NEED_CREDENTIAL` with the login URL — **never a fake empty result**.
+- **Non-interactive environments** (CI / no desktop): `air login` does not hang — it reports `INPUT_ERROR` and lists the `--mode playwright|cdp|import` flags.
+- **How to discover an expired login**: X / Xiaohongshu / Douyin / BOSS Zhipin have an active probe — `air doctor` re-checks login state (24 h cache) and flips the channel from `ok` to `NEED_CREDENTIAL` when it lapses; Zhihu / Xueqiu / Reddit have no active probe, so expiry surfaces only as `NEED_CREDENTIAL` at search time. The login-state cache is valid for 24 hours and re-checks after that.
+
+Protocol details and custom adapters live in [`examples/browser_bridge/README.md`](examples/browser_bridge/README.md); the full 18-platform login matrix (login required × detection × expiry handling) lives in [`docs/channel-status.md`](docs/channel-status.md).
 
 ---
 
@@ -170,4 +212,4 @@ MIT — see [LICENSE](LICENSE). © 2026 LeoooWan
 
 ## Feedback & security reports
 
-Suggestions, bug reports and ideas are welcome by email: **wjl3285857571@gmail.com**. Please report security issues by email as well, instead of opening a public issue. And if you'd like to help wire up one of the not-yet-supported platforms (Xiaoyuzhou pagination, LinkedIn, BOSS Zhipin, Facebook, Instagram), you are very welcome to join in and bring it online.
+Suggestions, bug reports and ideas are welcome by email: **wjl3285857571@gmail.com**. Please report security issues by email as well, instead of opening a public issue. And if you'd like to help wire up one of the not-yet-supported platforms (Xiaoyuzhou pagination), you are very welcome to join in and bring it online.

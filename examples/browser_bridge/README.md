@@ -186,6 +186,10 @@ dependency**: nothing in the scripts or the Python side assumes it.
 
 ## Keyword search bridge for Douyin / Xiaohongshu
 
+抖音搜索结果卡 2026-12 起不再带 `<a href="/video/...">`，改成
+`div#waterfall_item_<aweme_id>` + JS 点击：`keyword_search.sh` 的抖音分支按作品 id 组 URL
+（跳过短 id / 带「粉丝：」的用户卡），老锚点路径保留为兜底。小红书的 `section.note-item` 分支不变。
+
 `keyword_search.sh` extends the same contract to keyword discovery on
 douyin.com and xiaohongshu.com. It dispatches on the URL host, drives whichever
 bridge is configured (see 「Choosing the implementation」), and prints one JSON
@@ -255,6 +259,24 @@ It performs no login, reads no cookies, and reports a login wall as
 `NEED_CREDENTIAL` / a challenge page as `PLATFORM_BLOCKED` like the other
 bridges. Retweeted posts are attributed to the original author's handle from
 the status link; that is a DOM-scraping limitation, not exact GraphQL data.
+
+### X post bridge (`x_post.sh`)
+
+Implements the `x_browser` channel contract: it opens one post URL in the
+logged-in tab and reads the rendered text out of the DOM
+(`article[data-testid="tweet"]` → `tweetText`; the author's self-replies are
+appended). **Article-type posts** have no `tweetText` — the body lives in
+`twitterArticleReadView`, so the bridge reads that view too (this is how the
+long-form text that HTTP mirrors cannot reach is recovered).
+
+```bash
+export AIR_BROWSER_CMD_X_POST="bash examples/browser_bridge/x_post.sh"
+.venv/bin/python -c "from air.fetch.browser import browser_fetch; r = browser_fetch('https://x.com/user/status/123', {'command_env': 'AIR_BROWSER_CMD_X_POST'}); print(len(r.text))"
+```
+
+Output: `{"text": "...", "title": "...", "author": "...", "published_at": "...",
+"final_url": "...", "login_required": false, "blocked": false, "truncated": false,
+"complete": true, "articles_seen": N}`. No login, no cookie reads, no challenge solving.
 
 ## X topic-search bridge (第三部分-B)
 
@@ -374,6 +396,8 @@ Reddit 搜索），契约与 `keyword_search.sh` 相同，另加 `authenticated`
 
 ```bash
 export AIR_BROWSER_CMD_ZHIHU_SEARCH="bash examples/browser_bridge/account_search.sh"
+export AIR_BROWSER_CMD_XUEQIU_SEARCH="bash examples/browser_bridge/account_search.sh"
+export AIR_BROWSER_CMD_REDDIT_SEARCH="bash examples/browser_bridge/account_search.sh"
 python -m air discover zhihu --query "分布式系统" --json
 ```
 
@@ -381,11 +405,153 @@ python -m air discover zhihu --query "分布式系统" --json
 真实结果（知乎 17 条 / 雪球 19 条 / Reddit 8 条；实测记录）。
 两个前提必须**同时**满足，用法与坑见 `air/README.md` 的「登录态搜索通道的使用前提」。
 
+**Reddit 补测（2026-12-04）**：`search_reddit` 在**游客态**（未登录）+ 配好
+`AIR_BROWSER_CMD_REDDIT_SEARCH` 时也能读到搜索结果——`air discover reddit --query python
+--limit 3` 返回 3 条候选（桥侧 8 条结果，`login_required=false`）。游客态拿不到作者名与
+发布时间，这两列如实为空。
+
 **已修复（2026-12-03）**：桥命令没配时 `air/discover/account_search.py::_resolve_command` 曾返回
 `None`，上层一律报 `NEED_CREDENTIAL`（文案「请先登录」），把「已登录但没配桥」的人误导成没登录。
 现在没配桥直接报 `NEED_CONFIG` 并点名该设的 `AIR_BROWSER_CMD_*`；配了桥但页面是登录墙才是
 `NEED_CREDENTIAL`；配了桥但可执行文件不存在/跑不起来是 `UPSTREAM_BROKEN`。共享桥
 `AIR_BROWSER_CMD`（`air/fetch/browser.py`）同一套分类。
+
+## facebook_guest.sh（2026-12-04）
+
+`facebook_guest.sh` 实现 `facebook_search_browser` / `facebook_page_browser` 两条通道：
+游客态打开 Facebook 页面，按 URL 形态分两种输出。
+
+- `https://www.facebook.com/public/<关键词>` → **公开目录搜索**，返回
+  `{"results":[{"title","url","author"}...]}`（公开个人主页 / 公共主页，不是帖子）。
+- 其它公开主页 URL → **读页面**，返回 `{"text","title","final_url",...}`（`role=main` 的文本）。
+- 单条帖子永久链接对游客报「内容暂时无法显示」→ `login_required=true`，AIR 判 `NEED_CREDENTIAL`。
+- 不登录、不读 cookie、不解验证码；登录态由桥自己的浏览器会话带上（如果使用者已登录）。
+
+```bash
+export AIR_BROWSER_CMD_FACEBOOK_PAGE="bash examples/browser_bridge/facebook_guest.sh"
+export AIR_BROWSER_CMD_FACEBOOK_SEARCH="bash examples/browser_bridge/facebook_guest.sh"
+air fetch https://www.facebook.com/facebook/ --json
+air discover facebook --query "python developer" --json
+```
+
+## instagram_guest.sh（2026-12-04）
+
+`instagram_guest.sh` 实现 `instagram_page_browser`：游客态打开 Instagram 帖子
+（`/p/<code>/`、`/reel/<code>/`、`/<用户名>/p/<code>/`）或公开主页，返回
+`{"kind":"post"|"profile","text","title","description","final_url",...}`。
+
+- 正文取 `role=main` 的文本；`description` 取 `og:description`（带点赞/评论数）。
+- 帖子不存在 / 非公开 → 页面写「Post无法访问」→ `unavailable=true`，AIR 判 `EMPTY_RESULT`
+  （不冒充登录墙，也不冒充空正文）。
+- **搜索没有公开入口**：`/explore/tags/<tag>/` 对游客 `net::ERR_HTTP_RESPONSE_CODE_FAILURE`，
+  `/web/search/topsearch/` 与 `/api/v1/web/search/topsearch/` 均 HTTP 404 —— 所以不注册搜索通道。
+
+```bash
+export AIR_BROWSER_CMD_INSTAGRAM_PAGE="bash examples/browser_bridge/instagram_guest.sh"
+air fetch https://www.instagram.com/instagram/p/DgdB5BjNPp0/ --json
+```
+
+## douban_subject.sh / douban_search.sh（2026-12-04）
+
+豆瓣的两条通道都是**游客态**：不登录、不读 cookie、不解验证码。条目页对非浏览器客户端
+会落到 `sec.douban.com` 的工作量证明挑战页；浏览器正常导航时该挑战由豆瓣自己的 JS 完成，
+脚本只做导航 + 读渲染后的 DOM。
+
+- `douban_subject.sh` → `douban_subject_browser`：`https://<movie|book|music>.douban.com/subject/<id>/`，
+  返回 `{"title","year","rating","rating_count","info","intro","tags":[],"hot_comments":[{"author","text","votes"}],...}`。
+  三种条目页模板的容器 id 不同（电影 `#content`，图书 / 音乐 `#wrapper`），脚本按元素语义取值：
+  标题 `h1 span[property="v:itemreviewed"]` → `h1 span`，评分 `strong[property="v:average"]`
+  （**原样文本**，取不到就留空），简介 `#link-report-intra span[property="v:summary"]` → `#link-report`。
+- `douban_search.sh` → `douban_search_browser`：`https://www.douban.com/search?q=<词>`，返回
+  `{"results":[{"type":"[电影]","title","href","rating","rating_count","subtitle"}...]}`。卡片 href 是
+  `?uri=/movie/<id>` 形式，条目类型与 id 从 uri 取；认不出来就丢弃，不拼猜的地址。
+- **不要用 `search.douban.com`**：游客态固定返回「搜索访问太频繁。」（限流墙）。
+
+```bash
+export AIR_BROWSER_CMD_DOUBAN_SUBJECT="bash examples/browser_bridge/douban_subject.sh"
+export AIR_BROWSER_CMD_DOUBAN_SEARCH="bash examples/browser_bridge/douban_search.sh"
+air fetch https://movie.douban.com/subject/1292052/ --json
+air discover douban --query "肖申克的救赎" --limit 3 --json
+```
+
+## liepin_job.sh / liepin_search.sh（2026-12-04）
+
+猎聘的两条通道同样游客态（纯 HTTP 拿到的只是 JS 外壳，页面自己的接口对无会话请求回 400）。
+
+- `liepin_search.sh` → `liepin_search_browser`：`https://www.liepin.com/zhaopin/?key=<词>[&city=<城市>]`，
+  返回 `{"results":[{"title","url","salary","location","experience","education","company","tags"}...]}`。
+  薪资是**原样匹配**（`13-24k·15薪` 整串保留），匹配不到就留空由上层标 `salary_available=false`。
+- `liepin_job.sh` → `liepin_job_browser`：`https://www.liepin.com/job/<id>.shtml`，返回
+  `{"title","salary","properties","company","recruiter","welfare":[],"description","job_status","login_redirect",...}`。
+  正文取 `dd[data-selector="job-intro-content"]`；「已暂停招聘」的页面报 `job_status=paused`（上层判 `EMPTY_RESULT`）。
+- **游客配额有限**：连续读若干条 JD 之后，详情页统一 302 到 `wow.liepin.com/t<id>/<hash>.html`
+  登录落地页 —— 脚本报 `login_redirect=true` / `login_required=true`，上层判 `NEED_CREDENTIAL`，
+  提示 `air login liepin`。搜索页不受影响。
+
+```bash
+export AIR_BROWSER_CMD_LIEPIN_SEARCH="bash examples/browser_bridge/liepin_search.sh"
+export AIR_BROWSER_CMD_LIEPIN_JOB="bash examples/browser_bridge/liepin_job.sh"
+air discover liepin --query "python" --limit 3 --json
+air fetch https://www.liepin.com/job/1986683341.shtml --json
+```
+
+## xianyu_search.sh / xianyu_item.sh（2026-12-04）
+
+闲鱼的这两条通道**都要求登录态**：游客态搜索页只渲染筛选条 +「加载中...」（一个商品卡都没有），
+商品详情页直接显示「网络不见了 >ω<」，详情 XHR 失败。登录态（`air login xianyu`，由本人操作）
+下同一 URL 渲染 30 张商品卡 / 完整详情。
+
+- `xianyu_search.sh` → `xianyu_search_browser`：`https://www.goofish.com/search?q=<词>`，返回
+  `{"results":[{"url","title","price","price_block","wanted","seller_block"}...],"card_count","login_required",...}`。
+  `price` 由卡片的 `sign` / `number` / `decimal` 三个元素**原样拼接**（`¥1.10`，页面只有整数时 `¥1`）；
+  `price_block` 是同一区块的原文（`¥ 1 .10 566人想要`，可能还带「累计降价N%」）。
+- `xianyu_item.sh` → `xianyu_item_browser`：`https://www.goofish.com/item?id=<id>`，返回
+  `{"title","price","price_text","direct_buy_text","description","seller":{"nick","labels":[]},"wanted","views","services":[],...}`。
+  标题取 `document.title` 去掉 `_闲鱼`；价格是 `[class*="price--"]` 原文（`0.10`）+ 信息块里原样的 `¥ 0.10` /
+  `直接买 ￥1.00`；卖家昵称 `[class*="item-user-info-nick"]`，标签是全部 `[class*="item-user-info-label"]`。
+- 前端类名带 hash 后缀（`feeds-item-wrap--rGdH_KoF`），脚本一律用**前缀选择器**
+  （`[class*="feeds-item-wrap"]`），不写死完整类名。
+- 未登录时搜索页 `card_count=0` + 页面有登录文案 → 脚本报 `login_required=true`，上层判
+  `NEED_CREDENTIAL` 并提示 `air login xianyu`；遇到滑块 / 人机验证如实报 `challenge`（上层判
+  `PLATFORM_BLOCKED` 停手），不做任何绕过。
+
+```bash
+export AIR_BROWSER_CMD_XIANYU_SEARCH="bash examples/browser_bridge/xianyu_search.sh"
+export AIR_BROWSER_CMD_XIANYU_ITEM="bash examples/browser_bridge/xianyu_item.sh"
+air discover xianyu --query "虚拟资料" --limit 3 --json
+air fetch "https://www.goofish.com/item?id=1094421516481" --json
+```
+
+## maimai_search.sh / maimai_post.sh（2026-12-04）
+
+脉脉这两条通道**都要求登录态**：游客态任意 web 页面 302 到 `/platform/login`。登录态下
+（`air login maimai`，由本人操作）职言搜索与详情都有真实数据。
+
+- `maimai_search.sh` → `maimai_search_browser`：
+  `https://maimai.cn/web/search_center?type=gossip&query=<词>&highlight=true`（职言交流标签页
+  自己的路由）。同路由的 `type=status` / `type=company` / `type=job` 渲染不出结果列表。
+  返回 `{"results":[{"url","author","preview","likes","comments","counts_raw"}...],"item_count",
+  "login_required","challenge","blocked",...}`。
+  **结果条目没有 href**：点整行由页面 handler 调 `window.open('/web/gossip_detail?gid=…&egid=…')`；
+  脚本临时把 `window.open` 换成只记录参数的版本、再用真实鼠标坐标点击前 N 条
+  （`AIR_MAIMAI_CLICK_LIMIT`，默认 6，限 1..15），把页面自己算出的详情地址读回来。
+  取不到地址的条目直接丢弃，绝不拼路径。
+- `maimai_post.sh` → `maimai_post_browser`：
+  `https://maimai.cn/web/gossip_detail?gid=<id>&egid=<hash>`（302 到 `/community/gossip-detail/…`）。
+  返回 `{"author","published_at","circle","topics":[],"body","body_len","metrics_raw",...}`。
+  锚点是页面自带的 `data-sentry-component="GossipDetailContent" / "UserHeader"`：作者取
+  `UserHeader .text-foreground`，时间取 `.text-xs.text-muted-foreground`（页面只给 `MM-DD`，
+  不补年份），正文取块内第一个 `[class*="line-clamp-none"][class*="whitespace-pre-wrap"]`。
+  **只有带 `egid` 的地址渲染正文**，只给 `gid` 时块不存在 —— 上层按 `INPUT_ERROR` 如实返回。
+- 互动区那排数字没有 aria / title，映射不出来，只透传 `metrics_raw` 原文，不猜赞 / 评论。
+- 未登录 / 滑块 / 风控文案如实上报（`login_required` / `challenge` / `blocked`），不做任何绕过。
+
+```bash
+export AIR_BROWSER_CMD_MAIMAI_SEARCH="bash examples/browser_bridge/maimai_search.sh"
+export AIR_BROWSER_CMD_MAIMAI_POST="bash examples/browser_bridge/maimai_post.sh"
+air discover maimai --query "腾讯" --limit 3 --json
+air fetch "https://maimai.cn/web/gossip_detail?gid=37424807&egid=<hash>" --json
+```
 
 ## Pitfalls seen in practice
 
@@ -394,4 +560,5 @@ python -m air discover zhihu --query "分布式系统" --json
 - **`complete` is mandatory.** A bridge that omits `complete` (or sends `complete: false`) is rejected as `truncated_text` by design — never report a fragment as full text.
 - **Some browser CLIs write their output to stderr.** Capture both streams (`2>&1`) and print only the JSON line, otherwise the driver sees empty stdout.
 - **Wait for hydration.** Single-page apps render the body after the initial HTML; wait for the content selector before extracting, then read the first article/container instead of the whole page.
-
+- **Reuse a named page, don't `newPage()` every run.** Ego Lite keeps the browser alive across bridge invocations and caps the page budget (8 pages observed). A script that calls `await task.newPage()` each time keeps adding pages; once the budget is full every later navigation fails with `pageBudgetError` and the driver sees no JSON (`bridge_no_json`). Use `const page = task.page("p1")` and `goto` again — the douban / liepin scripts do this.
+- **macOS bash 3.2 counts parentheses inside a heredoc wrapped in `$( ... )`.** A JS body with `page.evaluate(() => {` inside `RAW=$(air_bridge_run <<EOF ... EOF)` can leave the substitution unbalanced and break the script with `unexpected EOF while looking for matching ')'`. Write the heredoc to a file instead: `air_bridge_run > "$DIR/out" 2>&1 <<EOF ... EOF` then `RAW=$(cat "$DIR/out")`.

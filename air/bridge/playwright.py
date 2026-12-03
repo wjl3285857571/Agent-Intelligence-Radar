@@ -17,6 +17,7 @@ Playwright 是**可选依赖**：没装时抛 ``NEED_CONFIG``，文案是能照�
 
 import asyncio
 import json
+import time
 from pathlib import Path
 
 from . import runtime
@@ -173,8 +174,12 @@ def run_js(js, *, profile, headless=True, channel=None, timeout=300.0):
             f"浏览器桥超过 {timeout:g}s 没结束（页面太慢或脚本卡住了）。") from exc
 
 
-def launch_login(url, *, profile, channel=None):
-    """有头浏览器打开登录页，等用户自己登录；profile 留在磁盘上长期复用。"""
+def launch_login(url, *, profile, channel=None, wait_for=None, timeout_s=0.0):
+    """有头浏览器打开登录页，等用户自己登录；profile 留在磁盘上长期复用。
+
+    ``wait_for(page)`` 是可选的就地判据（返回 True 即认为登录完成），最多等
+    ``timeout_s`` 秒；不给就一直停在页面上，等用户自己关窗口。
+    """
     try:
         from playwright.sync_api import sync_playwright
     except ModuleNotFoundError as exc:  # pragma: no cover - 依赖真实环境
@@ -189,6 +194,15 @@ def launch_login(url, *, profile, channel=None):
         try:
             page = context.pages[0] if context.pages else context.new_page()
             page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            if wait_for is not None and timeout_s > 0:
+                deadline = time.monotonic() + timeout_s
+                while time.monotonic() < deadline:
+                    try:
+                        if wait_for(page):
+                            break
+                    except Exception:  # noqa: BLE001 - 页面还在加载时判据会抛，继续等
+                        pass
+                    page.wait_for_timeout(2000)
             return page.url
         finally:
             context.close()

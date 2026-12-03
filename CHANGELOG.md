@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
+
+## [0.2.0] — 2026-12-04
+
+**Theme: every channel reaches a conclusion.** This release is not "everything works" — it is "nothing is a black box". All 41 registered channels now carry a conclusion, and all but the two credential-gated ones carry a real probe (`supadata_transcript` / `groq_asr` are gated on `needs:` instead, so they report `needs_credential` and never `no_probe`). What cannot be delivered is written down with the upstream response attached.
+
+Verified on 2026-12-04 (macOS, Python 3.12, browser bridge configured): `air doctor --probe-credentials` → **41 rows: 38 `ok` / 3 `needs_credential` / 0 `no_probe` / 0 `upstream_broken`**; `pytest` → **1157 passed, 1 skipped**.
+
+### Added
+
+- **`air/browser/` — shared browser/login layer.** One profile per platform (`~/.air/browser-profiles/<platform>`), `air login <platform>`, `is_logged_in(platform)` with per-platform criteria, `AIR_BROWSER_HEADLESS` headless switch, external bridge via `AIR_BRIDGE_CMD` / `AIR_BRIDGE_BIN`, and throttling (≤2 per platform, ≤4 global). Detectors for X, RedNote (Xiaohongshu), Douyin, BOSS Zhipin, LinkedIn, Facebook, Instagram. Never fills forms, never reads cookie values, never logs in on your behalf.
+- **`air login` two explicit modes.** Auto-detect (X / Xiaohongshu / Douyin / BOSS Zhipin — calibrated) and confirm-only (Zhihu / Xueqiu / Reddit / Weibo / Bilibili / GitHub — no criteria, it just opens the login page and waits for you). In a non-interactive environment it fails fast with `INPUT_ERROR` instead of hanging.
+- **Four new platforms, 7 new channels:** LinkedIn (`search_linkedin` / `fetch_linkedin_job`, anonymous public HTTP), Facebook (`search_facebook` public directory / `fetch_facebook_page`), Instagram (`fetch_instagram_page`), BOSS Zhipin (`search_boss` / `fetch_boss_job`, login required). Platform coverage: 14 → 18.
+- **Probes for all previously unprobed channels.** 21 `no_probe` channels (12 pure-HTTP / guest + 8 browser + the credential-gated ones) now report a real status. `no_probe` is 0.
+- **`docs/channel-status.md`** — the measurement ledger: per-channel conclusion, probe, command, output summary and date, plus the 18-platform matrix and the login-requirement matrix.
+- **`examples/browser_bridge/`** — reference bridge scripts for every browser channel (X post/timeline/topic search, Xiaohongshu, Douyin session/detail, Zhihu guest, Weibo guest/detail, account search for Zhihu/Xueqiu/Reddit, Facebook, Instagram, BOSS job/search). The bridge protocol stays a tiny stdin-JS / stdout-JSON contract.
+- Regression tests for the login layer (4 offline contracts), the confirm-only downgrade, and the BOSS channel (25 offline contracts).
+
+### Fixed
+
+- **Weibo visitor wall no longer masquerades as article text.** `weibo_http` used to return the Sina Visitor System page as if it were content; it now reports the wall and falls back to `weibo_detail` (browser) when configured.
+- **Partial subtitle success is success.** A subtitle fetch that returns some tracks is no longer discarded as a failure.
+- **BOSS Zhipin detail URL used the wrong id.** `joblist.json` exposes both `securityId` (long API credential) and `encryptJobId` (short id). Building `/job_detail/<securityId>.html` 302s back to the homepage; the URL now uses `encryptJobId`.
+- **BOSS Zhipin homepage cards no longer impersonate a job page.** When a redirect lands off `/job_detail/`, wide selectors (`.salary`, `.company-name`) matched homepage job cards and returned a salary unrelated to the requested JD. The bridge now verifies it is still on `/job_detail/<id>.html` and otherwise reports `job_page_not_found` instead of emitting half-real fields.
+- **`boss_search.sh` `norm` was undefined on the Node side** (it only existed inside `page.evaluate`).
+- **LinkedIn probes shared one search.** The two LinkedIn channels now reuse a single cached search under a lock instead of hitting LinkedIn twice per `air doctor` run.
+
+### Still broken (and why)
+
+Two actions are deliberately **not registered** as channels, because registering a channel that can never deliver would make "all channels reach a conclusion" meaningless. Both depend on third-party anti-bot control, not on our HTTP code:
+
+- **Instagram search** — `upstream_broken`. `explore/tags/<tag>/` returns `net::ERR_HTTP_RESPONSE_CODE_FAILURE` in a browser and a 615 KB JS shell with `ssr_disabled_reason: fail_ssr_disabled` over plain HTTP; `/web/search/topsearch/` and `/api/v1/web/search/topsearch/` both return **HTTP 404** (the search endpoint is gone / private endpoints are closed to guests).
+- **Facebook post search** — `upstream_broken`. The search page returns a login wall to guests; only the public page and the public people/page directory are readable, and those are what `search_facebook` actually covers.
+
+Everything else has a conclusion. The only capability still missing (not broken — just not wired) is **Xiaoyuzhou pagination**.
+
+### Needs credentials (3 channels)
+
+- `transcribe_video / supadata_transcript` → `SUPADATA_API_KEY`
+- `transcribe_video / groq_asr` → `GROQ_API_KEY`
+- `check_x_credential / x_credential_probe` → X API credential via `air cred` (opt-in probe; on the verification machine the stored credential is rejected)
+
+Configuration key for the first two: `[credentials]` in `~/.config/air/config.toml`. Nothing is required for text sources.
+
+### Changed
+
+- `README.md` / `README.zh-CN.md`: the platform section is now a measured 18-platform × action × status table instead of a prose list; login tables updated for BOSS Zhipin (calibrated detection) and LinkedIn / Facebook / Instagram (uncalibrated, conservative).
+- `air/registry.yaml`: every channel carries an explicit `probe`; browser channels declare their bridge command env var.
+- Version `0.1.0` → `0.2.0`.
+
+### Notes for upgraders
+
+- Browser channels need a bridge (built-in Playwright, or `AIR_BRIDGE_CMD` / `AIR_BRIDGE_BIN`). Without one they report `NEED_CONFIG` — that is a configuration gap, not a broken channel.
+- Logins are stored per platform under `~/.air/browser-profiles/` and are **never** committed. Re-run `air login <platform>` if a login lapses; `air doctor` flips the channel back to `NEED_CREDENTIAL` when it does.

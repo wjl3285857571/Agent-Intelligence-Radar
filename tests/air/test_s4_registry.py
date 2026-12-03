@@ -124,6 +124,14 @@ def test_source_all_aggregates_dedupes_and_isolates_failures(monkeypatch, tmp_pa
     monkeypatch.setattr(pipeline, "search_github", broken_github)
     monkeypatch.setattr(pipeline, "discover_weibo", _fixture([]))
     monkeypatch.setattr(pipeline, "discover_rss", _fixture([]))
+    # 阶段 C 上半新增：LinkedIn / Facebook 的公开发现通道在 all 轮次里离线。
+    monkeypatch.setattr(pipeline, "search_linkedin_jobs", _fixture([]))
+    monkeypatch.setattr(pipeline, "search_facebook", _fixture([]))
+    # 阶段 F：四个公开 API 平台在 all 轮次里离线（不联网）。
+    monkeypatch.setattr(pipeline, "search_hackernews", _fixture([]))
+    monkeypatch.setattr(pipeline, "search_arxiv", _fixture([]))
+    monkeypatch.setattr(pipeline, "search_semantic_scholar", _fixture([]))
+    monkeypatch.setattr(pipeline, "search_bluesky", _fixture([]))
     # X 在 all 模式下走话题搜索通道（不再要求 url）。
     monkeypatch.setattr(pipeline, "discover_x_topic",
                         _fixture([_candidate("x", "x topic hit", "https://x.com/a/status/1")]))
@@ -256,6 +264,16 @@ def _silent(*args, **kwargs):
 _PATCHED_DISCOVERIES = (
     "discover_youtube", "search_bilibili", "discover_douyin", "discover_xhs",
     "search_github", "discover_weibo", "discover_rss", "discover_x_topic",
+    # 阶段 C 新增的三条发现通道：all 轮次不许真的去网上搜。
+    "search_linkedin_jobs", "search_facebook", "search_boss",
+    # 阶段 F：四个公开 API 平台同样打桩，测试不联网。
+    "search_hackernews", "search_arxiv", "search_semantic_scholar", "search_bluesky",
+    # 阶段 G：豆瓣 / 猎聘（浏览器桥）同样打桩，测试不联网、不开浏览器。
+    "search_douban", "search_liepin",
+    # 阶段 H：闲鱼（登录态浏览器桥）同样打桩。
+    "search_xianyu",
+    # 阶段 I：脉脉职言（登录态浏览器桥）同样打桩。
+    "search_maimai",
 )
 
 

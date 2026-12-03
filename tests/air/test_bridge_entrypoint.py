@@ -226,8 +226,8 @@ def test_a_missing_bridge_is_reported_by_the_scripts_not_silently_empty(tmp_path
 
 
 def test_every_bridge_script_parses_under_the_system_bash():
-    """十脚本全部 `bash -n` 通过（macOS 自带 bash 3.2 兼容）。"""
-    assert len(SCRIPTS) == 10, [path.name for path in SCRIPTS]
+    """所有脚本全部 `bash -n` 通过（macOS 自带 bash 3.2 兼容）。"""
+    assert len(SCRIPTS) == 23, [path.name for path in SCRIPTS]
     for script in SCRIPTS:
         completed = subprocess.run(["bash", "-n", str(script)],
                                    capture_output=True, text=True, timeout=30)

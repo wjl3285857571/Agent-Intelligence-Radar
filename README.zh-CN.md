@@ -12,8 +12,8 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/tests-1004%20passed-brightgreen.svg" alt="Tests: 1004 passed" />
-  <img src="https://img.shields.io/badge/version-0.1.0-informational.svg" alt="Version: 0.1.0" />
+  <img src="https://img.shields.io/badge/tests-1276%20passed-brightgreen.svg" alt="Tests: 1276 passed" />
+  <img src="https://img.shields.io/badge/version-0.3.0-informational.svg" alt="Version: 0.3.0" />
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
   </picture>
 </p>
 
-A.I.R（Agent Intelligence Radar）是给 AI agent 用的全网情报工具：跨 14 个平台搜话题，把链接、书籍、论文和视频蒸成干货。装进 agent 当 skill 就能直接用——零模型配置，直接走宿主对话自带的模型，管线负责取料、分块、模板与归档；每份产物都带着可核对的完整溯源，绝不靠猜。
+A.I.R（Agent Intelligence Radar）是给 AI agent 用的全网情报工具：跨 26 个平台搜话题，把链接、书籍、论文和视频蒸成干货。装进 agent 当 skill 就能直接用——零模型配置，直接走宿主对话自带的模型，管线负责取料、分块、模板与归档；每份产物都带着可核对的完整溯源，绝不靠猜。
 
 | 你手上的东西 | 你跟 agent 说的话 | 你拿到的东西 |
 |---|---|---|
@@ -96,15 +96,44 @@ air distill ./某本书.epub --prepare --insights
 
 ## 支持的通道
 
-X、YouTube、B 站、抖音、小红书、微博、知乎、雪球、Reddit、GitHub、V2EX、小宇宙、RSS 与开放网页，共 34 条注册通道。
+26 个平台、57 条注册通道，全部在 **2026-12-04** 实测过：**51 条 `ok`、4 条 `needs_credential`、2 条 `rate_limited`（Semantic Scholar 匿名池，见阶段 F.4）、`no_probe` 为 0、`upstream_broken` 为 0**。51 条 `ok` 里包含 26 条浏览器通道按 [`docs/channel-status.md`](docs/channel-status.md) §E.7 / §G / §H / §I 的桥变量测得；裸 shell 下它们会报 `NEED_CONFIG`。下表每一行都能在该文件（阶段 E / F / G / H / I）找到对应的实测记录——命令、输出摘要、日期都在。
 
-- **免登录**：X 串文与长文（公开 syndication）、RSS、GitHub、V2EX、B 站搜索、微博游客态、小宇宙公开页、通用网页读取
-- **需登录**：X 时间线/话题搜索、抖音、小红书、知乎、微博详情、知乎/雪球/Reddit 搜索。未登录返回 `NEED_CREDENTIAL`，**绝不假装搜空**
-- **暂不支持**：小宇宙翻页、LinkedIn、BOSS 直聘、Facebook、Instagram。这些只是还没打通，欢迎使用者来帮忙打通——有现成实现或思路，通过文末邮箱联系我，或者直接提 PR 都行
+| 平台 | 动作 | 结论 | 是否要登录 |
+|---|---|---|---|
+| X | `fetch_x_post`（5 通道）、`search_x_timeline`、`search_x_topic` | `ok` | 单帖免登录（公开 syndication）；时间线 / 话题搜索要登录 |
+| YouTube | `search_youtube`（2）、`fetch_subtitle`、`transcribe_video` | `ok` | 免登录 |
+| B 站 | `search_bilibili` | `ok` | 免登录（游客 SPI） |
+| 小红书 | `search_xhs` | `ok` | 要登录 |
+| 抖音 | `search_douyin`（2）、`fetch_douyin_detail` | `ok` | 要登录 |
+| 微博 | `search_weibo`、`fetch_weibo`（2） | `ok` | 免登录（移动端游客态） |
+| 知乎 | `search_zhihu`、`fetch_zhihu` | `ok` | 搜索要登录；问题页游客可读 |
+| 雪球 | `search_xueqiu` | `ok` | 要登录 |
+| Reddit | `search_reddit` | `ok` | 免登录（游客态搜索页） |
+| GitHub | `search_github` | `ok` | 免登录（匿名配额） |
+| V2EX | `fetch_v2ex`（2） | `ok` | 免登录 |
+| 小宇宙 | `fetch_podcast` | `ok`（翻页不支持） | 免登录 |
+| RSS | `fetch_feed` | `ok` | 免登录 |
+| 开放网页 | `read_web` | `ok` | 免登录 |
+| LinkedIn | `search_linkedin`、`fetch_linkedin_job` | `ok` | 免登录（匿名公开层） |
+| Facebook | `search_facebook`（公开目录）、`fetch_facebook_page` | `ok` | 只到公开层；帖子搜索 `upstream_broken`（登录墙，故意不注册） |
+| Instagram | `fetch_instagram_page` | `ok` | 只到公开帖子 / 主页；搜索 `upstream_broken`（游客接口 404，故意不注册） |
+| BOSS 直聘 | `search_boss`、`fetch_boss_job` | `air login boss` 后 `ok` | **要登录**（游客 302 到 `/web/user/`）；未登录报 `NEED_CREDENTIAL` |
+| Hacker News | `search_hackernews`（Algolia）、`fetch_hn_item`（Firebase） | `ok` | 免登录（公开 API） |
+| arXiv | `search_arxiv`、`fetch_arxiv_paper` | `ok`（只给摘要 + 元数据） | 免登录（公开 Atom API） |
+| Semantic Scholar | `search_semantic_scholar`、`fetch_semantic_scholar_paper` | 搜索 `rate_limited`（匿名池 429）；读取实测成功过 | 免登录；可用 `SEMANTIC_SCHOLAR_API_KEY` 提额 |
+| Bluesky | `search_bluesky`、`fetch_bluesky_post` | `ok` | 免登录（公开 AppView XRPC） |
+| 豆瓣 | `search_douban`、`fetch_douban_subject`（电影 / 图书 / 音乐条目页） | `ok` | 免登录（游客态浏览器；条目页的 JS 挑战由站点自己的 JS 完成） |
+| 猎聘 | `search_liepin`、`fetch_liepin_job` | 搜索 `ok`；职位详情 `needs_credential`（游客配额用完后 302 到登录落地页） | 搜索免登录；读 JD 建议 `air login liepin` |
+| 闲鱼 | `search_xianyu`、`fetch_xianyu_item` | `ok`（登录态；搜索卡带原样价格 / 想要人数 / 卖家块，详情页给标题 / 价格 / 描述 / 卖家标签） | **要登录**（游客态搜索页不渲染结果、详情页「网络不见了」）→ `air login xianyu` |
+| 脉脉 | `search_maimai`（职言搜索）、`fetch_maimai_post`（单条职言） | `ok`（登录态；搜索卡给脱敏作者 / 预览 / 赞 / 评论，详情页给作者 / 时间 / 圈子 / 话题 / 正文） | **要登录**（游客态任意 web 页 302 到 `/platform/login`）→ `air login maimai` |
 
-完整矩阵（哪些需要浏览器、哪些需要 key、哪些刻意不支持）见 [`air/README.md`](air/README.md)。
+4 条 `needs_credential` 里，3 条是缺配置键的通道（第 4 条是猎聘职位详情的登录墙，见上表），每条都写明配置键：
 
----
+- `transcribe_video / supadata_transcript` → `SUPADATA_API_KEY`（[supadata.ai](https://supadata.ai)）
+- `transcribe_video / groq_asr` → `GROQ_API_KEY`（[console.groq.com/keys](https://console.groq.com/keys)）
+- `check_x_credential / x_credential_probe` → X API 凭据（`air cred`）；opt-in 探针，本机存的凭据已失效，报 `NEED_CREDENTIAL`
+
+没有任何一条是编的：取不到就报 `NEED_CREDENTIAL` / `PLATFORM_BLOCKED` / `UPSTREAM_BROKEN`，附上游原始返回，**绝不假装搜空**。唯一还没打通的能力是小宇宙翻页——欢迎来补，通过文末邮箱联系我或直接提 PR。
 
 ## 两种分开的蒸馏能力
 
@@ -133,8 +162,21 @@ X、YouTube、B 站、抖音、小红书、微博、知乎、雪球、Reddit、G
 ## 浏览器与登录
 
 A.I.R 不绑定任何特定浏览器，只认一套 stdin 喂 JS / stdout 出 JSON 的极简桥协议，默认绝不读取 cookie 文件。
-运行 `air login <平台>` 用专属 profile（`~/.air/browser-profile`）登录一次即可复用，也支持通过 CDP（`--remote-debugging-port=9222`）直接接管你已登录的浏览器。
-协议细节与自定义适配器见 [`examples/browser_bridge/README.md`](examples/browser_bridge/README.md)。
+
+要登录的平台分两类，`air login <平台>` 自动走对应模式：
+
+| 平台 | 登录方式 | 判定 |
+|---|---|---|
+| **X / 小红书 / 抖音 / BOSS 直聘** | 自动检测：先查是否已登录，已登录直接返回；没登录才开有头浏览器让你自己登，窗口每 2 秒测一次，测到就自动关窗保存 | 登录后才有的元素（账号切换/发帖、「发布」+个人主页、`user/self`+消息入口、BOSS 顶部导航+头像） |
+| **LinkedIn / Facebook / Instagram** | 自动检测，但判据尚未在真实登录态下校准：只有拿到「已登录」正证据才判已登录，认不出的页面一律当未登录（保守方向，不会误判成已登录） | 登录后才有的元素；未实机校验 |
+| **知乎 / 雪球 / Reddit / 微博 / B 站 / GitHub** | 确认模式：只打开登录页，你自己登完关掉窗口即完成，不自动判断是否已登录 | 无判据 |
+
+- **怎么登**：`air login <平台>`，每个平台一个独立 profile（`~/.air/browser-profiles/<平台>`），互不覆盖、长期复用。X / 小红书 / 抖音 / BOSS 直聘有已校准的自动判据，LinkedIn / Facebook / Instagram 有未校准的；其余六家是「打开页面 + 等你自己确认」。
+- **登不上会怎样**：没配浏览器桥（Playwright 没装、`AIR_BRIDGE_CMD` / `AIR_BRIDGE_BIN` 没指）时报 `NEED_CONFIG`，文案就是能照做的安装命令；桥可用但确实没登录，搜索时报 `NEED_CREDENTIAL`，detail 给登录地址——**绝不假装搜空**。
+- **非交互环境**（CI / 无桌面）：`air login` 不挂死，直接报 `INPUT_ERROR` 并列出 `--mode playwright|cdp|import` 三个非交互参数。
+- **登录失效怎么发现**：X / 小红书 / 抖音 / BOSS 直聘有主动探针，`air doctor` 会重检登录态（24 小时缓存），失效时对应通道从 `ok` 变 `NEED_CREDENTIAL`；知乎 / 雪球 / Reddit 没有主动探针，失效只在搜索时以 `NEED_CREDENTIAL` 暴露。登录态缓存有效期 24 小时，过期自动重新检测。
+
+协议细节与自定义适配器见 [`examples/browser_bridge/README.md`](examples/browser_bridge/README.md)；完整平台登录要求表（是否要登录 × 判据 × 失效处理）见 [`docs/channel-status.md`](docs/channel-status.md)。
 
 ---
 
@@ -170,4 +212,4 @@ MIT，见 [LICENSE](LICENSE)。© 2026 LeoooWan
 
 ## 反馈与漏洞报告
 
-有好的建议、发现了 bug，或者想提个问题，欢迎发邮件到 **wjl3285857571@gmail.com**。涉及安全性的问题也请直接 email 我，不要公开提 issue。另外，暂不支持的那些平台（小宇宙翻页、LinkedIn、BOSS 直聘、Facebook、Instagram），如果你有意愿打通，非常欢迎你一起来补上。
+有好的建议、发现了 bug，或者想提个问题，欢迎发邮件到 **wjl3285857571@gmail.com**。涉及安全性的问题也请直接 email 我，不要公开提 issue。另外，暂不支持的那个平台（小宇宙翻页），如果你有意愿打通，非常欢迎你一起来补上。

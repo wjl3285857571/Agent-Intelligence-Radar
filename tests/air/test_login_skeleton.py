@@ -64,18 +64,24 @@ def test_registry_registers_one_gated_search_channel_per_platform(platform):
     assert action["platform"] == platform
     assert [channel["id"] for channel in action["channels"]] == [spec.channel]
     channel = action["channels"][0]
-    # 通道形状与既有浏览器通道一致：probe none + command_env + 限速参数。
-    assert channel["probe"] == "none"
+    # 通道形状与既有浏览器通道一致：桥配置探针 + command_env + 限速参数。
+    # 三家都挂桥配置探针（卡 A 挂知乎 / 雪球，卡 B 补 reddit）：探针只验桥能解析，
+    # 不启动浏览器；Reddit 的登录检测适配器尚未按真实页面校准。
+    assert channel["probe"] == "bridge_command"
     assert channel["params"]["command_env"] == spec.command_env
     assert channel["params"]["min_interval_ms"] >= 3000
     assert "needs" not in channel
 
 
 def test_unverified_platforms_are_not_registered_as_channels():
-    """没拿到公开样本的五家不许偷偷注册通道（卡面：不硬写）。"""
+    """没拿到公开样本的平台不许偷偷注册通道（卡面：不硬写）。
+
+    2026-12-04 阶段 C 之后：LinkedIn 的职位搜索（公开 HTTP）、Facebook 的公开目录
+    搜索、BOSS 直聘的详情 / 搜索（登录态浏览器，游客态实测是登录墙）都已注册；
+    小宇宙（无搜索路由）与 Instagram（没有公开搜索入口）仍不注册。
+    """
     actions = load_registry()["actions"]
-    for action in ("search_xiaoyuzhou", "search_linkedin", "search_boss",
-                   "search_facebook", "search_instagram"):
+    for action in ("search_xiaoyuzhou", "search_instagram"):
         assert action not in actions
 
 

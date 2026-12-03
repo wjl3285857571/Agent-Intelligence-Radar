@@ -36,6 +36,50 @@ platform_fetch:
     fetchable: true
     channel: weibo_detail
     evidence: "列表 JSON 对长文是 isLongText 截断（实测第 4 条）；详情通道实测补到 283 字完整正文（实测记录）"
+  linkedin:
+    fetchable: true
+    channel: linkedin_job_http
+    evidence: "匿名 HTTP 读公开职位页，description__text 正文实测 3300+ 字符（2026-12-04）"
+  facebook:
+    fetchable: true
+    channel: facebook_page_browser
+    evidence: "游客态浏览器读公开主页，role=main 正文实测 597 字符（2026-12-04）"
+  instagram:
+    fetchable: true
+    channel: instagram_page_browser
+    evidence: "游客态浏览器读公开帖子，role=main 正文实测 1273 字符（2026-12-04）"
+  hackernews:
+    fetchable: true
+    channel: hn_firebase_item
+    evidence: "Firebase item 端点实测返回标题 + 自述正文 + 顶层评论（2026-12-04）"
+  arxiv:
+    fetchable: true
+    channel: arxiv_paper
+    evidence: "Atom entry 实测给摘要 + 作者 / 时间 / 分类 / PDF 链接，text_source=atom_abstract（2026-12-04）"
+  semanticscholar:
+    fetchable: true
+    channel: s2_paper
+    evidence: "Graph API paper 详情实测给摘要 / TLDR / 元数据（2026-12-04）"
+  bluesky:
+    fetchable: true
+    channel: bsky_post
+    evidence: "getPostThread 实测读到帖子正文（2026-12-04）"
+  douban:
+    fetchable: true
+    channel: douban_subject_browser
+    evidence: "游客态浏览器读条目页实测：标题 / 原样评分 9.7 / 简介 385 字 / 标签 / 5 条热门短评（2026-12-04）"
+  liepin:
+    fetchable: true
+    channel: liepin_job_browser
+    evidence: "游客态浏览器读职位详情实测：标题 / 原样薪资 13-24k·15薪 / JD 759 字（2026-12-04）"
+  xianyu:
+    fetchable: true
+    channel: xianyu_item_browser
+    evidence: "登录态浏览器读商品详情实测：标题 / 原样价格 ¥ 0.10（直接买 ￥1.00）/ 描述 301 字 / 卖家昵称 + 5 项标签（2026-12-04）"
+  maimai:
+    fetchable: true
+    channel: maimai_post_browser
+    evidence: "登录态浏览器读职言详情实测：作者脱敏昵称 / 时间 08-16 / 圈子可见性 / 话题 / 正文（2026-12-04）"
 actions:
   fetch_x_post:
     platform: x
@@ -47,7 +91,9 @@ actions:
       # 的镜像链。请求串行、单帖为单位；max_requests 是单次构建的硬上限，
       # max_probe 限制单次验真的候选条数，超限在正文与诊断里如实标注。
       - id: x_thread
-        probe: none
+        # 探针跑 syndication 主腿（免凭据公开接口）：返回带正文的 JSON 即这条链
+        # 的入口还活着；状态页长文补全由 docs/channel-status.md 的端到端记录背书。
+        probe: x_thread_syndication
         params:
           timeout_s: 20
           max_hops: 12
@@ -63,13 +109,14 @@ actions:
         probe: x_status
         params: {base_url: "https://cdn.syndication.twimg.com"}
       - id: x_browser
-        probe: none
-        params: {command_env: AIR_BROWSER_CMD_X_POST, fallback_command_env: AIR_BROWSER_CMD, timeout_s: 60}
+        # 探针 = 桥命令可解析 + X 登录态可用（air/browser 的 is_logged_in）。
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_X_POST, fallback_command_env: AIR_BROWSER_CMD, timeout_s: 60, login_platform: x}
   fetch_subtitle:
     platform: video
     kind: fetch
     channels:
-      - {id: ytdlp_subtitle, probe: none}
+      - {id: ytdlp_subtitle, probe: ytdlp_subtitle}
       - {id: invidious_subtitle, probe: invidious_instances}
   transcribe_video:
     platform: video
@@ -83,7 +130,7 @@ actions:
     platform: web
     kind: fetch
     channels:
-      - {id: generic_http, probe: none}
+      - {id: generic_http, probe: generic_http}
   search_youtube:
     platform: youtube
     kind: search
@@ -116,8 +163,8 @@ actions:
       # （air cred + 钥匙串仍在，将来别的通道可用）；探针 x_auth_probe 仍挂在
       # 下方的 check_x_credential 动作上，继续回答「钥匙串里那份 cookie 还有效吗」。
       - id: x_timeline_browser
-        probe: none
-        params: {command_env: AIR_BROWSER_CMD_X_TIMELINE, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_X_TIMELINE, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, login_platform: x}
   check_x_credential:
     platform: x
     kind: discover
@@ -132,12 +179,15 @@ actions:
     platform: douyin
     kind: discover
     channels:
+      # 两条通道用两个脚本（ego = 拦截页面自身请求，browser = DOM 抽取），所以
+      # 环境变量也拆开：AIR_BROWSER_CMD_DOUYIN（拦截）与 AIR_BROWSER_CMD_DOUYIN_BROWSER
+      # （DOM）。后者回落到前者，只配一个变量的老用法行为不变。
       - id: douyin_ego
-        probe: none
-        params: {command_env: AIR_BROWSER_CMD_DOUYIN, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_pages: 3}
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_DOUYIN, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_pages: 3, login_platform: douyin}
       - id: douyin_browser
-        probe: none
-        params: {command_env: AIR_BROWSER_CMD_DOUYIN, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_DOUYIN_BROWSER, fallback_command_env: AIR_BROWSER_CMD_DOUYIN, min_interval_ms: 5000, login_platform: douyin}
   fetch_douyin_detail:
     platform: douyin
     kind: fetch
@@ -147,9 +197,10 @@ actions:
       # 打开详情页，CDP 拦截页面自发的 /aweme/v1/web/aweme/detail/ 响应，
       # 取描述正文与媒体直链；不复放请求、不读 cookie、不登录、不解验证码。
       - id: douyin_detail
-        probe: none
+        probe: browser_login
         params:
           command_env: AIR_BROWSER_CMD_DOUYIN_DETAIL
+          login_platform: douyin
           timeout_s: 60
           # transcribe=true 时把媒体直链交给既有音频转写链（everything_distill.ingest.video.transcribe，
           # Groq 云端腿）；默认 false，只用详情页描述正文，避免额外下载与转写开销。
@@ -159,8 +210,8 @@ actions:
     kind: discover
     channels:
       - id: xhs_browser
-        probe: none
-        params: {command_env: AIR_BROWSER_CMD_XHS, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000}
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_XHS, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, login_platform: xiaohongshu}
   search_weibo:
     platform: weibo
     kind: discover
@@ -168,14 +219,14 @@ actions:
       # 微博游客态通道：拦截优先、DOM 兜底，全程不登录不读 cookie；
       # PC 搜索端实测为 SSO 登录墙，只有 m.weibo.cn 移动端游客态可达。
       - id: weibo_guest
-        probe: none
+        probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_WEIBO_GUEST, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_pages: 2}
   search_github:
     platform: github
     kind: discover
     channels:
       - id: github_rest
-        probe: none
+        probe: github_rate_limit
         # PAT 仅声明、不录入：optional_needs 指向环境变量名，匿名即可跑通。
         # 配 PAT 可提额（search 30 次/分、core 5000 次/时），使用者自备，本仓不写凭据。
         # 与 needs 的区别：缺了它 doctor 不判 missing_credential，通道照跑。
@@ -192,7 +243,7 @@ actions:
     kind: fetch
     channels:
       - id: xiaoyuzhou_http
-        probe: none
+        probe: xiaoyuzhou_episode
         # 匿名只能拿 SSR 首屏。max_pages 上限就是 1；传 >1 的调用会在
         # 发请求之前就报 INPUT_ERROR: pagination_unsupported（分页 API 匿名 401）。
         params: {timeout_s: 30, max_pages: 1}
@@ -204,12 +255,12 @@ actions:
       # hot.json / show.json 均为 HTTP 200 + 真实 JSON，推翻了 2026-11-30
       # 「直连撞 Cloudflare 盾」的结论，所以直连升为主路。
       - id: v2ex_direct
-        probe: none
+        probe: v2ex_hot
         params: {min_interval_ms: 3000, timeout_s: 30, max_replies: 20}
       # 兜底：只读代理默认 https://r.jina.ai/，可用 AIR_V2EX_PROXY 覆盖；
       # 直连被挑战/限流时由注册表链自动落回这里。
       - id: v2ex_proxy
-        probe: none
+        probe: v2ex_proxy_hot
         params:
           proxy_env: AIR_V2EX_PROXY
           min_interval_ms: 3000
@@ -223,7 +274,7 @@ actions:
       # （尖峰实测游客问题页不请求 feeds API）；全程不登录不读 cookie 不签名。
       # 需 AIR_BROWSER_CMD_ZHIHU_GUEST（或 AIR_BROWSER_CMD）指向桥命令，未设置时报 NEED_CONFIG。
       - id: zhihu_guest
-        probe: none
+        probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_ZHIHU_GUEST, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_answers: 10}
   fetch_weibo:
     platform: weibo
@@ -234,12 +285,12 @@ actions:
       # /statuses/extend，桥只读回这两条响应，longTextContent 即全文。
       # 全程不登录、不读 cookie、不签名；读不到响应时报 UPSTREAM_BROKEN。
       - id: weibo_detail
-        probe: none
+        probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_WEIBO_DETAIL, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 60}
       # 兜底：纯 HTTP 读状态页。移动端是 JS 应用，通常只拿到壳文本，
       # 所以在详情通道之后；存在的意义是没配桥时退化成「有多少拿多少」。
       - id: weibo_http
-        probe: none
+        probe: weibo_http_status
         params: {timeout_s: 30}
   # ---------------------------------------------------------------------
   # 登录态搜索通道（2026-12-02）：先建通道、契约与登录态门，
@@ -259,7 +310,7 @@ actions:
       # 桥在登录态浏览器里打开搜索页，读页面自身请求的搜索响应并
       # 归一成 {"results":[...]} 契约；AIR 不读 cookie 值，只判登录态有无。
       - id: zhihu_search
-        probe: none
+        probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_ZHIHU_SEARCH, min_interval_ms: 5000, timeout_s: 60}
   search_xueqiu:
     platform: xueqiu
@@ -268,7 +319,7 @@ actions:
       # 雪球搜索（游客访问实测 2026-12-02：/k?q= 页面渲染
       # 「登录后即可使用搜索」，SNOWMAN_ANTI_CRAWL.search=true）。
       - id: xueqiu_search
-        probe: none
+        probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_XUEQIU_SEARCH, min_interval_ms: 5000, timeout_s: 60}
   search_reddit:
     platform: reddit
@@ -277,7 +328,9 @@ actions:
       # Reddit 搜索（匿名 .json 实测 2026-12-02 HTTP 403，拿到的不是结果）。
       # 登录态下由桥读搜索页自身渲染的结果；未登录/无桥 → NEED_CREDENTIAL。
       - id: reddit_search
-        probe: none
+        # Reddit 暂未接 air/browser 的登录检测适配器（判据要按真实页面另校准），
+        # 所以探针只验桥命令可解析；取数证据见 docs/channel-status.md。
+        probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_REDDIT_SEARCH, min_interval_ms: 5000, timeout_s: 60}
   search_x_topic:
     platform: x
@@ -287,11 +340,270 @@ actions:
       # SearchTimeline 响应；全程不读 cookie、不用 air.cred.x（尖峰实测该凭据
       # 已 401 失效）。限速先按 6/分钟跑，观察挑战页后再放宽。
       - id: x_topic_ego
-        probe: none
+        probe: browser_login
         params:
           command_env: AIR_BROWSER_CMD_X_TOPIC
+          login_platform: x
           fallback_command_env: AIR_BROWSER_CMD
           min_interval_ms: 3000
           max_per_minute: 6
           max_pages: 3
-          timeout_s: 60
+          timeout_s: 60  # ---------------------------------------------------------------------
+  # 阶段 C 上半（2026-12-04）：LinkedIn / Facebook / Instagram。
+  #
+  # LinkedIn 走匿名 HTTP：职位搜索页与职位详情页对游客可读（2026-12-04 实测
+  # HTTP 200 + 服务端渲染），而同一个 URL 用浏览器会话打开反而会跳
+  # /authwall —— 所以这条通道不带 cookie、不借浏览器。
+  #
+  # Facebook / Instagram 走游客态浏览器读公开页：登录态浏览器里带会话时会
+  # 拿到更多内容，但游客态已能读公开主页 / 公开帖子 / 公开目录，通道本身
+  # 不要求登录。Instagram 没有公开搜索入口（tag 页直接 ERR_HTTP_RESPONSE_CODE_FAILURE，
+  # topsearch 接口 404），所以只注册读取通道，搜索结论记在 docs/channel-status.md。
+  # ---------------------------------------------------------------------
+  search_linkedin:
+    platform: linkedin
+    kind: discover
+    channels:
+      - id: linkedin_jobs_http
+        probe: linkedin_jobs_http
+        params: {timeout_s: 30, min_interval_ms: 10000, location: Worldwide}
+  fetch_linkedin_job:
+    platform: linkedin
+    kind: fetch
+    channels:
+      - id: linkedin_job_http
+        probe: linkedin_job_http
+        params: {timeout_s: 30, min_interval_ms: 10000}
+  search_facebook:
+    platform: facebook
+    kind: discover
+    channels:
+      - id: facebook_search_browser
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_FACEBOOK_SEARCH, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 60}
+  fetch_facebook_page:
+    platform: facebook
+    kind: fetch
+    channels:
+      - id: facebook_page_browser
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_FACEBOOK_PAGE, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 60}
+  fetch_instagram_page:
+    platform: instagram
+    kind: fetch
+    channels:
+      - id: instagram_page_browser
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_INSTAGRAM_PAGE, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 60}
+  # ---------------------------------------------------------------------
+  # 阶段 C 收尾（2026-12-04）：BOSS 直聘。
+  #
+  # 两条通道都**要求登录态**：2026-12-04 实测游客态下详情页与搜索页一律 302 到
+  # /web/user/（「微信扫码 安全登录」），纯 HTTP 的详情页先被 /web/passport/zp/
+  # security.html 挑战页拦一次、搜索接口只回 {"code":37,"您的环境存在异常."}。
+  # 所以探针用 browser_login（桥可解析 + boss 登录态可用）：未登录时报
+  # NEED_CREDENTIAL 并在 detail 里给 air login boss，而不是假装通道是通的。
+  # 遇到滑块 / 人机验证，桥如实报 challenge，通道判 PLATFORM_BLOCKED 停手，
+  # 不做任何绕过。
+  # ---------------------------------------------------------------------
+  search_boss:
+    platform: boss
+    kind: discover
+    channels:
+      - id: boss_search_browser
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_BOSS_SEARCH, fallback_command_env: AIR_BROWSER_CMD, login_platform: boss, min_interval_ms: 8000, timeout_s: 90, city: "100010000"}
+  fetch_boss_job:
+    platform: boss
+    kind: fetch
+    channels:
+      - id: boss_job_browser
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_BOSS_JOB, fallback_command_env: AIR_BROWSER_CMD, login_platform: boss, min_interval_ms: 8000, timeout_s: 90}
+  # ---------------------------------------------------------------------
+  # 阶段 F（2026-12-04）：Hacker News / arXiv / Semantic Scholar / Bluesky。
+  #
+  # 四家都是**公开 API**：匿名可用、不需要登录、不需要 key，通道一条搜索
+  # 一条读取，探针是真实打一次上游（不是桥配置探针）。
+  #
+  # * HN：Algolia 搜索 + Firebase item（帖子正文 + 顶层评论）；
+  # * arXiv：官方 Atom 查询接口，单篇读取给摘要 + 元数据（不取 PDF 全文，
+  #   text_source=atom_abstract 如实标注）；
+  # * Semantic Scholar：Graph API，匿名公共池限流很紧（429 已实测），模块内
+  #   退避重试一次；可用 SEMANTIC_SCHOLAR_API_KEY 环境变量提额（仓库不存 key）；
+  # * Bluesky：卡里提示的 public.api.bsky.app 在本机实测 403，官方 AppView
+  #   主机 api.bsky.app 匿名读同一组 XRPC 接口正常，故 api_base 用后者。
+  # ---------------------------------------------------------------------
+  search_hackernews:
+    platform: hackernews
+    kind: discover
+    channels:
+      - id: hn_algolia
+        probe: hn_algolia
+        params:
+          api_base: "https://hn.algolia.com/api/v1/search"
+          page_size: 10
+          min_interval_ms: 200
+          timeout_s: 20
+  fetch_hn_item:
+    platform: hackernews
+    kind: fetch
+    channels:
+      - id: hn_firebase_item
+        probe: hn_firebase_item
+        params:
+          api_base: "https://hacker-news.firebaseio.com/v0"
+          max_comments: 5
+          min_interval_ms: 200
+          timeout_s: 20
+  search_arxiv:
+    platform: arxiv
+    kind: discover
+    channels:
+      - id: arxiv_search
+        probe: arxiv_search
+        params:
+          api_base: "https://export.arxiv.org/api/query"
+          page_size: 10
+          # arXiv 官方接口条款要求请求间隔 3 秒。
+          min_interval_ms: 3000
+          timeout_s: 30
+  fetch_arxiv_paper:
+    platform: arxiv
+    kind: fetch
+    channels:
+      - id: arxiv_paper
+        probe: arxiv_paper
+        params:
+          api_base: "https://export.arxiv.org/api/query"
+          max_results: 1
+          min_interval_ms: 3000
+          timeout_s: 30
+  search_semantic_scholar:
+    platform: semanticscholar
+    kind: discover
+    channels:
+      - id: s2_search
+        probe: semantic_scholar_search
+        params:
+          api_base: "https://api.semanticscholar.org/graph/v1"
+          page_size: 10
+          min_interval_ms: 1100
+          retry_sleep_s: 3
+          timeout_s: 25
+  fetch_semantic_scholar_paper:
+    platform: semanticscholar
+    kind: fetch
+    channels:
+      - id: s2_paper
+        probe: semantic_scholar_paper
+        params:
+          api_base: "https://api.semanticscholar.org/graph/v1"
+          min_interval_ms: 1100
+          retry_sleep_s: 3
+          timeout_s: 25
+  search_bluesky:
+    platform: bluesky
+    kind: discover
+    channels:
+      - id: bsky_search
+        probe: bluesky_search
+        params:
+          api_base: "https://api.bsky.app"
+          page_size: 10
+          min_interval_ms: 500
+          timeout_s: 20
+  fetch_bluesky_post:
+    platform: bluesky
+    kind: fetch
+    channels:
+      - id: bsky_post
+        probe: bluesky_post
+        params:
+          api_base: "https://api.bsky.app"
+          min_interval_ms: 500
+          timeout_s: 20
+  # ---------------------------------------------------------------------
+  # 阶段 G（v0.3.0 卡 3-B，2026-12-04）：豆瓣 + 猎聘。
+  #
+  # 两家都是「书影音 / 招聘」站，页面由自己的 JS 渲染、纯 HTTP 拿不到正文
+  # （豆瓣纯 HTTP 落到 sec.douban.com 的工作量证明挑战页；猎聘纯 HTTP 只是
+  # JS 外壳）。**两条通道都是游客态浏览器桥**：正常导航 + 读渲染后的 DOM，
+  # 不读 cookie、不解验证码、不代登。探针是真实跑一次上游（搜索一次 +
+  # 读一条结果），同一平台两条通道共用一次运行，不各打一遍。
+  #
+  # * 豆瓣搜索走 www.douban.com/search（search.douban.com 游客态固定
+  #   「搜索访问太频繁」）；条目页覆盖电影 / 图书 / 音乐三类模板。
+  # * 猎聘搜索 + 职位详情游客可读；「已暂停招聘」的职位如实报 EMPTY_RESULT。
+  # * 薪资 / 评分都只透传页面原样文本，取不到就是 null + available=false。
+  # ---------------------------------------------------------------------
+  search_douban:
+    platform: douban
+    kind: discover
+    channels:
+      - id: douban_search_browser
+        probe: douban_search
+        params: {command_env: AIR_BROWSER_CMD_DOUBAN_SEARCH, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  fetch_douban_subject:
+    platform: douban
+    kind: fetch
+    channels:
+      - id: douban_subject_browser
+        probe: douban_subject
+        params: {command_env: AIR_BROWSER_CMD_DOUBAN_SUBJECT, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  search_liepin:
+    platform: liepin
+    kind: discover
+    channels:
+      - id: liepin_search_browser
+        probe: liepin_search
+        params: {command_env: AIR_BROWSER_CMD_LIEPIN_SEARCH, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  fetch_liepin_job:
+    platform: liepin
+    kind: fetch
+    channels:
+      - id: liepin_job_browser
+        probe: liepin_job
+        params: {command_env: AIR_BROWSER_CMD_LIEPIN_JOB, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  # ---------------------------------------------------------------------
+  # 阶段 H（2026-12-04）：闲鱼。两条通道**都要求登录态** —— 游客态搜索页只出
+  # 「加载中...」、详情页直接「网络不见了」；登录态下同一 URL 渲染 30 张商品卡 /
+  # 完整详情。所以探针用 browser_login（桥可解析 + xianyu 登录态可用），未登录
+  # 如实报 NEED_CREDENTIAL 并给 air login xianyu，不假装通道是通的。
+  # 价格只透传原样文本（搜索卡 sign/number/decimal 拼接、详情页「¥ 0.10」原文）。
+  # ---------------------------------------------------------------------
+  search_xianyu:
+    platform: xianyu
+    kind: discover
+    channels:
+      - id: xianyu_search_browser
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_XIANYU_SEARCH, fallback_command_env: AIR_BROWSER_CMD, login_platform: xianyu, min_interval_ms: 8000, timeout_s: 90}
+  fetch_xianyu_item:
+    platform: xianyu
+    kind: fetch
+    channels:
+      - id: xianyu_item_browser
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_XIANYU_ITEM, fallback_command_env: AIR_BROWSER_CMD, login_platform: xianyu, min_interval_ms: 8000, timeout_s: 90}
+  # ---------------------------------------------------------------------
+  # 阶段 I（2026-12-04）：脉脉（登录态浏览器桥）。
+  # 职言搜索 / 详情都要求登录态：游客态任何 web 页面 302 到 /platform/login。
+  # 探针用 browser_login（桥可解析 + maimai 登录态可用），未登录如实报
+  # NEED_CREDENTIAL 并给 air login maimai。搜索结果条目没有 href —— 详情地址由
+  # 页面自己的 window.open 给出，桥只记录不回拼；风控/滑块一律 PLATFORM_BLOCKED。
+  # ---------------------------------------------------------------------
+  search_maimai:
+    platform: maimai
+    kind: discover
+    channels:
+      - id: maimai_search_browser
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_MAIMAI_SEARCH, fallback_command_env: AIR_BROWSER_CMD, login_platform: maimai, min_interval_ms: 8000, timeout_s: 100}
+  fetch_maimai_post:
+    platform: maimai
+    kind: fetch
+    channels:
+      - id: maimai_post_browser
+        probe: browser_login
+        params: {command_env: AIR_BROWSER_CMD_MAIMAI_POST, fallback_command_env: AIR_BROWSER_CMD, login_platform: maimai, min_interval_ms: 8000, timeout_s: 100}

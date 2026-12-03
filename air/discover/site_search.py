@@ -9,6 +9,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from ..bridge import run_bridge
+from ..browser.throttle import platform_of_url, slot
 from ..common import PlatformError, normalize_datetime, require_query_and_limit, watch_tail
 from ..errors import ErrorClass
 from ..fetchability import platform_fetchability
@@ -43,7 +44,7 @@ def _browser_search(url, params, channel_id, extra_env=None):
     command = _command(params)
     limiter = _limiter(channel_id, params)
     env = {**os.environ, **extra_env} if extra_env else None
-    with limiter.lock:
+    with slot(platform_of_url(url)), limiter.lock:
         limiter.reserve()
         result = run_bridge(
             command, url, timeout=float(params.get("timeout_s", 60)),
