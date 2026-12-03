@@ -1716,3 +1716,69 @@ body_len=43 metrics_raw="6 2 32 7" text_source=dom
 搜索卡字段映射与「无地址就丢弃」、详情字段逐字透传（含 MM-DD 不补年份、互动数不映射）、
 缺 egid / 无正文 / 风控 / 登录墙 / 空结果的错误分类、两条通道的 `browser_login` 探针接线
 （含 `login_platform`）、platform_fetch 与 FETCH_ROUTES / CLI 注册、`viewerName` 登录锚点。
+
+# 附录 J：上游限流与封禁的社区对照（2026-12-04 调研）
+
+> 目的：`air doctor` 里出现的 429 / `upstream_broken` 容易被误读成「AIR 有 bug」。
+> 本附录记录同类开源项目与上游官方文档的做法，作为我们取舍的依据。
+> 结论先行：**IG / FB 的搜索封死和论文线的限流，都是上游设计如此，不是实现缺陷。**
+
+## J.1 Instagram：instaloader 的 rate controller
+
+[instaloader](https://instaloader.github.io/) 是 Instagram 抓取的事实标准，它的官方 troubleshooting 文档写明三条策略：
+
+1. **有专门的 rate controller**：自己记账、主动遵守平台限流，不靠撞 429 再退避。
+2. **假设自己是唯一消耗请求的应用**：不同时开浏览器、不并行跑多个实例——因为共用同一个额度池，并行只会更快触发限流。
+3. **429 时自己等待重试**，并建议复用 session（`--login` 登一次，之后一直用保存的 session 文件）。
+
+对照 AIR：
+- 我们已有 `air/browser/throttle.py`（同平台 ≤2、全局 ≤4），思路一致。
+- 我们的登录态存在浏览器 profile 目录里（`~/.air/browser-profiles/<平台>`），效果等同于 session 复用。
+- 差异：我们每次调用会新开 ego task space（已在桥脚本里加了 `task.finish` 自动关闭），但不像 instaloader 那样有跨进程的请求计数。
+
+## J.2 Facebook：社区共识是「只做公开层，不做搜索」
+
+调研到的开源项目现状：
+
+| 项目 | 能做什么 | 状态 |
+|---|---|---|
+| `kevinzg/facebook-scraper` | 曾能抓帖子/评论 | 2020–2022 强，**现在每年坏得更多** |
+| `2scraper/facebook-pages-scraper` | 公开 Pages（名称/分类/粉丝/联系方式/帖子），**logged out 读取** | 可用，MIT |
+| `zaktecs-ai/facebook-comment-scraper` | **公开帖子**的评论，Relay/SSR 解析 + GraphQL 分页 replay | 可用，无需登录 |
+| Bright Data 等商业 API | 全量 | 付费 |
+
+**关键观察：没有一家做搜索。** 搜索必须登录态，登录后就是账号风险，社区普遍放弃这条路。
+
+对照 AIR：我们的策略与社区完全一致——`search_facebook` 只做公开目录搜索，`fetch_facebook_page` 读公开页面；需要登录的帖子搜索如实标 `upstream_broken`。**这是正确取舍，不是能力不足。**
+
+## J.3 arXiv：3 秒间隔是社区共识，官方只要求「尊重限流」
+
+[arXiv API Terms of Use](https://arxiv.org/help/api/tou.html) 原文只写：
+
+> You agree to respect limitations on use of arXiv APIs, including rate limits and authorization mechanisms. If we think that you are attempting to circumvent those limitations ... we may further limit or block your access.
+
+**官方没有给出具体数字。** 「一次请求间隔 3 秒」来自旧版 API 文档的建议，被社区沿用至今（多个第三方指南都按 3 秒写）。
+
+AIR 撞 429 的真实原因不是限流太严，而是 **`air doctor` 一次跑几十条通道，其中 arXiv 的两条通道会被连续测两次**。生产使用（一次搜一个主题）不会触发。
+
+## J.4 Semantic Scholar：无 key 是共享池，有 key 是专属 1 req/s
+
+官方与第三方文档口径一致：
+
+| 访问模式 | 文档化额度 | 实践含义 |
+|---|---|---|
+| 无 key | **1000 req/s，全世界未认证用户共享** | 经常抢不到，429 是常态 |
+| 有 key | **1 req/s 专属** | 稳定，不用跟别人抢 |
+
+**注意：key 的价值是「稳定」而不是「额度更高」。** 1 req/s 对个人用途足够。
+
+**本项目当前决定：暂不申请 S2 key**（亮子 2026-12-04 决定）。理由：AIR 对 S2 的依赖是「偶尔查论文」，不是高频批量；429 时如实报 `RATE_LIMITED` 已经够用。将来如果需要稳定检索，再去 [semanticscholar.org/product/api](https://www.semanticscholar.org/product/api) 申请。
+
+## J.5 对照结论
+
+| 通道 | 现象 | 定性 | 依据 |
+|---|---|---|---|
+| Instagram 搜索 | 三条路径全 404 / JS 壳 | 上游设计如此 | J.1 + 阶段 C.4 实测 |
+| Facebook 帖子搜索 | `/search/top` 返回 Not Found | 上游设计如此 | J.2 + 阶段 C.4 实测 |
+| arXiv | 密集请求 429 / 超时 | 我们跑太密，非缺陷 | J.3 |
+| Semantic Scholar | 匿名池 429 | 共享池被占满 | J.4 |
