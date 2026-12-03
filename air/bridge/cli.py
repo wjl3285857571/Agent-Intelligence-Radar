@@ -27,6 +27,12 @@ def _resolve(mode=None, *, profile=None, cdp_url=None, channel=None):
     return implementation
 
 
+def _headless():
+    """``AIR_BROWSER_HEADLESS``：默认无头；0/false/no/off 走有头。"""
+    raw = (os.environ.get("AIR_BROWSER_HEADLESS") or "").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
 def execute(source, *, mode=None, profile=None, cdp_url=None, channel=None,
             timeout=300.0):
     """跑一段 JS，返回 payload dict。实现按 mode 惰性导入。"""
@@ -37,7 +43,7 @@ def execute(source, *, mode=None, profile=None, cdp_url=None, channel=None,
     from . import playwright
     return playwright.run_js(
         source, profile=implementation["profile"], channel=implementation["channel"],
-        timeout=timeout)
+        headless=_headless(), timeout=timeout)
 
 
 def as_bridge_error(exc):

@@ -212,7 +212,7 @@ def test_registry_declares_fetch_podcast():
     assert action["kind"] == "fetch"
     channel = action["channels"][0]
     assert channel["id"] == "xiaoyuzhou_http"
-    assert channel["probe"] == "none"
+    assert channel["probe"] == "xiaoyuzhou_episode"
 
 
 def test_fetch_candidate_dispatches_podcast_chain(monkeypatch):

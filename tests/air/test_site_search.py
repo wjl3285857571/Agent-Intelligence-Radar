@@ -14,23 +14,25 @@ SPEC = {
         "platform": "douyin",
         "kind": "discover",
         "channels": [
-            {"id": "douyin_ego", "probe": "none",
+            {"id": "douyin_ego", "probe": "browser_login",
              "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN",
                         "fallback_command_env": "AIR_BROWSER_CMD",
-                        "min_interval_ms": 5000, "max_pages": 3}},
-            {"id": "douyin_browser", "probe": "none",
-             "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN",
-                        "fallback_command_env": "AIR_BROWSER_CMD",
-                        "min_interval_ms": 5000}},
+                        "min_interval_ms": 5000, "max_pages": 3,
+                        "login_platform": "douyin"}},
+            {"id": "douyin_browser", "probe": "browser_login",
+             "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN_BROWSER",
+                        "fallback_command_env": "AIR_BROWSER_CMD_DOUYIN",
+                        "min_interval_ms": 5000, "login_platform": "douyin"}},
         ],
     },
     "search_xhs": {
         "platform": "xiaohongshu",
         "kind": "discover",
-        "channels": [{"id": "xhs_browser", "probe": "none",
+        "channels": [{"id": "xhs_browser", "probe": "browser_login",
                       "params": {"command_env": "AIR_BROWSER_CMD_XHS",
                                  "fallback_command_env": "AIR_BROWSER_CMD",
-                                 "min_interval_ms": 5000}}],
+                                 "min_interval_ms": 5000,
+                                 "login_platform": "xiaohongshu"}}],
     },
 }
 
@@ -197,16 +199,23 @@ def test_broken_bridge_output_maps_to_declared_class(
     assert caught.value.error_class == expected.value
 
 
-def test_doctor_reports_no_probe_without_crashing():
+def test_doctor_reports_need_config_when_no_bridge_is_configured(monkeypatch, tmp_path):
+    """没有桥时三行都报 NEED_CONFIG（不是 no_probe）：探针要真的回答「配好了没」。"""
     from air.doctor import doctor
-    rows = doctor(action="search_douyin", health=HealthStore())
-    assert [(row["channel_id"], row["status"]) for row in rows] == [
-        ("douyin_ego", "no_probe"), ("douyin_browser", "no_probe")]
-    rows = doctor(action="search_xhs", health=HealthStore())
+    monkeypatch.setenv("AIR_BROWSER_PROFILES_DIR", str(tmp_path / "profiles"))
+    for name in ("AIR_BROWSER_CMD", "AIR_BROWSER_CMD_DOUYIN",
+                 "AIR_BROWSER_CMD_DOUYIN_BROWSER", "AIR_BROWSER_CMD_XHS"):
+        monkeypatch.delenv(name, raising=False)
+    rows = doctor(action="search_douyin", health=HealthStore(tmp_path / "health.json"))
+    assert [(row["channel_id"], row["status"], row["error_class"]) for row in rows] == [
+        ("douyin_ego", "failed", "NEED_CONFIG"),
+        ("douyin_browser", "failed", "NEED_CONFIG")]
+    rows = doctor(action="search_xhs", health=HealthStore(tmp_path / "health.json"))
     assert len(rows) == 1
     assert rows[0]["action"] == "search_xhs"
     assert rows[0]["channel_id"] == "xhs_browser"
-    assert rows[0]["status"] == "no_probe"
+    assert rows[0]["status"] == "failed"
+    assert rows[0]["error_class"] == "NEED_CONFIG"
 
 
 @pytest.mark.parametrize("platform,discover_ref,action,channel_id", CASES)

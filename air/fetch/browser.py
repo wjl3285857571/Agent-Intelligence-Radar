@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from ..bridge import run_bridge
+from ..browser.throttle import platform_of_url, slot
 from ..common import PlatformError
 from ..errors import ErrorClass
 
@@ -56,6 +57,12 @@ def _command(params):
         configured = os.environ.get(env_name)
         if not configured and fallback_env and fallback_env != env_name:
             configured = os.environ.get(fallback_env)
+        # 通道级变量与它的专属兜底都没配时，通用 AIR_BROWSER_CMD 仍是最后一级
+        # （只在通道显式声明了 fallback_command_env 时生效：没声明兜底的通道
+        # 保持「必须配它自己的变量」的老语义）。
+        if (not configured and fallback_env and fallback_env != "AIR_BROWSER_CMD"
+                and env_name != "AIR_BROWSER_CMD"):
+            configured = os.environ.get("AIR_BROWSER_CMD")
     if isinstance(configured, str):
         configured = shlex.split(configured)
     if not isinstance(configured, (list, tuple)) or not configured or not all(
@@ -90,10 +97,11 @@ def browser_fetch(url: str, params: dict, *, timeout: float = 60.0) -> BrowserFe
     if timeout <= 0:
         raise BrowserFetchError(ErrorClass.INPUT_ERROR, "timeout_must_be_positive")
     command = _command(params)
-    result = run_bridge(
-        command, url, timeout=timeout, timeout_reason="browser_fetch_timeout",
-        error=lambda error_class, reason: BrowserFetchError(error_class, reason),
-    )
+    with slot(platform_of_url(url)):
+        result = run_bridge(
+            command, url, timeout=timeout, timeout_reason="browser_fetch_timeout",
+            error=lambda error_class, reason: BrowserFetchError(error_class, reason),
+        )
     if result.returncode:
         _error_from_payload(result.payload)
         raise BrowserFetchError(ErrorClass.UPSTREAM_BROKEN, "browser_driver_error")

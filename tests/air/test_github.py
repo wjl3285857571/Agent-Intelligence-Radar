@@ -202,7 +202,7 @@ def test_registry_declares_search_github_channel():
     assert action["kind"] == "discover"
     channel = action["channels"][0]
     assert channel["id"] == "github_rest"
-    assert channel["probe"] == "none"
+    assert channel["probe"] == "github_rate_limit"
     # PAT 是可选凭据：缺了也能匿名跑，doctor 不判 missing_credential。
     assert channel["optional_needs"] == "GITHUB_TOKEN"
     assert "needs" not in channel

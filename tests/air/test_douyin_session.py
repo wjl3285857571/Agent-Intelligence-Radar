@@ -34,14 +34,15 @@ def test_registry_orders_session_channel_first_and_keeps_old_channel():
         "platform": "douyin",
         "kind": "discover",
         "channels": [
-            {"id": "douyin_ego", "probe": "none",
+            {"id": "douyin_ego", "probe": "browser_login",
              "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN",
                         "fallback_command_env": "AIR_BROWSER_CMD",
-                        "min_interval_ms": 5000, "max_pages": 3}},
-            {"id": "douyin_browser", "probe": "none",
-             "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN",
-                        "fallback_command_env": "AIR_BROWSER_CMD",
-                        "min_interval_ms": 5000}},
+                        "min_interval_ms": 5000, "max_pages": 3,
+                        "login_platform": "douyin"}},
+            {"id": "douyin_browser", "probe": "browser_login",
+             "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN_BROWSER",
+                        "fallback_command_env": "AIR_BROWSER_CMD_DOUYIN",
+                        "min_interval_ms": 5000, "login_platform": "douyin"}},
         ],
     }
     # The sibling action keeps its exact shape.

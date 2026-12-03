@@ -51,10 +51,11 @@ def test_registry_keeps_the_two_verified_x_channels_untouched():
     timeline = registry["actions"]["search_x_timeline"]["channels"]
     assert timeline[0] == {
         "id": "x_timeline_browser",
-        "probe": "none",
+        "probe": "browser_login",
         "params": {"command_env": "AIR_BROWSER_CMD_X_TIMELINE",
                    "fallback_command_env": "AIR_BROWSER_CMD",
-                   "min_interval_ms": 5000},
+                   "min_interval_ms": 5000,
+                   "login_platform": "x"},
     }
 
 

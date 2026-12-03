@@ -187,6 +187,7 @@ try {
     detail: String((error && error.message) || error).slice(0, 200),
   }));
 }
+try { await task.finish({ keep: [] }); } catch (e) {}
 EOF
 )
 OUT=$(air_extract_json "$RAW")

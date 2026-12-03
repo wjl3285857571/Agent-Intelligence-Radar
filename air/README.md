@@ -44,8 +44,8 @@ python -m air distill 某本书.epub --insights            # 再加一份洞察�
 | `faster-whisper` | 可选 | 本地语音转写（`local_asr` 通道） | `pip install -r requirements-optional.txt` |
 | `SUPADATA_API_KEY` / `GROQ_API_KEY` | 音视频主取料/转写凭据（非可选插件） | 视频字幕/转录与音频转写 | 统一写入 `~/.config/air/config.toml` 的 `[credentials]` 段 |
 
-> **不需要 `pip install -e .`**：本仓库没有 `pyproject.toml` / `setup.py`。`air/`、`everything_distill/`
-> 就在仓库根目录，**在仓库根目录**直接 `python -m air ...` 就能跑。
+> **安装方式二选一**：`pip install -e .`（仓库有 `pyproject.toml`，会装出 `air` 命令），或者不装、
+> 直接**在仓库根目录**跑 `python -m air ...`——`air/`、`everything_distill/` 就在仓库根目录。
 > 只用文本类来源（RSS、网页、arXiv、本地文件）时不装 `yt-dlp` / `ffmpeg` 也能跑。
 
 ### 第 2 步：配置蒸馏模型（三个变量，最短两个）
@@ -235,7 +235,7 @@ runs/distill-YYYYmmdd-HHMM/
 | `search_bilibili` / `bilibili_search` | B 站 | 免登录（游客 cookie 自取） | 纯 HTTP | 可用 |
 | `search_github` / `github_rest` | GitHub | 免登录（`GITHUB_TOKEN` 仅声明、可提额，不配也能跑） | 纯 HTTP | 可用（匿名配额 10 次/分） |
 | `search_weibo` / `weibo_guest` | 微博 | 免登录（移动端游客态） | 浏览器桥 | 可用（拦截优先、DOM 兜底） |
-| `search_xhs` / `xhs_browser` | 小红书 | 免登录（游客态实测有结果；平台可能限流） | 浏览器桥 | 可用（需自备桥） |
+| `search_xhs` / `xhs_browser` | 小红书 | 需要浏览器登录态 | 浏览器桥 | 可用（2026-12-03 登录态实测：5 条笔记）；未登录报 `NEED_CREDENTIAL` |
 | `search_douyin` / `douyin_ego` | 抖音 | 需要浏览器登录态 | 浏览器桥 | 可用（主路，拦截页面自发搜索响应） |
 | `search_douyin` / `douyin_browser` | 抖音 | 需要浏览器登录态 | 浏览器桥 | 可用（兜底，渲染后 DOM） |
 | `search_x_timeline` / `x_timeline_browser` | X 订阅源时间线 | 需要浏览器登录态 | 浏览器桥 | 可用（需登录） |
@@ -265,6 +265,13 @@ runs/distill-YYYYmmdd-HHMM/
 | `fetch_v2ex` / `v2ex_direct` | V2EX | 免登录 | 纯 HTTP（官方 API） | 可用（主路） |
 | `fetch_v2ex` / `v2ex_proxy` | V2EX | 免登录 | 纯 HTTP（`r.jina.ai` 代理） | 兜底（直连被挑战/限流时自动落回） |
 | `fetch_podcast` / `xiaoyuzhou_http` | 小宇宙单集/播客页 | 免登录 | 纯 HTTP（SSR `__NEXT_DATA__`） | 可用（单集详情 + 首屏列表）；**分页不支持（需登录）**（见下） |
+| `search_linkedin` / `linkedin_jobs_http` | LinkedIn 职位搜索 | 免登录（匿名 HTTP） | 纯 HTTP | 可用（2026-12-04 实测：`python` 返回 60 个职位卡）；匿名限流约 10 秒 1 次，通道已限速 + 429 退避重试；被送 `/authwall` 报 `NEED_CREDENTIAL` |
+| `fetch_linkedin_job` / `linkedin_job_http` | LinkedIn 职位详情 | 免登录（匿名 HTTP） | 纯 HTTP | 可用（2026-12-04 实测：职位正文 5224 字符） |
+| `search_facebook` / `facebook_search_browser` | Facebook 公开目录搜索 | 免登录（游客态） | 浏览器桥（`AIR_BROWSER_CMD_FACEBOOK_SEARCH`） | 可用（2026-12-04 实测：`python developer` 返回 5 个公开用户/主页）；**只搜人和主页，帖子搜索要登录 → 记 `upstream_broken`** |
+| `fetch_facebook_page` / `facebook_page_browser` | Facebook 公开主页 | 免登录（游客态） | 浏览器桥（`AIR_BROWSER_CMD_FACEBOOK_PAGE`） | 可用（2026-12-04 实测：主页正文 800 字符）；单条帖子永久链接对游客不可见 → `NEED_CREDENTIAL` |
+| `fetch_instagram_page` / `instagram_page_browser` | Instagram 公开帖子/主页 | 免登录（游客态） | 浏览器桥（`AIR_BROWSER_CMD_INSTAGRAM_PAGE`） | 可用（2026-12-04 实测：帖子正文 889 字符 + `og:description` 点赞/评论数）；**搜索没有公开入口（tag 页 / topsearch 全 404）→ 不注册 `search_instagram`** |
+| `search_boss` / `boss_search_browser` | BOSS 直聘搜索 | **需要浏览器登录态**（游客 302 到 `/web/user/`，搜索接口无会话只回 `code:37`） | 浏览器桥（`AIR_BROWSER_CMD_BOSS_SEARCH`） | 可用（2026-12-04 登录态实测：3 条候选，薪资为真实 `salaryDesc`）；未登录报 `NEED_CREDENTIAL` |
+| `fetch_boss_job` / `boss_job_browser` | BOSS 直聘职位详情 | **需要浏览器登录态** | 浏览器桥（`AIR_BROWSER_CMD_BOSS_JOB`） | 可用（2026-12-04 登录态实测：职位名/公司/薪资/地点/正文齐全）；被重定向出 `/job_detail/` 时报 `job_page_not_found`，不吐首页卡片字段 |
 
 ### 登录态搜索通道（知乎 / 雪球 / Reddit）的使用前提
 
@@ -301,10 +308,9 @@ Reddit「artificial intelligence」8 条，都是真实结果而不是空壳。
 |---|---|
 | 小宇宙搜索 | 未实现（网页无 `/search` 路由，实测无该接口） |
 | 小宇宙列表翻页 | **分页不支持（需登录）**：匿名分页接口 `POST api.xiaoyuzhoufm.com/v1/episode/list` 实测 HTTP 401，页面 SSR 既不带 `cursor`/`loadMoreKey` 也不认 `?page=N`（2026-12-03 分页探针，3 次出站）。要翻页只能用户自带 access token，本仓不实现，也不假装能翻：请求第 2 页会**在发请求之前**被拒绝为 `INPUT_ERROR: pagination_unsupported`（0 出站）；首屏差额由 `episodes_missing` / `episodes_truncated` 如实标注 |
-| LinkedIn | **仅调研笔记**（风控与条款风险高，未注册通道） |
-| BOSS 直聘 | **仅调研笔记**（同上） |
-| Facebook | **仅调研笔记**（同上） |
-| Instagram | **仅调研笔记**（同上） |
+| BOSS 直聘 | **需要登录态**：详情页与搜索页游客态一律 302 到 `/web/user/`，搜索接口无会话只回 `code:37`（2026-12-04 实测）→ 已注册 `search_boss` / `fetch_boss_job`，探针 `browser_login`，未登录报 `NEED_CREDENTIAL`；登录后两条均已端到端实测取数 |
+| Instagram 搜索 | **没有公开入口**：`/explore/tags/<tag>/` 对游客 `net::ERR_HTTP_RESPONSE_CODE_FAILURE`（纯 HTTP 只有 615 KB JS 壳），`/web/search/topsearch/` 与 `/api/v1/web/search/topsearch/` 均 HTTP 404（2026-12-04）→ 只注册读取通道 |
+| Facebook 帖子搜索 | **需要登录**：`/search/top?q=` 游客态 `Not Found`，`/xxx/posts/<id>` 报「内容暂时无法显示」→ 只注册公开目录搜索 |
 
 > 「需要登录？」一栏只有三种取值（免登录 / 需要浏览器登录态 / 需要 API key），唯一的例外是凭据探针那一行（它需要的是已存的钥匙串记录）。
 > 现状一栏的依据是各批真跑记录与注册表里的实测备注（README 后半的「实现细节」逐条写了
@@ -354,13 +360,18 @@ Reddit「artificial intelligence」8 条，都是真实结果而不是空壳。
 
 | 模式 | 登录态从哪来 | 装什么 |
 |---|---|---|
-| `playwright`（默认） | AIR 专属 profile（`~/.air/browser-profile`），登录一次长期复用，不影响日常浏览器 | `pip install playwright && playwright install chromium` |
+| `playwright`（默认） | AIR 专属 profile（`~/.air/browser-profiles/<平台>`，每平台一个，互不覆盖），登录一次长期复用，不影响日常浏览器 | `pip install playwright && playwright install chromium` |
 | `cdp` | 接管你自己已登录的浏览器（`--remote-debugging-port=9222`） | 同上（CDP 也由 Playwright 驱动） |
 
 ```bash
 python -m air login zhihu                        # 1 专属浏览器 / 2 接管已登录 / 3 为什么不做 cookie 导入
 export AIR_BRIDGE_CMD="$(python -m air.bridge command)"   # 按三级优先算出来的桥命令
 ```
+
+**`air login` 分两种模式**（按平台有没有登录检测判据）：X / 小红书 / 抖音有自动判据，
+已登录直接返回、未登录才开有头窗口每 2 秒测一次；知乎 / 雪球 / Reddit / 微博 / B 站 /
+GitHub 走「打开登录页 + 等你自己确认」（不自动判断）。登录要求、判据、失效处理的完整
+18 平台表见 [`docs/channel-status.md`](../docs/channel-status.md) 的「阶段 D」。
 
 解析顺序：`AIR_BRIDGE_CMD` / `AIR_BRIDGE_BIN` → `~/.config/air/config.toml` 的 `[browser]`
 （`mode` / `profile` / `cdp_url` / `channel`）→ 默认 `playwright`。配置模板见
@@ -880,7 +891,7 @@ export AIR_BROWSER_CMD_ZHIHU_SEARCH="bash examples/browser_bridge/account_search
   使用前提见上面「登录态搜索通道的使用前提」一节。
   桥命令没配时现在直接报 `NEED_CONFIG` 并点名该设的变量，**不会**再假装没登录
   （2026-12-03 修复；此前误报 `NEED_CREDENTIAL` 是已知问题）。
-- 小宇宙 / LinkedIn / BOSS / Facebook / Instagram 仅保留调研记录，未注册通道。
+- 小宇宙搜索与翻页仍只有调研记录，未注册通道；LinkedIn / Facebook / Instagram 已按「公开层优先」注册（见上表，搜索层做不到的如实记 `upstream_broken`）；BOSS 直聘两条通道要求登录态，`air login boss` 之后已在登录态下实测取数（2026-12-04）。
 
 ### Browser-session channels prerequisite
 

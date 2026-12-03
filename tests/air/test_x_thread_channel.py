@@ -155,7 +155,8 @@ def test_registry_puts_the_thread_channel_before_the_mirror_chain():
     assert params["max_requests"] and params["max_probe"]
     # 凭据零涉及：新通道既不声明 needs，也不挂需要凭据的探针。
     assert "needs" not in channels[0]
-    assert channels[0]["probe"] == "none"
+    # 卡 B：探针跑 syndication 主腿（免凭据公开接口）。
+    assert channels[0]["probe"] == "x_thread_syndication"
 
 
 def test_module_header_keeps_the_upstream_attribution():

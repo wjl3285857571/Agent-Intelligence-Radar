@@ -178,7 +178,7 @@ def test_registry_puts_the_direct_api_first_and_keeps_the_proxy_as_fallback():
     assert action["kind"] == "fetch"
     channels = action["channels"]
     assert [channel["id"] for channel in channels] == ["v2ex_direct", "v2ex_proxy"]
-    assert channels[0]["probe"] == "none"
+    assert channels[0]["probe"] == "v2ex_hot"
     assert channels[0]["params"]["min_interval_ms"] == 3000
     assert channels[1]["params"]["proxy_env"] == "AIR_V2EX_PROXY"
 

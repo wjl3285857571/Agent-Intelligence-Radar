@@ -168,6 +168,7 @@ try {
     detail: String((error && error.message) || error).slice(0, 200),
   }));
 }
+try { await task.finish({ keep: [] }); } catch (e) {}
 EOF
 RAW=$(cat "$TMP_OUT")
 rm -f "$TMP_OUT"

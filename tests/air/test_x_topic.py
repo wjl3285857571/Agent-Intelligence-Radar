@@ -338,7 +338,7 @@ def test_registry_adds_the_x_topic_channel_without_touching_other_actions():
     assert spec["kind"] == "discover"
     assert spec["channels"] == [{
         "id": "x_topic_ego",
-        "probe": "none",
+        "probe": "browser_login",
         "params": {
             "command_env": "AIR_BROWSER_CMD_X_TOPIC",
             "fallback_command_env": "AIR_BROWSER_CMD",
@@ -346,6 +346,7 @@ def test_registry_adds_the_x_topic_channel_without_touching_other_actions():
             "max_per_minute": 6,
             "max_pages": 3,
             "timeout_s": 60,
+            "login_platform": "x",
         },
     }]
     # Every pre-existing action keeps its exact shape.

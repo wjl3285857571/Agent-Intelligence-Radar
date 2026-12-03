@@ -10,6 +10,19 @@ import urllib.request
 DEFAULT_X_URL = "https://x.com/ai_jacksaku/status/2124807056117178682"
 
 
+class ProbeError(Exception):
+    """A probe failure that carries AIR's error taxonomy tag.
+
+    ``doctor`` classifies probe failures through ``errors.classify``; a plain
+    ``ValueError`` would be reported as ``INPUT_ERROR`` (wrong: the input was
+    fine, the upstream or the config was not), so probes raise this instead.
+    """
+
+    def __init__(self, detail, error_class):
+        self.error_class = error_class
+        super().__init__(detail)
+
+
 def _request(url, timeout):
     request = urllib.request.Request(url, headers={"User-Agent": "AIR-doctor/1.0"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -129,6 +142,335 @@ def _x_auth_probe(timeout, channel):
     return True, "X credential probe succeeded"
 
 
+def _http_get(url, timeout, *, headers=None):
+    """GET ``url`` and return the body; HTTP errors surface as exceptions.
+
+    Every probe below is anonymous: no cookie, no Authorization header, nothing
+    read from the credential store.
+    """
+    request = urllib.request.Request(url, headers=headers or {"User-Agent": "AIR-doctor/1.0"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def generic_http(timeout, channel):
+    """read_web / generic_http: one public page in, extractable text out."""
+    from .pipeline import _read_web
+
+    url = os.environ.get("AIR_PROBE_WEB_URL", "https://example.com")
+    result = _read_web(url, {"timeout_s": timeout})
+    text = (result or {}).get("text", "")
+    if not text.strip():
+        raise ProbeError("generic_http probe extracted no text", "EMPTY_RESULT")
+    return True, f"{url} returned {len(text)} characters of text"
+
+
+def github_rate_limit(timeout, channel):
+    """search_github / github_rest: anonymous REST quota endpoint answers."""
+    base = channel.get("params", {}).get("api_base", "https://api.github.com")
+    payload = json.loads(_http_get(f"{base}/rate_limit", timeout, headers={
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "AIR-doctor/1.0",
+    }))
+    search = (payload.get("resources") or {}).get("search")
+    if not isinstance(search, dict) or "remaining" not in search:
+        raise ProbeError("GitHub rate_limit probe returned no search quota", "UPSTREAM_BROKEN")
+    return True, f"anonymous REST quota readable (search remaining={search['remaining']})"
+
+
+def v2ex_hot(timeout, channel):
+    """fetch_v2ex / v2ex_direct: the official public API answers with topics."""
+    payload = json.loads(_http_get("https://www.v2ex.com/api/topics/hot.json", timeout))
+    topics = payload if isinstance(payload, list) else []
+    if not any(isinstance(item, dict) and item.get("id") for item in topics):
+        raise ProbeError("V2EX hot.json probe returned no topic", "EMPTY_RESULT")
+    return True, f"hot.json returned {len(topics)} topics"
+
+
+def v2ex_proxy_hot(timeout, channel):
+    """fetch_v2ex / v2ex_proxy: the reader proxy still relays the public API."""
+    from .fetch.v2ex import _extract_json, _proxy_for
+
+    proxy = _proxy_for(dict(channel.get("params", {})))
+    body = _http_get(f"{proxy}https://www.v2ex.com/api/topics/hot.json", timeout,
+                     headers={"User-Agent": "Mozilla/5.0 AIR/1.0"})
+    # ``_extract_json`` already parses; keep tolerating a str in case it changes.
+    topics = _extract_json(body.decode("utf-8", errors="replace"))
+    if isinstance(topics, (str, bytes)):
+        topics = json.loads(topics)
+    if not isinstance(topics, list) or not any(
+            isinstance(item, dict) and item.get("id") for item in topics):
+        raise ProbeError("V2EX proxy probe returned no topic", "EMPTY_RESULT")
+    return True, f"proxy returned {len(topics)} topics"
+
+
+def xiaoyuzhou_episode(timeout, channel):
+    """fetch_podcast / xiaoyuzhou_http: the anonymous SSR page carries data."""
+    url = os.environ.get(
+        "AIR_PROBE_XIAOYUZHOU_URL",
+        "https://www.xiaoyuzhoufm.com/episode/606c5b5b3f9959311fbfa128")
+    page = _http_get(url, timeout, headers={"User-Agent": "Mozilla/5.0 AIR/1.0"})
+    html = page.decode("utf-8", errors="replace")
+    if "__NEXT_DATA__" not in html:
+        raise ProbeError("Xiaoyuzhou probe returned a page without __NEXT_DATA__", "UPSTREAM_BROKEN")
+    if "episode" not in html:
+        raise ProbeError("Xiaoyuzhou probe page carries no episode payload", "UPSTREAM_BROKEN")
+    return True, f"SSR page returned {len(page)} bytes with an episode payload"
+
+
+def _bridge_configured(channel_id):
+    """True when that channel's browser-bridge command resolves (env or config)."""
+    from .registry import load_registry
+
+    for action in load_registry()["actions"].values():
+        for channel in action["channels"]:
+            if channel["id"] == channel_id:
+                try:
+                    bridge_command(0, channel)
+                except ProbeError:
+                    return False
+                return True
+    return False
+
+
+def _weibo_visitor_wall(reason):
+    """Guest HTTP hit Sina's visitor wall: a fallback verdict, not a dead channel.
+
+    A browser channel solves the visitor cookie silently, so the honest verdict
+    depends on whether that fallback is configured: with it the action still
+    fetches (走浏览器兜底), without it the channel genuinely needs a credential.
+    """
+    if _bridge_configured("weibo_detail"):
+        return True, (f"{reason}; fallback channel weibo_detail is configured "
+                      "(走浏览器兜底)")
+    raise ProbeError(f"{reason}; no browser bridge is configured for weibo_detail "
+                     "(set AIR_BROWSER_CMD_WEIBO_DETAIL)", "NEED_CREDENTIAL")
+
+
+def weibo_http_status(timeout, channel):
+    """fetch_weibo / weibo_http: plain HTTP read of a status page.
+
+    The mobile status page is a JS app behind Sina's visitor wall: as a guest
+    the server answers with the "Sina Visitor System" shell (or bounces to it).
+    That is a credential wall, not a health signal — the probe says so with
+    NEED_CREDENTIAL instead of quietly reporting an empty page as fine.
+    """
+    url = os.environ.get("AIR_PROBE_WEIBO_URL", "https://m.weibo.cn/status/5372071463881017")
+    try:
+        body = _http_get(url, timeout, headers={"User-Agent": "Mozilla/5.0 AIR/1.0"})
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403, 418):
+            return _weibo_visitor_wall(f"weibo answered HTTP {exc.code} to a guest read")
+        raise
+    text = body.decode("utf-8", errors="replace")
+    if "Sina Visitor System" in text or "visitor/visitor" in text:
+        return _weibo_visitor_wall("plain HTTP guest read hit the Sina visitor wall")
+    return True, f"plain HTTP status page returned {len(body)} bytes"
+
+
+def ytdlp_subtitle(timeout, channel):
+    """fetch_subtitle / ytdlp_subtitle: yt-dlp lists the video's subtitles."""
+    import shutil
+    import subprocess
+
+    executable = shutil.which("yt-dlp") or "/opt/homebrew/bin/yt-dlp"
+    url = os.environ.get("AIR_PROBE_YTDLP_URL",
+                         "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    result = subprocess.run(
+        [executable, url, "--skip-download", "--list-subs", "--no-warnings"],
+        capture_output=True, text=True, timeout=max(timeout, 30),
+    )
+    if result.returncode != 0:
+        raise ProbeError(f"yt-dlp --list-subs failed: {result.stderr.strip()[-200:]}",
+                     "UPSTREAM_BROKEN")
+    if "Available subtitles for" not in result.stdout:
+        raise ProbeError("yt-dlp listed no subtitles for the probe video", "EMPTY_RESULT")
+    # 只数语言行：表头（Language Name Formats）、[info] 行与格式列都不算轨道。
+    languages = [first for first in
+                 (line.split()[0] for line in result.stdout.splitlines()
+                  if line.strip() and not line.startswith(("[", "Language")))
+                 if _LANGUAGE_CODE.match(first)]
+    return True, f"yt-dlp listed {len(languages)} subtitle tracks"
+
+
+# 浏览器通道的探针：只验证「桥命令配置好了、指向的文件真的存在」，不启动浏览器。
+# 每次 doctor 都开 5 个浏览器页面既不安全（风控、限速）也超出 doctor 的 10 秒
+# 预算；上游能否真取到数由 docs/channel-status.md 的端到端实测记录背书。
+_LANGUAGE_CODE = __import__("re").compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+
+_BRIDGE_CHANNELS = {
+    "zhihu_guest": "zhihu_guest.sh",
+    "zhihu_search": "account_search.sh",
+    "xueqiu_search": "account_search.sh",
+    "reddit_search": "account_search.sh",
+    "weibo_guest": "weibo_guest.sh",
+    "weibo_detail": "weibo_detail.sh",
+    "x_browser": "x_post.sh",
+    "x_timeline_browser": "x_timeline.sh",
+    "x_topic_ego": "x_search_session.sh",
+    "xhs_browser": "keyword_search.sh",
+    "douyin_ego": "douyin_session.sh",
+    "douyin_browser": "keyword_search.sh",
+    "douyin_detail": "douyin_detail.sh",
+    "facebook_search_browser": "facebook_guest.sh",
+    "facebook_page_browser": "facebook_guest.sh",
+    "instagram_page_browser": "instagram_guest.sh",
+    "boss_search_browser": "boss_search.sh",
+    "boss_job_browser": "boss_job.sh",
+}
+
+
+def bridge_command(timeout, channel):
+    """Browser-bridge channels: the configured bridge command resolves to a file."""
+    import shlex
+
+    params = channel.get("params", {})
+    env_name = params.get("command_env") or "AIR_BROWSER_CMD"
+    fallback = params.get("fallback_command_env")
+    raw = os.environ.get(env_name) or (os.environ.get(fallback) if fallback else None)
+    hint = f"{env_name}（或通用 {fallback}）" if fallback and fallback != env_name else env_name
+    if not raw:
+        raise ProbeError(f"未配置浏览器桥，请设置 {hint}"
+                         f"（示例：bash examples/browser_bridge/"
+                         f"{_BRIDGE_CHANNELS.get(channel.get('id'), '<通道>.sh')}）",
+                         "NEED_CONFIG")
+    command = shlex.split(raw)
+    script = next((item for item in command if item.endswith(".sh") or "/" in item), None)
+    if script is not None:
+        from pathlib import Path
+
+        path = Path(script).expanduser()
+        if not path.exists():
+            raise ProbeError(f"{env_name} 指向的脚本不存在：{script}", "NEED_CONFIG")
+        return True, (f"桥已配置（{env_name} → {path.name}）；"
+                      "上游取数见 docs/channel-status.md 的端到端实测记录，探针不启动浏览器")
+    import shutil
+
+    if shutil.which(command[0]) is None:
+        raise ProbeError(f"{env_name} 的首个可执行项不在 PATH 上：{command[0]}", "NEED_CONFIG")
+    return True, (f"桥已配置（{env_name} → {command[0]}）；"
+                  "上游取数见 docs/channel-status.md 的端到端实测记录，探针不启动浏览器")
+
+
+def browser_login(timeout, channel):
+    """登录态浏览器通道：通道命令能解析 + 该平台登录态可用。
+
+    两道检查，缺一不可 —— 只验桥、不验平台，doctor 会在「桥配好了但这个平台没登录」
+    时报 ok，而通道实际只会拿到 NEED_CREDENTIAL。
+
+    登录检测走 :func:`air.browser.session.checked_or_cached`：现场跑一次
+    ``is_logged_in``（预算内），跑不成（超时 / 桥抖）才回落到 24 小时内的缓存，
+    并**在 detail 里写明是缓存**。检测结果按平台缓存在 profile 目录，一次 doctor
+    里 x 的四条通道只开一次页面，不反复刷新招风控。
+    """
+    from .fetch.browser import BrowserFetchError, _command
+
+    params = channel.get("params", {}) or {}
+    try:
+        _command(params)
+    except BrowserFetchError as exc:
+        raise ProbeError(exc.reason, exc.error_class) from None
+
+    platform = params.get("login_platform")
+    if not platform:
+        return True, "桥已配置（该通道未声明 login_platform，跳过登录检测）"
+
+    from .browser.session import checked_or_cached
+
+    status = checked_or_cached(platform, timeout=timeout)
+    if status.logged_in:
+        return True, f"{platform}：{status.detail}；检测于 {status.checked_at}"
+    if status.checked:
+        # 检测跑成了，结论就是「没登录」：这是缺凭据，不是上游坏。
+        raise ProbeError(
+            f"{platform}：{status.detail}（登录入口：air login {platform}）",
+            "NEED_CREDENTIAL")
+    if status.error_class in {"NEED_CONFIG", "NEED_CREDENTIAL"}:
+        raise ProbeError(
+            f"{platform}：{status.detail}"
+            f"（登录入口：air login {platform}）", status.error_class)
+    raise ProbeError(
+        f"{platform}：登录态没测成 —— {status.error_class}：{status.detail}",
+        status.error_class or "UPSTREAM_BROKEN")
+
+
+def _linkedin_probe_cards(timeout, channel):
+    """探针共用的一次搜索：``air doctor`` 会并行跑两条 LinkedIn 探针，
+    各搜一次就变成 3 个请求同时打过去 —— 实测会被 429。这里用进程内缓存 +
+    锁把两条探针串起来：整个 doctor 轮次只搜一次，第二次直接复用。"""
+    import time
+
+    from .fetch.linkedin import SEARCH_BASE, LinkedInError, _open, parse_search_cards
+
+    with _LINKEDIN_PROBE_LOCK:
+        fresh = (_LINKEDIN_PROBE_CACHE["cards"]
+                 and time.monotonic() - _LINKEDIN_PROBE_CACHE["at"] < 60)
+        if fresh:
+            return _LINKEDIN_PROBE_CACHE["cards"]
+        query = os.environ.get("AIR_PROBE_LINKEDIN_QUERY", "python")
+        location = channel.get("params", {}).get("location", "Worldwide")
+        url = (f"{SEARCH_BASE}?keywords={urllib.parse.quote(query)}"
+               f"&location={urllib.parse.quote(location)}")
+        try:
+            _final_url, page = _open(url, float(timeout))
+        except LinkedInError as exc:
+            raise ProbeError(str(exc), exc.error_class) from None
+        cards = parse_search_cards(page)
+        if not cards:
+            raise ProbeError("LinkedIn search page returned no job cards", "UPSTREAM_BROKEN")
+        _LINKEDIN_PROBE_CACHE.update(at=time.monotonic(), cards=cards)
+        return cards
+
+
+_LINKEDIN_PROBE_LOCK = __import__("threading").RLock()
+_LINKEDIN_PROBE_CACHE = {"at": 0.0, "cards": []}
+
+
+def linkedin_jobs_http(timeout, channel):
+    """search_linkedin / linkedin_jobs_http：公开职位搜索页仍返回职位卡。"""
+    cards = _linkedin_probe_cards(timeout, channel)
+    return True, f"public jobs search returned {len(cards)} job cards"
+
+
+def linkedin_job_http(timeout, channel):
+    """fetch_linkedin_job / linkedin_job_http：搜索页首条职位详情仍可读。"""
+    from .fetch.linkedin import LinkedInError, _open, parse_job_page
+
+    with _LINKEDIN_PROBE_LOCK:
+        cards = _linkedin_probe_cards(timeout, channel)
+        try:
+            _job_url, job_page = _open(cards[0]["url"], float(timeout))
+        except LinkedInError as exc:
+            raise ProbeError(str(exc), exc.error_class) from None
+    parsed = parse_job_page(job_page)
+    if parsed is None or not parsed["text"]:
+        raise ProbeError("LinkedIn job page carried no description", "UPSTREAM_BROKEN")
+    return True, (f"public job page {cards[0]['id']} returned "
+                  f"{len(parsed['text'])} characters of description")
+
+
+def x_thread_syndication(timeout, channel):
+    """fetch_x_post / x_thread：免登录 syndication 主腿能取到帖子正文。
+
+    x_thread 的整条链是「syndication JSON → 状态页 HTML 补全」。探针只跑第一腿：
+    它是免凭据的公开接口，返回带正文的 JSON 就说明这条链的入口还活着；长文补全
+    依赖页面结构，由 ``docs/channel-status.md`` 的端到端记录背书。
+    """
+    from .fetch.x_thread import XThreadTransport
+
+    post_id = os.environ.get("AIR_PROBE_X_POST_ID", "2127439289357369854")
+    transport = XThreadTransport(timeout_s=max(float(timeout), 10.0))
+    payload = transport.get_json(post_id)
+    if payload is None:
+        raise ProbeError("syndication transport failed", "UPSTREAM_BROKEN")
+    if "__status" in payload:
+        raise ProbeError(f"syndication answered {payload['__status']}", "UPSTREAM_BROKEN")
+    text = str(payload.get("text") or "")
+    if not text:
+        raise ProbeError("syndication payload carries no text", "EMPTY_RESULT")
+    return True, f"syndication returned post {post_id} with {len(text)} characters"
+
+
 def rss_http(timeout, channel):
     request = urllib.request.Request(
         "https://hnrss.org/frontpage", headers={"User-Agent": "Mozilla/5.0 AIR/1.0"})
@@ -139,8 +481,271 @@ def rss_http(timeout, channel):
     return True, "RSS feed returned XML"
 
 
+def _v3_params(channel, timeout, **extra):
+    """公开 API 探针共用的参数合并：注册表 params + 探针超时 + 覆盖项。"""
+    return {**dict(channel.get("params", {})), "timeout_s": timeout, **extra}
+
+
+def hn_algolia(timeout, channel):
+    """search_hackernews / hn_algolia：Algolia 公开搜索仍返回 story 命中。"""
+    from .discover.hackernews import _search
+
+    query = os.environ.get("AIR_PROBE_HN_QUERY", "test")
+    hits = _search(_v3_params(channel, timeout), query)
+    if not any(isinstance(hit, dict) and hit.get("objectID") for hit in hits):
+        raise ProbeError("Algolia search returned no story hit", "EMPTY_RESULT")
+    return True, f"Algolia search returned {len(hits)} story hits"
+
+
+def hn_firebase_item(timeout, channel):
+    """fetch_hn_item / hn_firebase_item：Firebase item 端点仍返回帖子。"""
+    from .fetch.hackernews import fetch_hackernews_item
+
+    item_id = os.environ.get("AIR_PROBE_HN_ITEM_ID", "1")
+    result = fetch_hackernews_item(f"https://news.ycombinator.com/item?id={item_id}",
+                                   _v3_params(channel, timeout, max_comments=1))
+    return True, (f"item {item_id} returned {len(result['text'])} characters "
+                  f"({result['comments_used']} comment(s))")
+
+
+def arxiv_search(timeout, channel):
+    """search_arxiv / arxiv_search：官方 Atom 搜索仍返回 entry。"""
+    from .discover.arxiv import _search
+
+    query = os.environ.get("AIR_PROBE_ARXIV_QUERY", "electron")
+    papers = _search(_v3_params(channel, timeout, max_results=2), query)
+    return True, f"arXiv Atom search returned {len(papers)} papers"
+
+
+def arxiv_paper(timeout, channel):
+    """fetch_arxiv_paper / arxiv_paper：单篇 Atom entry 仍带摘要。"""
+    from .fetch.arxiv import fetch_arxiv_paper
+
+    url = os.environ.get("AIR_PROBE_ARXIV_URL", "https://arxiv.org/abs/2312.10793")
+    result = fetch_arxiv_paper(url, _v3_params(channel, timeout))
+    if not result["text"].strip():
+        raise ProbeError("arXiv entry carried no text", "EMPTY_RESULT")
+    return True, (f"{result['paper_id']} returned {len(result['text'])} characters "
+                  f"({result['text_source']})")
+
+
+_S2_PROBE_LOCK = __import__("threading").RLock()
+_S2_PROBE_CACHE = {"at": 0.0, "rows": [], "error": None}
+
+
+def _s2_probe_rows(timeout, channel):
+    """两条 S2 探针共用一次搜索：整个 doctor 轮次只花一次配额。
+
+    失败也缓存：第一条探针 429 之后，第二条不再重复打三次请求，而是直接把
+    同一个结论报出来 —— 匿名池已经明确拒绝，再试只是浪费配额。
+    """
+    import time
+
+    from .fetch.semanticscholar import SemanticScholarError, search_payload
+
+    with _S2_PROBE_LOCK:
+        if _S2_PROBE_CACHE["at"] and time.monotonic() - _S2_PROBE_CACHE["at"] < 120:
+            if _S2_PROBE_CACHE["error"] is not None:
+                raise _S2_PROBE_CACHE["error"]
+            return _S2_PROBE_CACHE["rows"]
+        query = os.environ.get("AIR_PROBE_S2_QUERY", "large language model")
+        try:
+            rows = search_payload(query, _v3_params(channel, timeout, page_size=3))
+        except SemanticScholarError as exc:
+            failure = ProbeError(str(exc), exc.error_class)
+            _S2_PROBE_CACHE.update(at=time.monotonic(), rows=[], error=failure)
+            raise failure from None
+        if not any(isinstance(row, dict) and row.get("paperId") for row in rows):
+            failure = ProbeError("Semantic Scholar search returned no paper", "EMPTY_RESULT")
+            _S2_PROBE_CACHE.update(at=time.monotonic(), rows=[], error=failure)
+            raise failure
+        _S2_PROBE_CACHE.update(at=time.monotonic(), rows=rows, error=None)
+        return rows
+
+
+def semantic_scholar_search(timeout, channel):
+    """search_semantic_scholar / s2_search：匿名搜索仍返回论文（限流时如实报）。"""
+    rows = _s2_probe_rows(timeout, channel)
+    return True, f"Semantic Scholar search returned {len(rows)} papers"
+
+
+def semantic_scholar_paper(timeout, channel):
+    """fetch_semantic_scholar_paper / s2_paper：单篇详情仍带元数据。"""
+    from .fetch.semanticscholar import paper_payload
+
+    rows = _s2_probe_rows(timeout, channel)
+    paper_id = str(rows[0]["paperId"])
+    paper = paper_payload(paper_id, _v3_params(channel, timeout))
+    return True, f"paper {paper_id} returned title {str(paper.get('title') or '')[:40]!r}"
+
+
+_BSKY_PROBE_LOCK = __import__("threading").RLock()
+_BSKY_PROBE_CACHE = {"at": 0.0, "posts": []}
+
+
+def _bsky_probe_posts(timeout, channel):
+    import time
+
+    with _BSKY_PROBE_LOCK:
+        if _BSKY_PROBE_CACHE["posts"] and time.monotonic() - _BSKY_PROBE_CACHE["at"] < 120:
+            return _BSKY_PROBE_CACHE["posts"]
+        from .fetch.bluesky import search_payload
+
+        query = os.environ.get("AIR_PROBE_BSKY_QUERY", "langchain")
+        posts = search_payload(query, _v3_params(channel, timeout, page_size=3))
+        if not any(isinstance(post, dict) and post.get("uri") for post in posts):
+            raise ProbeError("Bluesky searchPosts returned no post", "EMPTY_RESULT")
+        _BSKY_PROBE_CACHE.update(at=time.monotonic(), posts=posts)
+        return posts
+
+
+def bluesky_search(timeout, channel):
+    """search_bluesky / bsky_search：AppView searchPosts 仍返回帖子。"""
+    posts = _bsky_probe_posts(timeout, channel)
+    return True, f"Bluesky searchPosts returned {len(posts)} posts"
+
+
+def bluesky_post(timeout, channel):
+    """fetch_bluesky_post / bsky_post：getPostThread 仍能读到正文。"""
+    from .fetch.bluesky import thread_payload
+
+    posts = _bsky_probe_posts(timeout, channel)
+    post = thread_payload(str(posts[0]["uri"]), _v3_params(channel, timeout))
+    record = post.get("record") if isinstance(post.get("record"), dict) else {}
+    text = str(record.get("text") or "").strip()
+    if not text:
+        raise ProbeError("Bluesky post carried no text", "EMPTY_RESULT")
+    return True, f"getPostThread returned {len(text)} characters of post text"
+
+
+# 浏览器桥平台（豆瓣 / 猎聘）的探针：真的跑一次上游（搜索一页 + 读一条结果），
+# 不只看「桥配置好了没有」。同一平台两条通道共用一次运行，整个 doctor 轮次
+# 每平台只开 2 个页面，不反复刷站招风控；失败结论也一并缓存。
+_DOUBAN_PROBE_LOCK = __import__("threading").RLock()
+_DOUBAN_PROBE_CACHE = {"at": 0.0, "rows": [], "error": None}
+
+_LIEPIN_PROBE_LOCK = __import__("threading").RLock()
+_LIEPIN_PROBE_CACHE = {"at": 0.0, "rows": [], "error": None}
+
+
+def _douban_probe_rows(timeout, channel):
+    import time
+
+    from .fetch.douban import DoubanError, search_douban
+
+    # 页面等待预算由通道 registry 的 timeout_s（90s）决定；doctor 传进来的
+    # 10 秒只是默认值，不参与这里的导航等待。
+    with _DOUBAN_PROBE_LOCK:
+        if _DOUBAN_PROBE_CACHE["at"] and time.monotonic() - _DOUBAN_PROBE_CACHE["at"] < 300:
+            if _DOUBAN_PROBE_CACHE["error"] is not None:
+                raise _DOUBAN_PROBE_CACHE["error"]
+            return _DOUBAN_PROBE_CACHE["rows"]
+        query = os.environ.get("AIR_PROBE_DOUBAN_QUERY", "肖申克的救赎")
+        try:
+            rows, _dropped, _channel = search_douban(query, 3)
+        except DoubanError as exc:
+            failure = ProbeError(str(exc), exc.error_class)
+            _DOUBAN_PROBE_CACHE.update(at=time.monotonic(), rows=[], error=failure)
+            raise failure from None
+        _DOUBAN_PROBE_CACHE.update(at=time.monotonic(), rows=rows, error=None)
+        return rows
+
+
+def douban_search(timeout, channel):
+    """search_douban / douban_search_browser：游客态搜索页仍返回书影音卡片。"""
+    rows = _douban_probe_rows(timeout, channel)
+    ratings = [str((row.metrics or {}).get("rating")) for row in rows
+               if (row.metrics or {}).get("rating")]
+    return True, (f"豆瓣搜索返回 {len(rows)} 条书影音结果"
+                  f"（评分原样：{'/'.join(ratings[:3]) or '无'}）")
+
+
+def douban_subject(timeout, channel):
+    """fetch_douban_subject / douban_subject_browser：条目页仍读到标题 + 评分。"""
+    from .fetch.douban import fetch_douban_subject
+
+    rows = _douban_probe_rows(timeout, channel)
+    url = rows[0].url
+    # 不走 _v3_params：它会把 doctor 的 10 秒预算写进 timeout_s，浏览器导航
+    # 一次就要几秒，多点几下必然超时。通道 registry 的 timeout_s（90s）才是
+    # 这里该用的预算。
+    result = fetch_douban_subject(url, dict(channel.get("params", {})))
+    if not result["text"].strip():
+        raise ProbeError("豆瓣条目页没有正文", "EMPTY_RESULT")
+    rating = result["rating"] if result["rating_available"] else "无评分"
+    return True, (f"{result['kind']} {url.rsplit('/', 2)[-2]} 返回正文 "
+                  f"{len(result['text'])} 字（评分 {rating}）")
+
+
+def _liepin_probe_rows(timeout, channel):
+    import time
+
+    from .fetch.liepin import LiepinError, search_liepin
+
+    with _LIEPIN_PROBE_LOCK:
+        if _LIEPIN_PROBE_CACHE["at"] and time.monotonic() - _LIEPIN_PROBE_CACHE["at"] < 300:
+            if _LIEPIN_PROBE_CACHE["error"] is not None:
+                raise _LIEPIN_PROBE_CACHE["error"]
+            return _LIEPIN_PROBE_CACHE["rows"]
+        query = os.environ.get("AIR_PROBE_LIEPIN_QUERY", "python")
+        try:
+            rows, _dropped, _channel = search_liepin(query, 3)
+        except LiepinError as exc:
+            failure = ProbeError(str(exc), exc.error_class)
+            _LIEPIN_PROBE_CACHE.update(at=time.monotonic(), rows=[], error=failure)
+            raise failure from None
+        _LIEPIN_PROBE_CACHE.update(at=time.monotonic(), rows=rows, error=None)
+        return rows
+
+
+def liepin_search(timeout, channel):
+    """search_liepin / liepin_search_browser：游客态搜索页仍渲染职位卡。"""
+    rows = _liepin_probe_rows(timeout, channel)
+    salaries = [str((row.metrics or {}).get("salary")) for row in rows
+                if (row.metrics or {}).get("salary")]
+    return True, (f"猎聘搜索返回 {len(rows)} 条职位"
+                  f"（薪资原样：{'/'.join(salaries[:3]) or '无'}）")
+
+
+def liepin_job(timeout, channel):
+    """fetch_liepin_job / liepin_job_browser：职位详情页仍读到 JD 正文。
+
+    搜索结果里混着「已暂停招聘」的职位（实测有），所以探针按顺序试前 3 条，
+    直到读到 JD 正文为止；全都读不到才如实报 EMPTY_RESULT。
+    """
+    from .fetch.liepin import LiepinError, fetch_liepin_job
+
+    rows = _liepin_probe_rows(timeout, channel)
+    last = None
+    for row in rows[:3]:
+        try:
+            result = fetch_liepin_job(row.url, dict(channel.get("params", {})))
+        except LiepinError as exc:
+            last = exc
+            # 登录墙 / 风控是页级结论：换下一条职位只会重复同样的等待，直接收手。
+            if exc.error_class in {"NEED_CREDENTIAL", "PLATFORM_BLOCKED", "NEED_CONFIG"}:
+                break
+            continue
+        salary = result["salary"] if result["salary_available"] else "薪资不可读"
+        return True, (f"职位 {result['job_id']} 返回 JD 正文 "
+                      f"{len(result['description'])} 字（薪资 {salary}）")
+    raise ProbeError(str(last or "猎聘搜索没有可用职位"), getattr(last, "error_class", "EMPTY_RESULT"))
+
+
 PROBES = {
     "x_status": x_status,
+    "generic_http": generic_http,
+    "github_rate_limit": github_rate_limit,
+    "v2ex_hot": v2ex_hot,
+    "v2ex_proxy_hot": v2ex_proxy_hot,
+    "xiaoyuzhou_episode": xiaoyuzhou_episode,
+    "weibo_http_status": weibo_http_status,
+    "ytdlp_subtitle": ytdlp_subtitle,
+    "bridge_command": bridge_command,
+    "browser_login": browser_login,
+    "x_thread_syndication": x_thread_syndication,
+    "linkedin_jobs_http": linkedin_jobs_http,
+    "linkedin_job_http": linkedin_job_http,
     "invidious_instances": invidious_instances,
     "ytdlp_version": ytdlp_version,
     "ytdlp_search": ytdlp_search,
@@ -148,4 +753,16 @@ PROBES = {
     "bilibili_spi": bilibili_spi,
     "rss_http": rss_http,
     "x_auth_probe": _x_auth_probe,
+    "hn_algolia": hn_algolia,
+    "hn_firebase_item": hn_firebase_item,
+    "arxiv_search": arxiv_search,
+    "arxiv_paper": arxiv_paper,
+    "semantic_scholar_search": semantic_scholar_search,
+    "semantic_scholar_paper": semantic_scholar_paper,
+    "bluesky_search": bluesky_search,
+    "bluesky_post": bluesky_post,
+    "douban_search": douban_search,
+    "douban_subject": douban_subject,
+    "liepin_search": liepin_search,
+    "liepin_job": liepin_job,
 }

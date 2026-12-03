@@ -69,10 +69,11 @@ def test_x_timeline_registry_contract_after_the_graphql_retirement():
     assert action["channels"] == [
         {
             "id": "x_timeline_browser",
-            "probe": "none",
+            "probe": "browser_login",
             "params": {"command_env": "AIR_BROWSER_CMD_X_TIMELINE",
                        "fallback_command_env": "AIR_BROWSER_CMD",
-                       "min_interval_ms": 5000},
+                       "min_interval_ms": 5000,
+                       "login_platform": "x"},
         },
     ]
 

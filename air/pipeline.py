@@ -23,22 +23,40 @@ from .common import (PlatformError, _TextExtractor, http_request_delta, http_req
                      note_http_request)
 from .config import (DEFAULT_DISTILL_BASE_URL, DISTILL_BASE_URL_ENV, DISTILL_MODEL_ENV,
                      resolve_distill_base_url, resolve_distill_model)
+from .discover.arxiv import search_arxiv
 from .discover.bilibili import search_bilibili
+from .discover.bluesky import search_bluesky
+from .discover.facebook import search_facebook
 from .discover.github import search_github
+from .discover.hackernews import search_hackernews
 from .discover.rss import discover_rss
+from .discover.semanticscholar import search_semantic_scholar
 from .discover.site_search import discover_douyin, discover_weibo, discover_xhs
 from .discover.x_topic import discover_x_topic
 from .discover.youtube import discover_youtube
 from .errors import classify
 from .fetchability import annotate, is_demoted, platform_fetchability
+from .fetch.arxiv import fetch_arxiv_paper, kind_for_arxiv
+from .fetch.bluesky import fetch_bluesky_post, kind_for_bluesky
 from .fetch.browser import browser_fetch
+from .fetch.douban import fetch_douban_subject, kind_for_douban, search_douban
 from .fetch.douyin import fetch_douyin_detail, kind_for_input as kind_for_douyin
+from .fetch.facebook import fetch_facebook_page, kind_for_facebook
+from .fetch.boss import fetch_boss_job, kind_for_boss, search_boss
+from .fetch.hackernews import fetch_hackernews_item, kind_for_hackernews
+from .fetch.instagram import fetch_instagram_page, kind_for_instagram
+from .fetch.liepin import fetch_liepin_job, kind_for_liepin, search_liepin
+from .fetch.linkedin import fetch_linkedin_job, search_linkedin_jobs
+from .fetch.linkedin import kind_for_linkedin
+from .fetch.maimai import fetch_maimai_post, kind_for_maimai, search_maimai
+from .fetch.semanticscholar import fetch_semanticscholar_paper, kind_for_semanticscholar
 from .fetch.v2ex import fetch_v2ex, fetch_v2ex_via_proxy
 from .fetch.v2ex import kind_for_input as kind_for_v2ex
 from .fetch.x_post import fetch_x_mirror
 from .fetch.x_thread import fetch_x_thread
 from .fetch.weibo import fetch_weibo_detail, fetch_weibo_http
 from .fetch.weibo import kind_for_input as kind_for_weibo
+from .fetch.xianyu import fetch_xianyu_item, kind_for_xianyu, search_xianyu
 from .fetch.xiaoyuzhou import fetch_podcast
 from .fetch.xiaoyuzhou import kind_for_url
 from .fetch.zhihu import fetch_zhihu
@@ -249,16 +267,22 @@ def _read_web(url, params):
 def _fetch_subtitle(url, params):
     executable = shutil.which("yt-dlp") or "/opt/homebrew/bin/yt-dlp"
     with tempfile.TemporaryDirectory(prefix="air-subtitle-") as directory:
+        # ``--sub-langs`` asks for three language tracks; YouTube can answer one
+        # of them with HTTP 429 while the others land fine, and yt-dlp then
+        # exits 1 even though usable subtitle files were written. Partial
+        # success is still success: keep ``check=False`` and judge by the files
+        # on disk (an empty directory is still an honest EMPTY_RESULT).
         result = subprocess.run([
             executable, url, "--skip-download", "--write-auto-subs",
             "--sub-langs", "en,zh-Hans,zh", "--sub-format", "vtt",
             "--extractor-args", "youtube:player_client=android",
             "--output", str(Path(directory) / "subtitle.%(ext)s"), "--no-warnings",
-        ], capture_output=True, text=True, timeout=params.get("timeout_s", 60), check=True)
-        del result
-        files = list(Path(directory).glob("*.vtt"))
+        ], capture_output=True, text=True, timeout=params.get("timeout_s", 60), check=False)
+        files = sorted(Path(directory).glob("*.vtt"))
         if not files:
-            raise PipelineError("no_subs_no_audio", "EMPTY_RESULT")
+            detail = (result.stderr or "").strip().splitlines()
+            reason = detail[-1][:200] if detail else "yt-dlp wrote no subtitle file"
+            raise PipelineError(f"no_subs_no_audio: {reason}", "EMPTY_RESULT")
         lines = []
         for line in files[0].read_text(encoding="utf-8", errors="replace").splitlines():
             if not line.strip() or line.strip() == "WEBVTT" or "-->" in line or line.strip().isdigit():
@@ -362,6 +386,37 @@ FETCH_ROUTES = (
      "callables": _weibo_channels, "raw_value": True},
     {"kind": "douyin", "matches": kind_for_douyin, "action": "fetch_douyin_detail",
      "callables": _single_channel("douyin_detail", fetch_douyin_detail), "raw_value": True},
+    {"kind": "linkedin", "matches": kind_for_linkedin, "action": "fetch_linkedin_job",
+     "callables": _single_channel("linkedin_job_http", fetch_linkedin_job), "raw_value": True},
+    {"kind": "facebook", "matches": kind_for_facebook, "action": "fetch_facebook_page",
+     "callables": _single_channel("facebook_page_browser", fetch_facebook_page),
+     "raw_value": True},
+    {"kind": "instagram", "matches": kind_for_instagram, "action": "fetch_instagram_page",
+     "callables": _single_channel("instagram_page_browser", fetch_instagram_page),
+     "raw_value": True},
+    {"kind": "boss", "matches": kind_for_boss, "action": "fetch_boss_job",
+     "callables": _single_channel("boss_job_browser", fetch_boss_job), "raw_value": True},
+    {"kind": "hackernews", "matches": kind_for_hackernews, "action": "fetch_hn_item",
+     "callables": _single_channel("hn_firebase_item", fetch_hackernews_item), "raw_value": True},
+    {"kind": "arxiv", "matches": kind_for_arxiv, "action": "fetch_arxiv_paper",
+     "callables": _single_channel("arxiv_paper", fetch_arxiv_paper), "raw_value": True},
+    {"kind": "semanticscholar", "matches": kind_for_semanticscholar,
+     "action": "fetch_semantic_scholar_paper",
+     "callables": _single_channel("s2_paper", fetch_semanticscholar_paper), "raw_value": True},
+    {"kind": "bluesky", "matches": kind_for_bluesky, "action": "fetch_bluesky_post",
+     "callables": _single_channel("bsky_post", fetch_bluesky_post), "raw_value": True},
+    # 豆瓣是「一类平台三种条目」（电影 / 图书 / 音乐），kind 只做路由名，
+    # 具体类型由 kind_for_douban 在通道里再分。
+    {"kind": "douban", "matches": lambda url: kind_for_douban(url) is not None,
+     "action": "fetch_douban_subject",
+     "callables": _single_channel("douban_subject_browser", fetch_douban_subject),
+     "raw_value": True},
+    {"kind": "liepin", "matches": kind_for_liepin, "action": "fetch_liepin_job",
+     "callables": _single_channel("liepin_job_browser", fetch_liepin_job), "raw_value": True},
+    {"kind": "xianyu", "matches": kind_for_xianyu, "action": "fetch_xianyu_item",
+     "callables": _single_channel("xianyu_item_browser", fetch_xianyu_item), "raw_value": True},
+    {"kind": "maimai", "matches": kind_for_maimai, "action": "fetch_maimai_post",
+     "callables": _single_channel("maimai_post_browser", fetch_maimai_post), "raw_value": True},
     {"kind": "x", "matches": lambda url: True, "action": "fetch_x_post",
      "callables": _mirror_channels, "raw_value": False},
 )
@@ -400,13 +455,75 @@ def fetch_candidate(candidate, *, health=None):
         }, health=health)
         if isinstance(outcome.value, dict) and outcome.value.get("title"):
             title_override = outcome.value["title"]
+    elif candidate.platform == "linkedin":
+        outcome = run_chain("fetch_linkedin_job", {
+            "linkedin_job_http": lambda params: fetch_linkedin_job(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "facebook":
+        outcome = run_chain("fetch_facebook_page", {
+            "facebook_page_browser": lambda params: fetch_facebook_page(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "instagram":
+        outcome = run_chain("fetch_instagram_page", {
+            "instagram_page_browser": lambda params: fetch_instagram_page(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "boss":
+        outcome = run_chain("fetch_boss_job", {
+            "boss_job_browser": lambda params: fetch_boss_job(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "hackernews":
+        outcome = run_chain("fetch_hn_item", {
+            "hn_firebase_item": lambda params: fetch_hackernews_item(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "arxiv":
+        outcome = run_chain("fetch_arxiv_paper", {
+            "arxiv_paper": lambda params: fetch_arxiv_paper(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "semanticscholar":
+        outcome = run_chain("fetch_semantic_scholar_paper", {
+            "s2_paper": lambda params: fetch_semanticscholar_paper(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "bluesky":
+        outcome = run_chain("fetch_bluesky_post", {
+            "bsky_post": lambda params: fetch_bluesky_post(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "douban":
+        outcome = run_chain("fetch_douban_subject", {
+            "douban_subject_browser": lambda params: fetch_douban_subject(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "liepin":
+        outcome = run_chain("fetch_liepin_job", {
+            "liepin_job_browser": lambda params: fetch_liepin_job(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "xianyu":
+        outcome = run_chain("fetch_xianyu_item", {
+            "xianyu_item_browser": lambda params: fetch_xianyu_item(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
+    elif candidate.platform == "maimai":
+        outcome = run_chain("fetch_maimai_post", {
+            "maimai_post_browser": lambda params: fetch_maimai_post(candidate.url, params),
+        }, health=health)
+        title_override = outcome.value.get("title")
     else:
         outcome = run_chain("read_web", {"generic_http": lambda params: _read_web(candidate.url, params)},
                             health=health)
     result = _result_text(outcome.value, candidate.url)
     # 正文来源标注：抖音（asr/描述）与微博（详情响应/DOM/HTTP 兜底）都带。
-    if candidate.platform in {"douyin", "weibo"} and isinstance(outcome.value, dict) \
-            and outcome.value.get("text_source"):
+    if candidate.platform in {"douyin", "weibo", "linkedin", "facebook", "instagram", "boss",
+                              "hackernews", "arxiv", "semanticscholar", "bluesky",
+                              "douban", "liepin", "xianyu", "maimai"} \
+            and isinstance(outcome.value, dict) and outcome.value.get("text_source"):
         result["text_source"] = outcome.value["text_source"]
     if isinstance(outcome.value, dict) and isinstance(outcome.value.get("diagnostics"), dict):
         result["diagnostics"] = outcome.value["diagnostics"]
@@ -755,6 +872,50 @@ def _rss_discovery(source, query, url, top):
     return discover_rss(query, top)
 
 
+def _linkedin_discovery(source, query, url, top):
+    return search_linkedin_jobs(query, top)
+
+
+def _facebook_discovery(source, query, url, top):
+    return search_facebook(query, top)
+
+
+def _boss_discovery(source, query, url, top):
+    return search_boss(query, top)
+
+
+def _hackernews_discovery(source, query, url, top):
+    return search_hackernews(query, top)
+
+
+def _arxiv_discovery(source, query, url, top):
+    return search_arxiv(query, top)
+
+
+def _semanticscholar_discovery(source, query, url, top):
+    return search_semantic_scholar(query, top)
+
+
+def _bluesky_discovery(source, query, url, top):
+    return search_bluesky(query, top)
+
+
+def _douban_discovery(source, query, url, top):
+    return search_douban(query, top)
+
+
+def _liepin_discovery(source, query, url, top):
+    return search_liepin(query, top)
+
+
+def _xianyu_discovery(source, query, url, top):
+    return search_xianyu(query, top)
+
+
+def _maimai_discovery(source, query, url, top):
+    return search_maimai(query, top)
+
+
 # Platform -> discovery entry (discover function + argument assembly).  The
 # order defines which platform's candidates win a canonical-URL collision in
 # ``--source all`` (first occurrence is kept).
@@ -768,12 +929,29 @@ _DISCOVERY_REGISTRY = {
     "weibo": _weibo_discovery,
     "rss": _rss_discovery,
     "xiaoyuzhou": _url_only_discovery,
+    "linkedin": _linkedin_discovery,
+    "facebook": _facebook_discovery,
+    "boss": _boss_discovery,
+    "hackernews": _hackernews_discovery,
+    "arxiv": _arxiv_discovery,
+    "semanticscholar": _semanticscholar_discovery,
+    "bluesky": _bluesky_discovery,
+    "douban": _douban_discovery,
+    "liepin": _liepin_discovery,
+    "xianyu": _xianyu_discovery,
+    "maimai": _maimai_discovery,
 }
 
 _DISCOVER_ACTIONS = {"youtube": "search_youtube", "rss": "fetch_feed",
                      "bilibili": "search_bilibili", "github": "search_github",
                      "douyin": "search_douyin", "xiaohongshu": "search_xhs",
-                     "weibo": "search_weibo"}
+                     "weibo": "search_weibo", "linkedin": "search_linkedin",
+                     "facebook": "search_facebook", "boss": "search_boss",
+                     "hackernews": "search_hackernews", "arxiv": "search_arxiv",
+                     "semanticscholar": "search_semantic_scholar", "bluesky": "search_bluesky",
+                     "douban": "search_douban", "liepin": "search_liepin",
+                     "xianyu": "search_xianyu", "maimai": "search_maimai"}
+
 
 
 # 只接受 URL、没有关键词发现路径的平台。``--source all`` 是关键词轮次，

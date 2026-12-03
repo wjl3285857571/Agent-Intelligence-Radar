@@ -24,6 +24,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from ..bridge import run_bridge
+from ..browser.throttle import slot
 from ..common import PlatformError, clamp_int, normalize_datetime, require_query_and_limit, watch_tail
 from ..errors import ErrorClass
 from ..fetchability import platform_fetchability
@@ -218,7 +219,7 @@ def _run_bridge(params, query):
     limiter = _limiter(CHANNEL_ID, params)
     url = _search_url(query)
     env = {**os.environ, "AIR_X_MAX_PAGES": str(_max_pages(params))}
-    with limiter.lock:
+    with slot("x"), limiter.lock:
         limiter.reserve()
         return run_bridge(
             command, url, timeout=float(params.get("timeout_s", 60)),

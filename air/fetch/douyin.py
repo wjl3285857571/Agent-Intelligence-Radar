@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from ..bridge import run_bridge
+from ..browser.throttle import slot
 from ..common import PlatformError
 from ..errors import ErrorClass
 from .browser import _command
@@ -111,10 +112,11 @@ def fetch_douyin_detail(url, params):
     params.setdefault("command_env", "AIR_BROWSER_CMD_DOUYIN_DETAIL")
     command = _command(params)
     timeout = float(params.get("timeout_s", 60))
-    result = run_bridge(
-        command, url, timeout=timeout, timeout_reason="browser_timeout",
-        error=lambda error_class, reason: DouyinDetailError(error_class, reason),
-    )
+    with slot("douyin"):
+        result = run_bridge(
+            command, url, timeout=timeout, timeout_reason="browser_timeout",
+            error=lambda error_class, reason: DouyinDetailError(error_class, reason),
+        )
     payload = result.payload
     if result.returncode or payload.get("error_class"):
         raise DouyinDetailError(_error_class_from(payload),

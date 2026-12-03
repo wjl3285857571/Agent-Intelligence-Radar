@@ -15,8 +15,19 @@ from .discover.watermarks import WatermarkStore
 from .discover.youtube import discover_youtube
 from .discover.bilibili import BilibiliError, search_bilibili
 from .discover.account_search import discover_account_search, platforms as login_gated_platforms
+from .discover.arxiv import search_arxiv
+from .discover.bluesky import search_bluesky
+from .discover.facebook import search_facebook
+from .discover.hackernews import search_hackernews
+from .discover.semanticscholar import search_semantic_scholar
 from .discover.x_timeline import discover_x_timeline
 from .discover.x_topic import discover_x_topic
+from .fetch.boss import search_boss
+from .fetch.douban import search_douban
+from .fetch.liepin import search_liepin
+from .fetch.xianyu import search_xianyu
+from .fetch.maimai import search_maimai
+from .fetch.linkedin import search_linkedin_jobs
 from .fetch.x_post import fetch_x_mirror
 from .registry import AllChannelsFailed, run_chain
 from .pipeline import FETCH_ROUTES, render_pipeline, run_pipeline
@@ -94,7 +105,8 @@ def build_parser():
         "login", help="首次引导：给 AIR 一个专属浏览器 profile，或接管已登录的浏览器")
     login_parser.add_argument(
         "target",
-        help="平台名（zhihu / weibo / x / douyin / xiaohongshu / bilibili / reddit / xueqiu / github）"
+        help="平台名（zhihu / weibo / x / douyin / xiaohongshu / bilibili / reddit / xueqiu / github"
+             " / xianyu / maimai）"
              "或登录页 URL")
     login_parser.add_argument("--mode", choices=("playwright", "cdp", "import"),
                               help="非交互环境必给：直接选模式，跳过 1/2/3 询问")
@@ -103,7 +115,11 @@ def build_parser():
     pipeline_parser = subparsers.add_parser("pipeline")
     pipeline_parser.add_argument("--source", choices=("youtube", "rss", "bilibili", "x",
                                                       "xiaoyuzhou", "douyin", "xiaohongshu",
-                                                      "github", "weibo", "all"), required=True)
+                                                      "github", "weibo", "linkedin",
+                                                      "facebook", "boss",
+                                                      "hackernews", "arxiv", "semanticscholar", "bluesky",
+                                                      "douban", "liepin", "xianyu", "maimai",
+                                                      "all"), required=True)
     pipeline_parser.add_argument("--query")
     pipeline_parser.add_argument("--url")
     pipeline_parser.add_argument("--top", type=int, default=1)
@@ -116,7 +132,9 @@ def build_parser():
     pipeline_parser.add_argument("--json", action="store_true")
     discover_parser = subparsers.add_parser("discover")
     discover_subparsers = discover_parser.add_subparsers(dest="platform", required=True)
-    for platform in ("youtube", "rss", "bilibili", "x", *login_gated_platforms()):
+    for platform in ("youtube", "rss", "bilibili", "x", "linkedin", "facebook", "boss",
+                     "hackernews", "arxiv", "semanticscholar", "bluesky",
+                     "douban", "liepin", "xianyu", "maimai", *login_gated_platforms()):
         command_parser = discover_subparsers.add_parser(platform)
         command_parser.add_argument("--query")
         command_parser.add_argument("--feed")
@@ -167,8 +185,8 @@ def main():
             raise SystemExit(1) from exc
     elif args.command == "login":
         try:
-            from .bridge.login import run_login
-            print(run_login(args))
+            from .browser.login import run_platform_login
+            print(run_platform_login(args))
         except Exception as exc:
             print(safe_error(exc), file=sys.stderr)
             raise SystemExit(1) from exc
@@ -276,6 +294,43 @@ def main():
                         query, args.limit, watch=args.watch, source_id=source_id,
                         watermark_store=watermarks, max_pages=args.max_pages,
                         diagnostics=diagnostics)
+            elif args.platform == "linkedin":
+                warnings = []
+                candidates, dropped, channel = search_linkedin_jobs(query, args.limit)
+            elif args.platform == "facebook":
+                warnings = []
+                candidates, dropped, channel = search_facebook(query, args.limit)
+            elif args.platform == "boss":
+                # BOSS 直聘要登录态：未登录时这里抛 NEED_CREDENTIAL（detail 带
+                # air login boss），由下面的错误分支打印，不输出空结果。
+                warnings = []
+                candidates, dropped, channel = search_boss(query, args.limit)
+            elif args.platform == "hackernews":
+                warnings = []
+                candidates, dropped, channel = search_hackernews(query, args.limit)
+            elif args.platform == "arxiv":
+                warnings = []
+                candidates, dropped, channel = search_arxiv(query, args.limit)
+            elif args.platform == "semanticscholar":
+                warnings = []
+                candidates, dropped, channel = search_semantic_scholar(query, args.limit)
+            elif args.platform == "bluesky":
+                warnings = []
+                candidates, dropped, channel = search_bluesky(query, args.limit)
+            elif args.platform == "douban":
+                warnings = []
+                candidates, dropped, channel = search_douban(query, args.limit)
+            elif args.platform == "liepin":
+                warnings = []
+                candidates, dropped, channel = search_liepin(query, args.limit)
+            elif args.platform == "xianyu":
+                warnings = []
+                candidates, dropped, channel = search_xianyu(query, args.limit)
+            elif args.platform == "maimai":
+                # 脉脉职言要登录态：未登录时这里抛 NEED_CREDENTIAL（detail 带
+                # air login maimai），由下面的错误分支打印，不输出空结果。
+                warnings = []
+                candidates, dropped, channel = search_maimai(query, args.limit)
             elif args.platform in login_gated_platforms():
                 # 登录态搜索通道：未登录/无桥时这里抛 NEED_CREDENTIAL / NEED_CONFIG（detail 带登录
                 # 地址），由下面的错误分支打印，绝不输出空结果冒充「搜不到」。

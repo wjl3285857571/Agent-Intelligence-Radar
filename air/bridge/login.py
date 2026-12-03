@@ -34,6 +34,16 @@ PLATFORM_URLS = {
     "reddit": "https://www.reddit.com/login",
     "xueqiu": "https://xueqiu.com/",
     "github": "https://github.com/login",
+    "linkedin": "https://www.linkedin.com/login",
+    "facebook": "https://www.facebook.com/login",
+    "instagram": "https://www.instagram.com/accounts/login/",
+    "boss": "https://www.zhipin.com/web/user/?ka=header-login",
+    "liepin": "https://www.liepin.com/",
+    "douban": "https://accounts.douban.com/passport/login",
+    "xianyu": "https://www.goofish.com/login",
+    "goofish": "https://www.goofish.com/login",
+    "maimai": "https://maimai.cn/platform/login",
+    "zhipin": "https://www.zhipin.com/web/user/?ka=header-login",
 }
 
 COOKIE_EXPLANATION = """\

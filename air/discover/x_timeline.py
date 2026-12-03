@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from ..common import PlatformError, RateLimiter, normalize_datetime, require_query_and_limit, watch_tail
 from ..errors import ErrorClass
 from ..fetchability import platform_fetchability
+from ..browser.throttle import slot
 from ..fetch.browser import _command
 from ..models import Candidate
 from ..quality import canonicalize_url, filter_candidates
@@ -137,7 +138,7 @@ def _candidate(tweet, source_channel, query, account):
 def _browser(account, params):
     command = _command(params)
     limiter = _limiter("x_timeline_browser", params)
-    with limiter.lock:
+    with slot("x"), limiter.lock:
         limiter.reserve()
         try:
             completed = subprocess.run(
