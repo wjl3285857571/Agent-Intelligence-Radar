@@ -2147,3 +2147,82 @@ export AIR_REDDIT_PROXY="https://relay.example.com/"
 配好后 `air doctor --action fetch_reddit_post` 的 `reddit_post_json` 会做一次真实 `.json`
 读取（`AIR_PROBE_REDDIT_URL` 可换探针帖），读到帖子才算 ok。**本机没配代理，这条通道至今
 只有离线用例覆盖，未经真实上游验证。**
+
+## N. V2EX 节点浏览（2026-12-06 补缺）
+
+> 本段只补「节点浏览」：浏览某节点下的主题列表 + 节点信息。V2EX 的 hot / topic 两条能力
+> 早已存在（见上文 `fetch_v2ex`），本段未改动它们的既有行为。
+
+### N.1 游客态可达性（官方公开 API 全通）
+
+| 请求 | 结果 |
+|---|---|
+| `GET https://www.v2ex.com/api/nodes/show.json?name=python` | HTTP 200，801 字节真实 JSON（`id=90`、`name=python`、`title=Python`、`topics=16297`、`header` 非空、`avatar_normal`） |
+| `GET https://www.v2ex.com/api/topics/show.json?node_name=python` | HTTP 200，62411 字节真实 JSON 数组，**10 条**主题（每条约含 `title` / `url` / `node` / `member` / `replies` / `created`） |
+
+两条请求都匿名直连，不需要登录、不需要 cookie、不签名。
+
+### N.2 一条通道 + 一个兜底
+
+| 动作 | 通道 | 结论 | 说明 |
+|---|---|---|---|
+| `fetch_v2ex_node` | `v2ex_direct` | `ok` | 主路：直连官方公开 API（`nodes/show.json` + `topics/show.json?node_name=`） |
+| `fetch_v2ex_node` | `v2ex_proxy` | `ok` | 兜底：只读代理（默认 `r.jina.ai`，`AIR_V2EX_PROXY` 可覆盖），直连被挑战/限流时由注册表链自动落回 |
+
+输入形态：`https://www.v2ex.com/go/<node>` 或裸节点名（`python` / `qna`）。
+两条请求都在同一限流器下（`min_interval_ms=3000`）。空主题列表 → `EMPTY_RESULT`；
+挑战页 / 坏 JSON → `UPSTREAM_BROKEN`（复用既有 `_extract_json` 判定）。
+
+### N.3 端到端实跑（原始输出）
+
+```bash
+$ .venv/bin/python -m air fetch https://www.v2ex.com/go/python --json
+```
+
+`real 4.64s`（含两次请求之间 3 s 限流等待），`kind=node`，节点字段：
+
+```json
+{"name": "python", "title": "Python", "url": "https://www.v2ex.com/go/python",
+ "header": "这里讨论各种 Python 语言编程话题，也包括 Django，Tornado 等框架的讨论。这里是一个能够帮助你解决实际问题的地方。",
+ "topics_count": 16297, "avatar": "https://cdn.v2ex.com/navatar/8613/985e/90_normal.png?m=1648339948"}
+```
+
+抓到的主题条数：**10 条**，前三条原始标题 / 作者 / 回复数 / 时间：
+
+| 标题 | 作者 | 回复 | created_at |
+|---|---|---|---|
+| 前端想学后端，但是看完这段代码就已经力竭了 | Bologna | 122 | 2026-10-21T02:40:39+00:00 |
+| Python 3.15 正式发布, 添加不少新东西 | iorilu | 10 | 2026-10-13T03:24:35+00:00 |
+| fastapi-gql-mcp, 将 fastapi 应用转变成 agent 友好的 mcp 服务 | tangkikodo | 0 | 2026-10-06T13:26:28+00:00 |
+
+### N.4 `air doctor`（两条通道都挂了真探针）
+
+```bash
+$ .venv/bin/python -m air doctor --action fetch_v2ex_node --json
+fetch_v2ex_node | v2ex_direct | ok | 1119.15 ms | nodes/show.json returned node python
+fetch_v2ex_node | v2ex_proxy  | ok | 1238.39 ms | proxy returned node python
+```
+
+### N.5 离线契约测试
+
+`tests/air/test_v2ex.py` 新增 12 条 + `tests/air/test_v2_probes.py` 新增 2 条，全部离线
+（`urllib.request.urlopen` 用假实现顶替）：
+
+- URL 判定：`/go/<node>`（带尾斜杠也认）与裸节点名 → `node`；`/member/<name>`、第三方域名、
+  带斜杠的任意串都不认；`hot` 仍然是 `hot`；
+- 取数：两条官方端点各命中一次、节点字段与主题字段齐全、裸节点名等价于 `/go/<node>`；
+- 代理兜底：两条请求都拼在 `r.jina.ai` 前缀后；直连被挑战时注册表链落到 `v2ex_proxy`；
+- 错误分类：空主题列表 → `EMPTY_RESULT`；节点无 `name` / 主题缺 `title` / 挑战页 → `UPSTREAM_BROKEN`；
+- 入口校验：`fetch_v2ex_node("hot")`、`fetch_v2ex_node(topic URL)` → `ValueError`；
+- 路由与注册表：`FETCH_ROUTES` 把节点输入路由到 `fetch_v2ex_node`，hot / topic 仍走 `fetch_v2ex`；
+  新 action 两条通道的顺序与 probe 名。
+
+### N.6 请求记账与已知限制
+
+- 本卡真实请求：两个端到端样本各 2 条（`/go/python` 与裸节点名 `qna`，每次都是节点信息 + 主题列表）；
+  `air doctor --action fetch_v2ex_node` 共跑 2 轮（每轮 2 条：直连 1 + 代理 1）= 4 条；
+  裸节点名样本为落完整证据补跑一次 2 条；另有手工 curl 2 条（开工前确认接口形态）。合计 12 条。
+- 节点下主题列表只拿到上游默认的第一页（本次 10 条），**没有翻页参数**：官方
+  `topics/show.json?node_name=` 没有公开的 page 参数，本卡按「有多少拿多少」如实返回条数，不伪造全量。
+- 代理兜底通道只在探针层实跑过（`r.jina.ai` 回的是真节点 JSON），节点浏览的完整两请求链在代理上
+  只有离线用例覆盖——直连正常时链不会走到它。

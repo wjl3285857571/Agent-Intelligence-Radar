@@ -114,6 +114,27 @@ def test_v2ex_proxy_probe_unwraps_the_reader_proxy_envelope(monkeypatch):
     assert "1 topics" in detail
 
 
+def test_v2ex_node_probes_read_the_node_from_both_transports(monkeypatch):
+    body = json.dumps({"name": "python", "title": "Python"}).encode()
+    monkeypatch.setattr(adapters, "_http_get", lambda url, timeout, headers=None: body)
+    ok, detail = adapters.v2ex_node(5, _channel("fetch_v2ex_node", "v2ex_direct"))
+    assert ok is True and "python" in detail
+
+    wrapped = ("Title: \n\nURL Source: https://www.v2ex.com/api/nodes/show.json\n\n"
+               'Markdown Content:\n{"name": "qna"}').encode()
+    monkeypatch.setattr(adapters, "_http_get", lambda url, timeout, headers=None: wrapped)
+    ok, detail = adapters.v2ex_proxy_node(5, _channel("fetch_v2ex_node", "v2ex_proxy"))
+    assert ok is True and "qna" in detail
+
+
+def test_v2ex_node_probe_rejects_an_empty_payload(monkeypatch):
+    monkeypatch.setattr(adapters, "_http_get",
+                        lambda url, timeout, headers=None: b'{"title": "no name"}')
+    with pytest.raises(adapters.ProbeError) as excinfo:
+        adapters.v2ex_node(5, _channel("fetch_v2ex_node", "v2ex_direct"))
+    assert excinfo.value.error_class == "EMPTY_RESULT"
+
+
 def test_xiaoyuzhou_probe_requires_the_ssr_payload(monkeypatch):
     monkeypatch.setattr(adapters, "_http_get",
                         lambda url, timeout, headers=None: b'<script id="__NEXT_DATA__">episode</script>')

@@ -110,7 +110,7 @@ The command table below is a reference for standalone CLI mode and for developer
 | Xueqiu | `search_xueqiu` | `ok` | Login |
 | Reddit | `search_reddit`, `fetch_reddit_post`, `fetch_reddit_comments` | `ok` (guest: search 5/5 rows; post 662-char body + 1 image + score / comment count; 100 visible comments = 53 roots + 47 replies out of `comment_count=195`) | None for the guest browser route. Plain HTTP on `reddit.com/*.json` is **HTTP 403** from this network (IP-blocked block page, `r.jina.ai` blocked too), so the JSON channel is opt-in via `AIR_REDDIT_PROXY` (see below); without it the chain falls through to the guest browser bridge, which reads the rendered `shreddit-post` / `shreddit-comment` DOM. Guests see a subset of a busy thread (`login_limited=true` with `visible_comment_count` vs `comment_count`), reported instead of pretending there are no more replies |
 | GitHub | `search_github` | `ok` | None (anonymous quota) |
-| V2EX | `fetch_v2ex` (2) | `ok` | None |
+| V2EX | `fetch_v2ex` (2), `fetch_v2ex_node` (2) | `ok` (node browse: node info + 10 topics for `python` from the official public API) | None |
 | Xiaoyuzhou | `fetch_podcast` | `ok` (no pagination) | None |
 | RSS | `fetch_feed` | `ok` | None |
 | open web | `read_web` | `ok` | None |

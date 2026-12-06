@@ -278,6 +278,25 @@ actions:
           min_interval_ms: 3000
           timeout_s: 30
           max_replies: 20
+  fetch_v2ex_node:
+    platform: v2ex
+    kind: fetch
+    channels:
+      # 节点浏览（2026-12-06 实测）：官方公开 API 游客全通——
+      # nodes/show.json?name=python 与 topics/show.json?node_name=python
+      # 都是 HTTP 200 + 真实 JSON。输入是 v2ex.com/go/<node> 或裸节点名。
+      # 两条请求（节点信息 + 主题列表）都在同一限流器下。
+      - id: v2ex_direct
+        probe: v2ex_node
+        params: {min_interval_ms: 3000, timeout_s: 30}
+      # 兜底：只读代理默认 https://r.jina.ai/，可用 AIR_V2EX_PROXY 覆盖；
+      # 直连被挑战/限流时由注册表链自动落回这里（与 fetch_v2ex 同口径）。
+      - id: v2ex_proxy
+        probe: v2ex_proxy_node
+        params:
+          proxy_env: AIR_V2EX_PROXY
+          min_interval_ms: 3000
+          timeout_s: 30
   fetch_zhihu:
     platform: zhihu
     kind: fetch

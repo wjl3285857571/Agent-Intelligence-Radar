@@ -237,6 +237,30 @@ def v2ex_proxy_hot(timeout, channel):
     return True, f"proxy returned {len(topics)} topics"
 
 
+def v2ex_node(timeout, channel):
+    """fetch_v2ex_node / v2ex_direct: nodes/show.json answers with the node."""
+    payload = json.loads(_http_get(
+        "https://www.v2ex.com/api/nodes/show.json?name=python", timeout))
+    if not isinstance(payload, dict) or not payload.get("name"):
+        raise ProbeError("V2EX nodes/show.json probe returned no node", "EMPTY_RESULT")
+    return True, f"nodes/show.json returned node {payload['name']}"
+
+
+def v2ex_proxy_node(timeout, channel):
+    """fetch_v2ex_node / v2ex_proxy: the reader proxy still relays nodes/show.json."""
+    from .fetch.v2ex import _extract_json, _proxy_for
+
+    proxy = _proxy_for(dict(channel.get("params", {})))
+    body = _http_get(f"{proxy}https://www.v2ex.com/api/nodes/show.json?name=python",
+                     timeout, headers={"User-Agent": "Mozilla/5.0 AIR/1.0"})
+    node = _extract_json(body.decode("utf-8", errors="replace"))
+    if isinstance(node, (str, bytes)):
+        node = json.loads(node)
+    if not isinstance(node, dict) or not node.get("name"):
+        raise ProbeError("V2EX proxy node probe returned no node", "EMPTY_RESULT")
+    return True, f"proxy returned node {node['name']}"
+
+
 def xiaoyuzhou_episode(timeout, channel):
     """fetch_podcast / xiaoyuzhou_http: the anonymous SSR page carries data."""
     url = os.environ.get(
@@ -851,6 +875,8 @@ PROBES = {
     "v2ex_hot": v2ex_hot,
     "tieba_search": tieba_search,
     "v2ex_proxy_hot": v2ex_proxy_hot,
+    "v2ex_node": v2ex_node,
+    "v2ex_proxy_node": v2ex_proxy_node,
     "reddit_proxy": reddit_proxy,
     "xiaoyuzhou_episode": xiaoyuzhou_episode,
     "weibo_http_status": weibo_http_status,

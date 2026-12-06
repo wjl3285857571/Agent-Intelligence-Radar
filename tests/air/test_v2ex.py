@@ -5,7 +5,9 @@ import pytest
 
 from air.errors import ErrorClass
 from air.fetch import v2ex
-from air.fetch.v2ex import V2exError, fetch_v2ex, fetch_v2ex_via_proxy, kind_for_input
+from air.fetch.v2ex import (V2exError, fetch_v2ex, fetch_v2ex_node,
+                            fetch_v2ex_node_via_proxy, fetch_v2ex_via_proxy,
+                            kind_for_input)
 
 
 HOT_JSON = [{
@@ -73,9 +75,17 @@ def test_kind_for_input_routes_hot_and_topic():
     assert kind_for_input("hot") == "hot"
     assert kind_for_input(" https://www.v2ex.com/api/topics/hot.json ") == "hot"
     assert kind_for_input("https://www.v2ex.com/t/123456") == "topic"
-    assert kind_for_input("https://www.v2ex.com/go/life") is None
+    assert kind_for_input("https://www.v2ex.com/go/life") == "node"
     assert kind_for_input("https://example.com/t/1") is None
     assert kind_for_input("") is None
+
+
+def test_kind_for_input_routes_bare_node_names():
+    assert kind_for_input("python") == "node"
+    assert kind_for_input(" qna ") == "node"
+    assert kind_for_input("https://www.v2ex.com/go/python/") == "node"
+    assert kind_for_input("https://www.v2ex.com/member/alice") is None
+    assert kind_for_input("not a node/name") is None
 
 
 def test_fetch_v2ex_hot_parses_structured_fields(monkeypatch):
@@ -154,7 +164,7 @@ def test_non_v2ex_input_is_input_error():
     with pytest.raises(ValueError):
         fetch_v2ex("https://example.com/t/1")
     with pytest.raises(ValueError):
-        fetch_v2ex("https://www.v2ex.com/go/life")
+        fetch_v2ex("https://www.v2ex.com/member/alice")
 
 
 def test_rate_limiter_waits_for_min_interval(monkeypatch):
@@ -235,3 +245,163 @@ def test_the_chain_falls_back_to_the_proxy_when_direct_is_challenged(monkeypatch
 
     assert outcome.used_channel == "v2ex_proxy"
     assert outcome.value["kind"] == "hot"
+
+
+# ------------------------------------------------- 节点浏览（2026-12-06 卡 A-4）
+
+NODE_JSON = {
+    "id": 90,
+    "name": "python",
+    "title": "Python",
+    "url": "https://www.v2ex.com/go/python",
+    "topics": 16297,
+    "header": "这里讨论各种 Python 语言编程话题",
+    "avatar_normal": "https://cdn.v2ex.com/navatar/8613/985e/90_normal.png",
+}
+
+NODE_TOPICS_JSON = [{
+    "title": "节点主题一",
+    "url": "https://www.v2ex.com/t/900",
+    "replies": 3,
+    "created": 1796000000,
+    "member": {"username": "erin"},
+    "node": {"name": "python", "title": "Python"},
+}]
+
+
+def test_node_fetch_hits_the_two_official_endpoints(monkeypatch):
+    calls = _stub_proxy(monkeypatch, [
+        json.dumps(NODE_JSON, ensure_ascii=False),
+        json.dumps(NODE_TOPICS_JSON, ensure_ascii=False),
+    ])
+    result = fetch_v2ex_node("https://www.v2ex.com/go/python")
+
+    assert result["kind"] == "node"
+    assert result["node"] == {
+        "name": "python",
+        "title": "Python",
+        "url": "https://www.v2ex.com/go/python",
+        "header": "这里讨论各种 Python 语言编程话题",
+        "topics_count": 16297,
+        "avatar": "https://cdn.v2ex.com/navatar/8613/985e/90_normal.png",
+    }
+    assert result["topics_url"] == (
+        "https://www.v2ex.com/api/topics/show.json?node_name=python")
+    topic = result["topics"][0]
+    assert topic["title"] == "节点主题一"
+    assert topic["url"] == "https://www.v2ex.com/t/900"
+    assert topic["node"] == "python"
+    assert topic["replies"] == 3
+    assert topic["author"] == "erin"
+    assert topic["created_at"] == "2026-11-30T00:53:20+00:00"
+    assert calls == [
+        "https://www.v2ex.com/api/nodes/show.json?name=python",
+        "https://www.v2ex.com/api/topics/show.json?node_name=python",
+    ]
+
+
+def test_node_fetch_accepts_a_bare_node_name(monkeypatch):
+    calls = _stub_proxy(monkeypatch, [
+        json.dumps(NODE_JSON, ensure_ascii=False),
+        json.dumps(NODE_TOPICS_JSON, ensure_ascii=False),
+    ])
+    result = fetch_v2ex_node("python")
+    assert result["node"]["name"] == "python"
+    assert calls[0].endswith("nodes/show.json?name=python")
+
+
+def test_node_fetch_goes_through_the_proxy_transport(monkeypatch):
+    calls = _stub_proxy(monkeypatch, [
+        _jina_page(NODE_JSON), _jina_page(NODE_TOPICS_JSON)])
+    result = fetch_v2ex_node_via_proxy("qna")
+    assert result["kind"] == "node"
+    assert calls == [
+        "https://r.jina.ai/https://www.v2ex.com/api/nodes/show.json?name=qna",
+        "https://r.jina.ai/https://www.v2ex.com/api/topics/show.json?node_name=qna",
+    ]
+
+
+def test_node_with_no_topics_is_empty_result(monkeypatch):
+    _stub_proxy(monkeypatch, [json.dumps(NODE_JSON), json.dumps([])])
+    with pytest.raises(V2exError) as caught:
+        fetch_v2ex_node("python")
+    assert caught.value.error_class == ErrorClass.EMPTY_RESULT.value
+
+
+def test_node_payload_without_a_name_is_upstream_broken(monkeypatch):
+    _stub_proxy(monkeypatch, [json.dumps({"title": "Python"}),
+                              json.dumps(NODE_TOPICS_JSON)])
+    with pytest.raises(V2exError) as caught:
+        fetch_v2ex_node("python")
+    assert caught.value.error_class == ErrorClass.UPSTREAM_BROKEN.value
+
+
+def test_node_topic_missing_title_is_upstream_broken(monkeypatch):
+    _stub_proxy(monkeypatch, [json.dumps(NODE_JSON),
+                              json.dumps([{"url": "https://www.v2ex.com/t/1"}])])
+    with pytest.raises(V2exError) as caught:
+        fetch_v2ex_node("python")
+    assert caught.value.error_class == ErrorClass.UPSTREAM_BROKEN.value
+
+
+def test_node_challenge_page_is_upstream_broken(monkeypatch):
+    _stub_proxy(monkeypatch, ["Just a moment... challenge-platform"])
+    with pytest.raises(V2exError) as caught:
+        fetch_v2ex_node("python")
+    assert caught.value.error_class == ErrorClass.UPSTREAM_BROKEN.value
+
+
+def test_node_entry_points_reject_non_node_input():
+    with pytest.raises(ValueError):
+        fetch_v2ex_node("hot")
+    with pytest.raises(ValueError):
+        fetch_v2ex_node("https://www.v2ex.com/t/100")
+    with pytest.raises(ValueError):
+        fetch_v2ex_node_via_proxy("https://example.com/go/python")
+
+
+def test_registry_registers_the_node_action_with_the_same_two_transports():
+    from air.registry import load_registry
+
+    action = load_registry()["actions"]["fetch_v2ex_node"]
+    assert action["platform"] == "v2ex"
+    assert action["kind"] == "fetch"
+    channels = action["channels"]
+    assert [channel["id"] for channel in channels] == ["v2ex_direct", "v2ex_proxy"]
+    assert [channel["probe"] for channel in channels] == ["v2ex_node", "v2ex_proxy_node"]
+    assert channels[0]["params"]["min_interval_ms"] == 3000
+    assert channels[1]["params"]["proxy_env"] == "AIR_V2EX_PROXY"
+
+
+def test_pipeline_route_sends_node_inputs_to_the_node_action():
+    from air.pipeline import FETCH_ROUTES
+
+    for value in ("https://www.v2ex.com/go/python", "python"):
+        route = next(route for route in FETCH_ROUTES if route["matches"](value))
+        assert route["kind"] == "v2ex_node"
+        assert route["action"] == "fetch_v2ex_node"
+    # 既有的 hot / topic 路由不变
+    for value in ("hot", "https://www.v2ex.com/t/100"):
+        assert next(route["kind"] for route in FETCH_ROUTES
+                    if route["matches"](value)) == "v2ex"
+
+
+def test_the_node_chain_falls_back_to_the_proxy(monkeypatch, tmp_path):
+    from air import pipeline
+    from air.health import HealthStore
+    from air.registry import run_chain
+
+    def challenged(url, timeout):
+        raise V2exError("proxy returned a Cloudflare challenge page", "UPSTREAM_BROKEN")
+
+    monkeypatch.setattr(v2ex, "_direct_get", challenged)
+    monkeypatch.setattr(v2ex.urllib.request, "urlopen", lambda request, timeout: _Response(
+        _jina_page(NODE_JSON if "nodes/show" in request.full_url else NODE_TOPICS_JSON)))
+    monkeypatch.setattr(v2ex, "_limiter_for", lambda params: v2ex._RateLimiter(0))
+
+    outcome = run_chain("fetch_v2ex_node", pipeline._v2ex_node_channels("python"),
+                        health=HealthStore(tmp_path / "health.json"))
+
+    assert outcome.used_channel == "v2ex_proxy"
+    assert outcome.value["kind"] == "node"
+    assert outcome.value["topics"][0]["title"] == "节点主题一"

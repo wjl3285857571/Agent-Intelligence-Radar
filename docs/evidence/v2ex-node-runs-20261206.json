@@ -1,0 +1,240 @@
+{
+  "generated_at": "2026-12-06T19:21:19+0800",
+  "host": "macOS local, direct HTTPS to www.v2ex.com (no proxy, no login)",
+  "input": "https://www.v2ex.com/go/python",
+  "requests": {
+    "nodes_show": 6,
+    "topics_show_by_node": 6,
+    "breakdown": {
+      "curl_shape_check": 2,
+      "sample_python_go_url": 2,
+      "sample_qna_bare_name": 2,
+      "sample_qna_rerun_for_evidence": 2,
+      "doctor_two_rounds_direct_plus_proxy": 4
+    },
+    "total": 12,
+    "note": "卡面基线是 2 条/样本；超出部分是 doctor 探针（每条通道 1 条）与落证据的补跑，均为显式验证用途"
+  },
+  "runs": {
+    "fetch_v2ex_node": {
+      "command": ".venv/bin/python -m air fetch https://www.v2ex.com/go/python --json",
+      "ok": true,
+      "elapsed_s": 4.64,
+      "value": {
+        "kind": "node",
+        "node": {
+          "name": "python",
+          "title": "Python",
+          "url": "https://www.v2ex.com/go/python",
+          "header": "这里讨论各种 Python 语言编程话题，也包括 Django，Tornado 等框架的讨论。这里是一个能够帮助你解决实际问题的地方。",
+          "topics_count": 16297,
+          "avatar": "https://cdn.v2ex.com/navatar/8613/985e/90_normal.png?m=1648339948"
+        },
+        "topics_url": "https://www.v2ex.com/api/topics/show.json?node_name=python",
+        "topics": [
+          {
+            "title": "前端想学后端，但是看完这段代码就已经力竭了",
+            "url": "https://www.v2ex.com/t/1250533",
+            "node": "python",
+            "replies": 122,
+            "author": "Bologna",
+            "created_at": "2026-10-21T02:40:39+00:00"
+          },
+          {
+            "title": "Python 3.15 正式发布, 添加不少新东西",
+            "url": "https://www.v2ex.com/t/1248327",
+            "node": "python",
+            "replies": 10,
+            "author": "iorilu",
+            "created_at": "2026-10-13T03:24:35+00:00"
+          },
+          {
+            "title": "fastapi-gql-mcp, 将 fastapi 应用转变成 agent 友好的 mcp 服务",
+            "url": "https://www.v2ex.com/t/1246683",
+            "node": "python",
+            "replies": 0,
+            "author": "tangkikodo",
+            "created_at": "2026-10-06T13:26:28+00:00"
+          },
+          {
+            "title": "大家还搞 Python 吗 , 感觉现在用的不多了啊",
+            "url": "https://www.v2ex.com/t/1246645",
+            "node": "python",
+            "replies": 68,
+            "author": "iorilu",
+            "created_at": "2026-10-06T08:00:57+00:00"
+          },
+          {
+            "title": "wreq- Python ：重写协程桥接后的性能提升",
+            "url": "https://www.v2ex.com/t/1246447",
+            "node": "python",
+            "replies": 2,
+            "author": "0x676e67",
+            "created_at": "2026-10-05T00:34:58+00:00"
+          },
+          {
+            "title": "[开源] Foxel 体验更好的私有云",
+            "url": "https://www.v2ex.com/t/1246381",
+            "node": "python",
+            "replies": 2,
+            "author": "shiyu2001",
+            "created_at": "2026-10-04T08:01:19+00:00"
+          },
+          {
+            "title": "Python 潮流周刊#169： AI 用 11 天证完费马大定理、 Python 拟加 export 关键字、一个 Key 调 3000 个工具",
+            "url": "https://www.v2ex.com/t/1245343",
+            "node": "python",
+            "replies": 0,
+            "author": "chinesehuazhou",
+            "created_at": "2026-09-28T12:45:06+00:00"
+          },
+          {
+            "title": "Tkinter 的正确使用方法。。",
+            "url": "https://www.v2ex.com/t/1243855",
+            "node": "python",
+            "replies": 12,
+            "author": "XIVN1987",
+            "created_at": "2026-09-22T02:17:16+00:00"
+          },
+          {
+            "title": "[开源] CNEquity：自托管 A 股 Parquet 数据湖（日更 / PIT / 防幸存者偏差 / MCP）",
+            "url": "https://www.v2ex.com/t/1241944",
+            "node": "python",
+            "replies": 8,
+            "author": "CharleszZZ",
+            "created_at": "2026-09-14T10:03:37+00:00"
+          },
+          {
+            "title": "没人觉得 cursor 的模型思考很慢嘛，经常思考卡死要手动停止再继续",
+            "url": "https://www.v2ex.com/t/1236767",
+            "node": "python",
+            "replies": 18,
+            "author": "undertree",
+            "created_at": "2026-08-24T04:35:21+00:00"
+          }
+        ]
+      }
+    },
+    "doctor": {
+      "command": ".venv/bin/python -m air doctor --action fetch_v2ex_node --json",
+      "rows": [
+        {
+          "action": "fetch_v2ex_node",
+          "channel_id": "v2ex_direct",
+          "probe": "v2ex_node",
+          "status": "ok",
+          "error_class": null,
+          "latency_ms": 1108.4,
+          "detail": "nodes/show.json returned node python"
+        },
+        {
+          "action": "fetch_v2ex_node",
+          "channel_id": "v2ex_proxy",
+          "probe": "v2ex_proxy_node",
+          "status": "ok",
+          "error_class": null,
+          "latency_ms": 1201.11,
+          "detail": "proxy returned node python"
+        }
+      ]
+    },
+    "fetch_v2ex_node_bare_name": {
+      "command": ".venv/bin/python -m air fetch qna --json",
+      "ok": true,
+      "value": {
+        "kind": "node",
+        "node": {
+          "name": "qna",
+          "title": "问与答",
+          "url": "https://www.v2ex.com/go/qna",
+          "header": "<!--\r\n一个更好的世界需要你持续地提出好问题。\r\n-->",
+          "topics_count": 243450,
+          "avatar": "https://cdn.v2ex.com/navatar/c20a/d4d7/12_normal.png?m=1777132346"
+        },
+        "topics_url": "https://www.v2ex.com/api/topics/show.json?node_name=qna",
+        "topics": [
+          {
+            "title": "土耳其区的 Codex 暂停后，以后再想订阅会不会还是 10 刀？",
+            "url": "https://www.v2ex.com/t/1262554",
+            "node": "qna",
+            "replies": 1,
+            "author": "kuxuan",
+            "created_at": "2026-12-06T10:36:58+00:00"
+          },
+          {
+            "title": "作为独立开发者，如何应对被同行恶意差评？",
+            "url": "https://www.v2ex.com/t/1262542",
+            "node": "qna",
+            "replies": 5,
+            "author": "sherlockGou",
+            "created_at": "2026-12-06T09:34:53+00:00"
+          },
+          {
+            "title": "请问电视 yunos 2.5.2 如何开启 adb？",
+            "url": "https://www.v2ex.com/t/1262532",
+            "node": "qna",
+            "replies": 2,
+            "author": "rrubick",
+            "created_at": "2026-12-06T08:26:37+00:00"
+          },
+          {
+            "title": "有没有大佬知道 gemini 怎么想的，pro 价格是 plus 的四倍，额度只有两倍。。。",
+            "url": "https://www.v2ex.com/t/1262525",
+            "node": "qna",
+            "replies": 5,
+            "author": "shylockhg",
+            "created_at": "2026-12-06T07:19:45+00:00"
+          },
+          {
+            "title": "读研实在迷茫，现在想上手学游戏开发是 49 入国军吗？应该如何上手或者更关注什么能力？",
+            "url": "https://www.v2ex.com/t/1262521",
+            "node": "qna",
+            "replies": 1,
+            "author": "morres",
+            "created_at": "2026-12-06T06:50:02+00:00"
+          },
+          {
+            "title": "codex cli 为什么会把 @文件名 搞到这么难用",
+            "url": "https://www.v2ex.com/t/1262485",
+            "node": "qna",
+            "replies": 4,
+            "author": "admirez",
+            "created_at": "2026-12-06T01:41:14+00:00"
+          },
+          {
+            "title": "求问大佬，有没有什么非实名的卡，能在国内使用的？主要用来接收短信，注册会员啥的",
+            "url": "https://www.v2ex.com/t/1262478",
+            "node": "qna",
+            "replies": 10,
+            "author": "JYL888",
+            "created_at": "2026-12-06T00:47:15+00:00"
+          },
+          {
+            "title": "大家是怎么治疗游戏阳痿的？",
+            "url": "https://www.v2ex.com/t/1262475",
+            "node": "qna",
+            "replies": 24,
+            "author": "2232588429",
+            "created_at": "2026-12-05T23:49:57+00:00"
+          },
+          {
+            "title": "为什么大模型大概率的思考链路是英文？",
+            "url": "https://www.v2ex.com/t/1262439",
+            "node": "qna",
+            "replies": 7,
+            "author": "VersionD",
+            "created_at": "2026-12-05T12:35:37+00:00"
+          },
+          {
+            "title": "有无独立供电的 USB 扩展坞推荐？",
+            "url": "https://www.v2ex.com/t/1262432",
+            "node": "qna",
+            "replies": 10,
+            "author": "efsg",
+            "created_at": "2026-12-05T11:12:39+00:00"
+          }
+        ]
+      }
+    }
+  }
+}

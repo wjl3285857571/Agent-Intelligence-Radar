@@ -42,6 +42,8 @@ def test_registry_declares_phase_one_actions():
         "search_tieba", "fetch_tieba_post", "fetch_tieba_comments",
         # 阶段 L（2026-12-06）：Reddit 详情 / 评论（JSON 代理位 + 游客态浏览器桥）。
         "fetch_reddit_post", "fetch_reddit_comments",
+        # 阶段 M（2026-12-06）：V2EX 节点浏览（官方公开 API 游客全通）。
+        "fetch_v2ex_node",
     }
     assert [channel["id"] for channel in data["actions"]["fetch_x_post"]["channels"]] == [
         "x_thread", "x_fxtwitter", "x_vxtwitter", "x_syndication", "x_browser",

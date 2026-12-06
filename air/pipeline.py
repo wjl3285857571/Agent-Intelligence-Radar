@@ -54,7 +54,8 @@ from .fetch.linkedin import fetch_linkedin_job, search_linkedin_jobs
 from .fetch.linkedin import kind_for_linkedin
 from .fetch.maimai import fetch_maimai_post, kind_for_maimai, search_maimai
 from .fetch.semanticscholar import fetch_semanticscholar_paper, kind_for_semanticscholar
-from .fetch.v2ex import fetch_v2ex, fetch_v2ex_via_proxy
+from .fetch.v2ex import (fetch_v2ex, fetch_v2ex_node, fetch_v2ex_node_via_proxy,
+                         fetch_v2ex_via_proxy)
 from .fetch.v2ex import kind_for_input as kind_for_v2ex
 from .fetch.x_post import fetch_x_mirror
 from .fetch.x_thread import fetch_x_thread
@@ -354,6 +355,14 @@ def _v2ex_channels(url, timeout_override=None, mirror=None):
     }
 
 
+def _v2ex_node_channels(url, timeout_override=None, mirror=None):
+    """``fetch_v2ex_node`` chain: same two transports, node-browse inputs only."""
+    return {
+        "v2ex_direct": lambda params: fetch_v2ex_node(url, params),
+        "v2ex_proxy": lambda params: fetch_v2ex_node_via_proxy(url, params),
+    }
+
+
 def _weibo_channels(url, timeout_override=None, mirror=None):
     """``fetch_weibo`` chain: guest detail bridge first, plain HTTP last.
 
@@ -390,6 +399,8 @@ def _single_channel(channel_id, fetch):
 FETCH_ROUTES = (
     {"kind": "zhihu", "matches": kind_for_zhihu, "action": "fetch_zhihu",
      "callables": _single_channel("zhihu_guest", fetch_zhihu), "raw_value": True},
+    {"kind": "v2ex_node", "matches": lambda value: kind_for_v2ex(value) == "node",
+     "action": "fetch_v2ex_node", "callables": _v2ex_node_channels, "raw_value": True},
     {"kind": "v2ex", "matches": kind_for_v2ex, "action": "fetch_v2ex",
      "callables": _v2ex_channels, "raw_value": True},
     {"kind": "xiaoyuzhou", "matches": kind_for_url, "action": "fetch_podcast",

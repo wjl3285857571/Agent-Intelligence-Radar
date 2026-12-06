@@ -32,9 +32,15 @@ PROXY_ENV = "AIR_V2EX_PROXY"
 HOT_URL = "https://www.v2ex.com/api/topics/hot.json"
 TOPIC_API = "https://www.v2ex.com/api/topics/show.json?id={topic_id}"
 REPLIES_API = "https://www.v2ex.com/api/replies/show.json?topic_id={topic_id}"
+NODE_API = "https://www.v2ex.com/api/nodes/show.json?name={name}"
+NODE_TOPICS_API = "https://www.v2ex.com/api/topics/show.json?node_name={name}"
 USER_AGENT = "AIR/1.0 (offline read-only fetch)"
 
 _TOPIC_PATH = re.compile(r"^/t/(\d+)")
+_NODE_PATH = re.compile(r"^/go/([A-Za-z0-9_-]+)/?$")
+# 裸节点名（``python`` / ``qna`` / ``apple``）。只在既不是 hot 也不是 URL 时
+# 才当作节点，所以 ``hot`` 仍然走热榜。
+_NODE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 _HOSTS = {"www.v2ex.com", "v2ex.com"}
 # Cloudflare challenge / bot-wall page markers (checked only when the body
 # fails to parse as JSON, so legit topics about Cloudflare don't trip it).
@@ -82,13 +88,19 @@ def _limiter_for(params):
 
 
 def kind_for_input(value):
-    """Return "hot" / "topic" for V2EX read-only inputs, else None."""
+    """Return "hot" / "topic" / "node" for V2EX read-only inputs, else None."""
     text = (value or "").strip()
     if not text:
         return None
     if text.lower() in {"hot", "hot.json"}:
         return "hot"
-    return url_kind(text, _HOSTS, _kind_for_path)
+    kind = url_kind(text, _HOSTS, _kind_for_path)
+    if kind:
+        return kind
+    # 裸节点名：没有 scheme、没有斜杠，且不是 hot（上面已拦掉）。
+    if "/" not in text and ":" not in text and _NODE_NAME.match(text):
+        return "node"
+    return None
 
 
 def _kind_for_path(path):
@@ -96,6 +108,8 @@ def _kind_for_path(path):
         return "hot"
     if _TOPIC_PATH.match(path):
         return "topic"
+    if _NODE_PATH.match(path):
+        return "node"
     return None
 
 
@@ -163,6 +177,17 @@ def _require_id(value):
     return match.group(1)
 
 
+def _node_name(value):
+    """``https://www.v2ex.com/go/python`` 或裸 ``python`` → ``python``。"""
+    text = (value or "").strip()
+    match = _NODE_PATH.match(urlparse(text).path or "")
+    if match:
+        return match.group(1)
+    if _NODE_NAME.match(text) and text.lower() not in {"hot", "hot.json"}:
+        return text
+    raise ValueError(f"not a V2EX node input: {value}")
+
+
 def parse_hot(data):
     if not isinstance(data, list):
         raise V2exError("hot payload is not a list")
@@ -217,23 +242,69 @@ def parse_topic(url, data, replies_data, max_replies):
     }
 
 
+def parse_node(node_name, node_data, topics_data):
+    """节点信息 + 节点下主题列表 → ``{kind: "node", node: {...}, topics: [...]}``."""
+    if not isinstance(node_data, dict) or not node_data.get("name"):
+        raise V2exError("node payload has no name")
+    if not isinstance(topics_data, list):
+        raise V2exError("node topics payload is not a list")
+    if not topics_data:
+        raise V2exError(f"node {node_name} returned no topics", "EMPTY_RESULT")
+    topics = []
+    for row in topics_data:
+        title = row.get("title")
+        url = row.get("url")
+        if not title or not url:
+            raise V2exError("node topic missing title/url")
+        member = row.get("member") or {}
+        node = row.get("node") or {}
+        topics.append({
+            "title": title,
+            "url": url,
+            "node": node.get("name") or node_name,
+            "replies": row.get("replies", 0),
+            "author": member.get("username") or "",
+            "created_at": _iso(row.get("created")),
+        })
+    return {
+        "kind": "node",
+        "node": {
+            "name": node_data.get("name"),
+            "title": node_data.get("title") or "",
+            "url": node_data.get("url") or f"https://www.v2ex.com/go/{node_name}",
+            "header": node_data.get("header") or "",
+            "topics_count": node_data.get("topics"),
+            "avatar": node_data.get("avatar_normal") or node_data.get("avatar_large") or "",
+        },
+        "topics_url": NODE_TOPICS_API.format(name=node_name),
+        "topics": topics,
+    }
+
+
 def _fetch(value, params, get):
     """Shared fetch body: ``get(url)`` is the transport (direct or proxied).
 
-    ``value`` is either ``"hot"`` (the daily hot list) or a topic URL of the
-    form ``https://www.v2ex.com/t/<id>``.  Topic fetches use two API calls
-    (topic + replies), both under the shared rate limiter.
+    ``value`` is ``"hot"`` (the daily hot list), a topic URL of the form
+    ``https://www.v2ex.com/t/<id>``, or a node (``https://www.v2ex.com/go/<name>``
+    or a bare node name).  Topic and node fetches use two API calls, both under
+    the shared rate limiter.
     """
     params = params or {}
     kind = kind_for_input(value)
     if kind is None:
-        raise ValueError(f"not a V2EX hot/topic input: {value}")
+        raise ValueError(f"not a V2EX hot/topic/node input: {value}")
     timeout = params.get("timeout_s", 30)
     limiter = _limiter_for(params)
     limiter.reserve()
     if kind == "hot":
         hot_url = HOT_URL if value.lower() in {"hot", "hot.json"} else value
         return parse_hot(get(hot_url))
+    if kind == "node":
+        name = _node_name(value)
+        node_data = get(NODE_API.format(name=name))
+        limiter.reserve()
+        topics_data = get(NODE_TOPICS_API.format(name=name))
+        return parse_node(name, node_data, topics_data)
     topic_id = _require_id(value)
     data = get(TOPIC_API.format(topic_id=topic_id))
     limiter.reserve()
@@ -251,6 +322,31 @@ def fetch_v2ex(value, params=None):
 def fetch_v2ex_via_proxy(value, params=None):
     """兜底：经 reader 代理读 V2EX API（channel ``v2ex_proxy``）。"""
     params = params or {}
+    proxy = _proxy_for(params)
+    timeout = params.get("timeout_s", 30)
+    return _fetch(value, params, lambda url: _extract_json(_proxy_get(url, proxy, timeout)))
+
+
+def fetch_v2ex_node(value, params=None):
+    """节点浏览：直连官方公开 API 读节点信息 + 节点下主题（``v2ex_direct``）。
+
+    输入是 ``https://www.v2ex.com/go/<name>`` 或裸节点名（``python``）。
+    两条请求（``nodes/show.json`` + ``topics/show.json?node_name=``）都在
+    共享限流器下；空主题列表 → ``EMPTY_RESULT``，挑战页/坏 JSON →
+    ``UPSTREAM_BROKEN``，由注册表链落回 ``v2ex_proxy``。
+    """
+    params = params or {}
+    if kind_for_input(value) != "node":
+        raise ValueError(f"not a V2EX node input: {value}")
+    timeout = params.get("timeout_s", 30)
+    return _fetch(value, params, lambda url: _direct_get(url, timeout))
+
+
+def fetch_v2ex_node_via_proxy(value, params=None):
+    """节点浏览兜底：经 reader 代理读同两条官方 API（``v2ex_proxy``）。"""
+    params = params or {}
+    if kind_for_input(value) != "node":
+        raise ValueError(f"not a V2EX node input: {value}")
     proxy = _proxy_for(params)
     timeout = params.get("timeout_s", 30)
     return _fetch(value, params, lambda url: _extract_json(_proxy_get(url, proxy, timeout)))
