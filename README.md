@@ -105,8 +105,8 @@ The command table below is a reference for standalone CLI mode and for developer
 | Bilibili | `search_bilibili` | `ok` | None (visitor SPI) |
 | RedNote (Xiaohongshu) | `search_xhs` | `ok` | Login |
 | TikTok CN (Douyin) | `search_douyin` (2), `fetch_douyin_detail` | `ok` | Login |
-| Weibo | `search_weibo`, `fetch_weibo` (2) | `ok` | None (mobile guest) |
-| Zhihu | `search_zhihu`, `fetch_zhihu` | `ok` | Search: login. Question pages: guest |
+| Weibo | `search_weibo`, `fetch_weibo` (2) | `ok` | None (mobile guest; re-checked 2026-12-06, 3/3 rows) |
+| Zhihu | `search_zhihu`, `fetch_zhihu` | `ok` | Search: login (guest plain HTTP gets HTTP 400 unsigned API / HTTP 403 anti-crawl shell, 2026-12-06). Question pages: guest |
 | Xueqiu | `search_xueqiu` | `ok` | Login |
 | Reddit | `search_reddit`, `fetch_reddit_post`, `fetch_reddit_comments` | `ok` (guest: search 5/5 rows; post 662-char body + 1 image + score / comment count; 100 visible comments = 53 roots + 47 replies out of `comment_count=195`) | None for the guest browser route. Plain HTTP on `reddit.com/*.json` is **HTTP 403** from this network (IP-blocked block page, `r.jina.ai` blocked too), so the JSON channel is opt-in via `AIR_REDDIT_PROXY` (see below); without it the chain falls through to the guest browser bridge, which reads the rendered `shreddit-post` / `shreddit-comment` DOM. Guests see a subset of a busy thread (`login_limited=true` with `visible_comment_count` vs `comment_count`), reported instead of pretending there are no more replies |
 | GitHub | `search_github` | `ok` | None (anonymous quota) |

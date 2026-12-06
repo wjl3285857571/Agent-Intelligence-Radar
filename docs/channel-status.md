@@ -46,8 +46,8 @@ export AIR_BROWSER_CMD_WEIBO_DETAIL="bash $PWD/examples/browser_bridge/weibo_det
 | fetch_v2ex | v2ex_proxy | `ok` | `fetch_v2ex_via_proxy('https://www.v2ex.com/t/1261774', {})` | 经只读代理拿到同一帖：标题、正文 784 字、回复 20 条 | 2026-12-03 |
 | fetch_podcast | xiaoyuzhou_http | `ok` | `air fetch https://www.xiaoyuzhoufm.com/episode/606c5b5b3f9959311fbfa128 --json` | `kind=episode`，标题「EP05 播客新生代…」，时长 6524s，播放 6608，正文 1305 字 | 2026-12-03 |
 | fetch_zhihu | zhihu_guest | `ok`（走浏览器兜底） | `air fetch https://www.zhihu.com/question/19550225 --json` | `kind=question`，标题「如何正确使用知乎？」，回答 5 条，`login_required=false` | 2026-12-03 |
-| search_zhihu | zhihu_search | `ok`（走浏览器兜底） | `air discover zhihu --query "大模型" --limit 3 --json` | 3 条候选，首条「如何看待国产大模型的现状？」 | 2026-12-03 |
-| search_weibo | weibo_guest | `ok`（走浏览器兜底） | `air search "咖啡" --sources weibo --no-summary --top 3` | `discovered_channel=weibo_guest`，3 条候选（首条「完事 回家 来杯咖啡」） | 2026-12-03 |
+| search_zhihu | zhihu_search | `ok`（**登录通道**：桥走登录态浏览器） | `air discover zhihu --query "大模型" --limit 3 --json` | 3 条候选，首条「如何评价Minimax 发布的模型 M4？」；游客纯 HTTP 打不通（API 400 / 页面 403，见 §O） | 2026-12-06 |
+| search_weibo | weibo_guest | `ok`（走浏览器兜底，游客态） | `air search "咖啡" --sources weibo --no-summary --top 3` | `discovered_channel=weibo_guest`，3 条候选（首条「姐姐早起赶飞机✈️那就请3个宝宝喝咖啡吧！！」） | 2026-12-06 |
 | fetch_weibo | weibo_detail | `ok`（走浏览器兜底） | `air fetch https://m.weibo.cn/status/5372071463881017 --json` | `kind=status`，标题「【美政府呼吁升级加密系统以防AI破解】」，作者「鸟叔操盘」，正文 342 字；复跑 3/3 成功 | 2026-12-03 |
 | fetch_weibo | weibo_http | `ok`（走浏览器兜底 → weibo_detail） | `fetch_weibo_http('https://m.weibo.cn/status/5372071463881017', {})` | 纯 HTTP 游客读撞 Sina 访客墙（见附 A），`NEED_CREDENTIAL`；同一条微博由 weibo_detail 取到全文 | 2026-12-03 |
 | search_xueqiu | xueqiu_search | `ok`（走浏览器兜底） | `air discover xueqiu --query "茅台" --limit 3 --json` | 3 条候选，首条「贵州茅台 SH600519」 | 2026-12-03 |
@@ -126,7 +126,13 @@ air fetch https://www.zhihu.com/question/19550225 --json
 air discover zhihu --query "大模型" --limit 3 --json
 ```
 
-输出：3 条候选，`source_channel=zhihu_search`，首条「如何看待国产大模型的现状？」`https://www.zhihu.com/question/605498415`。
+输出：3 条候选，`source_channel=zhihu_search`，首条「如何评价Minimax 发布的模型 M4？」
+`https://www.zhihu.com/question/2111840738552047329`（次条「如何看待国产大模型的现状？」，2026-12-03 记录里那条）。
+
+**通道性质（2026-12-06 复核）：搜索是登录通道。** 游客纯 HTTP 拿不到搜索结果——`/api/v4/search_v3` 返回
+HTTP 400 `{"HitLabels":null}`（未签名请求被网关先拦下），搜索页 HTML 返回 HTTP 403 + `zse-ck` 反爬壳；
+桥能读到结果是因为它的浏览器空间本身带着登录态（同空间里 `/api/v4/me` 返回 200）。实测原始输出见 §O。
+详情侧不同：问题页游客 DOM 可读（见上一条 `fetch_zhihu`），不需要登录。
 
 ### search_weibo / weibo_guest
 
@@ -134,7 +140,9 @@ air discover zhihu --query "大模型" --limit 3 --json
 air search "咖啡" --sources weibo --no-summary --top 3 --json
 ```
 
-输出：`discovered_channel=weibo_guest`，3 条候选（首条「完事 回家 来杯咖啡」，`https://m.weibo.cn/status/5372082104043208`），`errors: []`。
+输出：`discovered_channel=weibo_guest`，3 条候选（首条「姐姐早起赶飞机✈️那就请3个宝宝喝咖啡吧！！」，
+`https://m.weibo.cn/status/5373041662234645`），`errors: []`，7.3s（2026-12-06 复测；2026-12-03 同命令
+3 条候选，首条「完事 回家 来杯咖啡」）。**仍是游客通道，未回退到登录**。
 
 ### fetch_weibo / weibo_detail 与 weibo_http
 
@@ -2226,3 +2234,79 @@ fetch_v2ex_node | v2ex_proxy  | ok | 1238.39 ms | proxy returned node python
   `topics/show.json?node_name=` 没有公开的 page 参数，本卡按「有多少拿多少」如实返回条数，不伪造全量。
 - 代理兜底通道只在探针层实跑过（`r.jina.ai` 回的是真节点 JSON），节点浏览的完整两请求链在代理上
   只有离线用例覆盖——直连正常时链不会走到它。
+
+## O. 知乎搜索的通道性质 + 微博游客搜索保持（2026-12-06 补缺 · 范围 B）
+
+本段只做验证与文档，不改任何取数逻辑：`search_zhihu` 仍是 `zhihu_search`（`bridge_command`），
+`search_weibo` 仍是 `weibo_guest`（游客通道）。
+
+### O.1 知乎：游客纯 HTTP 搜索打不通（原始输出）
+
+五条纯 HTTP 尝试，全部游客态（不带 cookie、不签名、不登录）：
+
+| # | 请求 | 结果 |
+|---|---|---|
+| 1 | `GET https://www.zhihu.com/api/v4/search_v3?t=general&q=大模型&correction=1&offset=0&limit=20`（桌面 UA + Referer 搜索页） | HTTP **400**，19 字节：`{"HitLabels":null}` |
+| 2 | 同上，另加 `x-api-version: 3.0.91` / `x-requested-with: fetch` | HTTP **400**，`{"HitLabels":null}`（与 #1 同） |
+| 3 | `GET https://www.zhihu.com/api/v4/search?q=大模型&limit=20`（旧端点） | HTTP **404** `<title>404: Not Found</title>` |
+| 4 | 同上 `search_v3`，换 iPhone UA | HTTP **400**，`{"HitLabels":null}` |
+| 5 | `GET https://www.zhihu.com/search?type=content&q=大模型`（搜索页 HTML） | HTTP **403**，650 字节，正文是 `zse-ck` 反爬壳（`<meta id="zh-zse-ck">` + 一段 `static.zhihu.com/zse-ck/...js`，无任何结果链接、无「登录」字样） |
+
+结论：**游客纯 HTTP 拿不到知乎搜索**，而且撞的第一道是「请求未签名」而不是登录墙——`search_v3` 需要
+`x-zse-96` 签名，未签名请求在网关就被 400 掉了，所以 `40353 need_login`（2026-12-02 记录，来自带签名的
+游客请求）在本卡的无签名纯 HTTP 路线里复现不出来。如实记：能确定的只有「纯 HTTP 游客路线不通」。
+
+### O.2 知乎：桥为什么能读到结果——因为那个浏览器空间是登录态
+
+```bash
+export AIR_BRIDGE_BIN=ego-browser
+export AIR_BROWSER_CMD_ZHIHU_SEARCH="bash $PWD/examples/browser_bridge/account_search.sh"
+.venv/bin/air discover zhihu --query "大模型" --limit 3 --json     # 6.9s，3 条候选
+```
+
+同一条搜索页桥直跑（看 diag）：`results=17`，`authenticated=true`，`login_markers=[]`，`risk_markers=[]`，
+`signed_in_marker=false`，`body_len=9352`。
+
+`authenticated` 只说明「读到了结果行」，不能证明登录态。于是补一条登录态判定：在同一个 `taskSpace` 里
+打开 `https://www.zhihu.com/`，在页面上下文里 `fetch("/api/v4/me")`（只读 HTTP 状态，不读 cookie 值）：
+
+```
+{"me_status":200, "me_head":"{\"id\":\"***\",\"url_token\":\"***\",\"name\":\"***\",...}"}
+```
+
+**200 = 该浏览器空间带着登录会话**（正文里的账号信息已打码，不入档）。所以知乎搜索在本机是**登录通道**：
+能出结果靠的是桥空间的登录态，不是游客可读。这条也解释了为什么「搜索页 HTML 游客 403」与「桥能读到 17 条」不矛盾。
+
+### O.3 微博：游客搜索仍通、无回退
+
+```bash
+export AIR_BROWSER_CMD_WEIBO_GUEST="bash $PWD/examples/browser_bridge/weibo_guest.sh"
+.venv/bin/air search "咖啡" --sources weibo --no-summary --top 3 --json      # 7.3s
+```
+
+```
+platforms: {"weibo": {"discovered_channel": "weibo_guest", "discovered": 3, "kept": 3}}
+errors: []
+1 玩车豆豆   https://m.weibo.cn/status/5373041662234645  2026-12-06T00:20:21Z  姐姐早起赶飞机✈️那就请3个宝宝喝咖啡吧！！  抽奖详情
+2 Yuki_dan   https://m.weibo.cn/status/5372497723919234  2026-12-04T12:18:56Z  每天喝各种口味咖啡☕️ 上海
+3 华籍莫妮卡 https://m.weibo.cn/status/5372458779804539  2026-12-04T09:44:11Z  整理了一堆最近反复喝的咖啡们哈哈哈哈请闺蜜长官们检阅。
+```
+
+`http_requests.total=0`（浏览器桥里页面自发的请求不计入 Python 侧计数，口径见 `air search` 输出的
+`http_requests_scope`）。通道 id 仍是 `weibo_guest`，没有出现 `NEED_CREDENTIAL`/`login_required`，
+即**没有回退成登录通道**。
+
+### O.4 请求记账（本卡）
+
+计划：知乎纯 HTTP 2 条 + 微博端到端 1 条 + 知乎端到端 1 条 = 4 条。
+
+实际：**11 条**（5 条 curl 纯 HTTP + 6 次桥导航）——多出来的是知乎的探测（同一搜索页直跑看 diag、
+首页会话探测、`/api/v4/me` 登录态判定）和知乎端到端补跑一次（第一次输出被截断，补跑以落完整候选标题）。
+桥导航里的页面自发请求不计入。
+
+### O.5 已知限制
+
+- 知乎搜索的可用性依赖桥空间的登录态：登录失效时 `zhihu_search` 会以 `NEED_CREDENTIAL` 暴露（该通道没有
+  主动探针，见 D.2）。本卡没有登录、没有碰密码、没有构造 cookie，登录态是桥空间本来就有的。
+- 未验证「游客态浏览器 + DOM 读取」能否读到知乎搜索页结果：要验它得用一个不带登录态的干净浏览器空间，
+  本机没有这条通道；`/api/v4/me` 的 200 已经说明当前空间不是游客，所以不做这个方向的结论。

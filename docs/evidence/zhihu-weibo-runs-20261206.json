@@ -1,0 +1,92 @@
+{
+  "card": "t_ab783327",
+  "scope": "B: zhihu guest-search verification + weibo guest search keep",
+  "date": "2026-12-06",
+  "env": {
+    "repo": "/Users/<user>/Documents/AIR-公开版",
+    "branch": "main",
+    "bridge": "AIR_BRIDGE_BIN=ego-browser + examples/browser_bridge/*.sh",
+    "note": "no login performed, no password touched, no cookie constructed or read (values); only HTTP status of /api/v4/me was inspected"
+  },
+  "zhihu": {
+    "guest_plain_http": [
+      {
+        "request": "GET https://www.zhihu.com/api/v4/search_v3?t=general&q=大模型&correction=1&offset=0&limit=20",
+        "headers": "desktop Chrome UA + Accept: application/json + Referer: https://www.zhihu.com/search?type=content&q=大模型",
+        "status": 400,
+        "bytes": 19,
+        "body": "{\"HitLabels\":null}"
+      },
+      {
+        "request": "same search_v3 + x-api-version: 3.0.91 + x-requested-with: fetch + show_all_topics=0",
+        "status": 400,
+        "bytes": 19,
+        "body": "{\"HitLabels\":null}"
+      },
+      {
+        "request": "GET https://www.zhihu.com/api/v4/search?q=大模型&limit=20 (legacy endpoint)",
+        "status": 404,
+        "bytes": 69,
+        "body": "<html><title>404: Not Found</title><body>404: Not Found</body></html>"
+      },
+      {
+        "request": "search_v3 with iPhone Safari UA",
+        "status": 400,
+        "bytes": 19,
+        "body": "{\"HitLabels\":null}"
+      },
+      {
+        "request": "GET https://www.zhihu.com/search?type=content&q=大模型 (search HTML page)",
+        "status": 403,
+        "bytes": 650,
+        "body_kind": "zse-ck anti-crawl shell",
+        "body_excerpt": "<!DOCTYPE html><html lang=\"en\"><head><meta id=\"zh-zse-ck\" ...></head><body><div ...>知乎，让每一次点击都充满意义 —— 欢迎来到知乎，发现问题背后的世界。</div><script ... src=\"https://static.zhihu.com/zse-ck/v4/<hash>.js\"></script></body></html>",
+        "result_links": 0,
+        "login_marker": false
+      }
+    ],
+    "bridge_end_to_end": {
+      "command": "air discover zhihu --query \"大模型\" --limit 3 --json",
+      "elapsed_s": 6.94,
+      "candidates": [
+        {"rank": 1, "title": "如何评价Minimax 发布的模型 M4？", "url": "https://www.zhihu.com/question/2111840738552047329"},
+        {"rank": 2, "title": "如何看待国产大模型的现状？", "url": "https://www.zhihu.com/question/605498415"},
+        {"rank": 3, "title": "有没有一种可能，现在的大语言模型已经发展得接近极限了？", "url": "https://www.zhihu.com/question/2005359066768221510/answer/2105624850882621627"}
+      ],
+      "source_channel": "zhihu_search"
+    },
+    "bridge_direct_diag": {
+      "command": "bash examples/browser_bridge/account_search.sh 'https://www.zhihu.com/search?type=content&q=大模型'",
+      "results": 17,
+      "authenticated": true,
+      "login_required": false,
+      "blocked": false,
+      "diag": {"login_markers": [], "risk_markers": [], "signed_in_marker": false, "body_len": 9352}
+    },
+    "login_state_probe": {
+      "how": "same taskSpace, open https://www.zhihu.com/ then page-context fetch('/api/v4/me') — status only",
+      "me_status": 200,
+      "me_head": "{\"id\":\"***\",\"url_token\":\"***\",\"name\":\"***\",\"use_default_avatar\":false,\"avatar_...} (PII masked)",
+      "conclusion": "the bridge browser space carries a logged-in session; therefore search_zhihu works only with a login, it is not a guest route"
+    }
+  },
+  "weibo": {
+    "command": "air search \"咖啡\" --sources weibo --no-summary --top 3 --json",
+    "elapsed_s": 7.30,
+    "platforms": {"weibo": {"discovered_channel": "weibo_guest", "discovered": 3, "kept": 3}},
+    "errors": [],
+    "http_requests_total": 0,
+    "candidates": [
+      {"rank": 1, "author": "玩车豆豆", "url": "https://m.weibo.cn/status/5373041662234645", "published_at": "2026-12-06T00:20:21Z", "title": "姐姐早起赶飞机✈️那就请3个宝宝喝咖啡吧！！  抽奖详情"},
+      {"rank": 2, "author": "Yuki_dan", "url": "https://m.weibo.cn/status/5372497723919234", "published_at": "2026-12-04T12:18:56Z", "title": "每天喝各种口味咖啡☕️ 上海"},
+      {"rank": 3, "author": "华籍莫妮卡", "url": "https://m.weibo.cn/status/5372458779804539", "published_at": "2026-12-04T09:44:11Z", "title": "整理了一堆最近反复喝的咖啡们哈哈哈哈请闺蜜长官们检阅。"}
+    ],
+    "regression": "none — channel id still weibo_guest, no NEED_CREDENTIAL / login_required"
+  },
+  "request_accounting": {
+    "planned": 4,
+    "actual": 11,
+    "breakdown": {"curl_plain_http_zhihu": 5, "bridge_navigations": 6},
+    "note": "extra bridge navigations = same search page direct run (diag), zhihu home session probe, /api/v4/me login-state probe, plus the two product end-to-end runs (zhihu discover, weibo search)"
+  }
+}
