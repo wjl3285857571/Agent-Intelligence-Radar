@@ -134,7 +134,8 @@ def build_parser():
     discover_subparsers = discover_parser.add_subparsers(dest="platform", required=True)
     for platform in ("youtube", "rss", "bilibili", "x", "linkedin", "facebook", "boss",
                      "hackernews", "arxiv", "semanticscholar", "bluesky",
-                     "douban", "liepin", "xianyu", "maimai", *login_gated_platforms()):
+                     "douban", "liepin", "xianyu", "maimai", "kuaishou",
+                     "kuaishou-hot", *login_gated_platforms()):
         command_parser = discover_subparsers.add_parser(platform)
         command_parser.add_argument("--query")
         command_parser.add_argument("--feed")
@@ -331,6 +332,17 @@ def main():
                 # air login maimai），由下面的错误分支打印，不输出空结果。
                 warnings = []
                 candidates, dropped, channel = search_maimai(query, args.limit)
+            elif args.platform == "kuaishou":
+                # 游客态搜索页是登录墙：这里抛 NEED_CREDENTIAL（不返回空列表），
+                # 由下面的错误分支打印；登录态浏览器可正常取数。
+                from .discover.kuaishou import search_kuaishou
+                warnings = []
+                candidates, dropped, channel = search_kuaishou(query, args.limit)
+            elif args.platform == "kuaishou-hot":
+                # 精选/热榜游客可达（/brilliant 页面自己发的 brilliantTypeData）。
+                from .discover.kuaishou import discover_kuaishou_hot
+                warnings = []
+                candidates, dropped, channel = discover_kuaishou_hot(args.limit)
             elif args.platform in login_gated_platforms():
                 # 登录态搜索通道：未登录/无桥时这里抛 NEED_CREDENTIAL / NEED_CONFIG（detail 带登录
                 # 地址），由下面的错误分支打印，绝不输出空结果冒充「搜不到」。
