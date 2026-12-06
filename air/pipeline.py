@@ -59,12 +59,13 @@ from .fetch.v2ex import (fetch_v2ex, fetch_v2ex_node, fetch_v2ex_node_via_proxy,
 from .fetch.v2ex import kind_for_input as kind_for_v2ex
 from .fetch.x_post import fetch_x_mirror
 from .fetch.x_thread import fetch_x_thread
-from .fetch.weibo import fetch_weibo_detail, fetch_weibo_http
+from .fetch.weibo import (fetch_weibo_comments, fetch_weibo_creator, fetch_weibo_detail,
+                          fetch_weibo_http)
 from .fetch.weibo import kind_for_input as kind_for_weibo
 from .fetch.xianyu import fetch_xianyu_item, kind_for_xianyu, search_xianyu
 from .fetch.xiaoyuzhou import fetch_podcast
 from .fetch.xiaoyuzhou import kind_for_url
-from .fetch.zhihu import fetch_zhihu
+from .fetch.zhihu import fetch_zhihu, fetch_zhihu_comments, fetch_zhihu_creator
 from .fetch.zhihu import kind_for_input as kind_for_zhihu
 from .health import HealthStore
 from .models import Candidate
@@ -409,6 +410,12 @@ def _single_channel(channel_id, fetch):
 # Ordered URL-kind -> fetch chain routes.  The first matching route wins; the
 # x route is the fallback.  fetch_candidate shares the x mapping builder with
 # the CLI route table instead of keeping a parallel copy.
+#
+# 卡C-1 的四个「两件套」action（fetch_weibo_comments / fetch_weibo_creator /
+# fetch_zhihu_comments / fetch_zhihu_creator）故意**不进**这张表：它们的输入
+# URL 形状与已有的 fetch_weibo / fetch_zhihu 完全一样，塞进来只会把原通道
+# 挤掉（路由是首个匹配获胜）。它们按 reddit 评论（fetch_reddit_comments）的
+# 先例走「独立 action」：registry 注册 + 模块函数 + 自己的桥，按名字调用。
 FETCH_ROUTES = (
     {"kind": "zhihu", "matches": kind_for_zhihu, "action": "fetch_zhihu",
      "callables": _single_channel("zhihu_guest", fetch_zhihu), "raw_value": True},

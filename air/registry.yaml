@@ -315,6 +315,28 @@ actions:
       - id: zhihu_guest
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_ZHIHU_GUEST, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_answers: 10}
+  # ---------------------------------------------------------------------
+  # 卡C-1（2026-12-06）：知乎「评论」与「创作者主页」两件，独立于详情。
+  # 实测：评论区只在打开评论面板时才加载——桥点页面自己的「N 条评论」按钮，
+  # 读回它自己请求的 /api/v4/comment_v5/answers/<aid>/root_comment；再点
+  # 「展开N条回复」触发 child_comment。创作者主页同理走 /people/<token>/answers
+  # 页自身请求的 /api/v4/members/<token>/answers。知乎这两条都要账号才给数据，
+  # 桥撞登录墙时报 NEED_CREDENTIAL（不代登、不读 cookie 值）。
+  # ---------------------------------------------------------------------
+  fetch_zhihu_comments:
+    platform: zhihu
+    kind: fetch
+    channels:
+      - id: zhihu_comments
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_ZHIHU_COMMENTS, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 90}
+  fetch_zhihu_creator:
+    platform: zhihu
+    kind: fetch
+    channels:
+      - id: zhihu_creator
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_ZHIHU_CREATOR, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 90}
   fetch_weibo:
     platform: weibo
     kind: fetch
@@ -331,6 +353,27 @@ actions:
       - id: weibo_http
         probe: weibo_http_status
         params: {timeout_s: 30}
+  # ---------------------------------------------------------------------
+  # 卡C-1（2026-12-06）：微博「评论」与「创作者主页」两件，独立于详情。
+  # 实测：m.weibo.cn 的 /comments/hotflow 与 /api/container/getIndex 游客
+  # 纯 HTTP 都拿不到（302 visitor 系统 / HTTP 432），所以走游客态浏览器桥：
+  # 桥只读页面自己发出的这两条响应，不读 cookie、不代登、不重发请求。
+  # 评论的 data.total_number 是平台自己的总数，游客看到的条数少时如实给两个数。
+  # ---------------------------------------------------------------------
+  fetch_weibo_comments:
+    platform: weibo
+    kind: fetch
+    channels:
+      - id: weibo_comments
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_WEIBO_COMMENTS, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 90}
+  fetch_weibo_creator:
+    platform: weibo
+    kind: fetch
+    channels:
+      - id: weibo_creator
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_WEIBO_CREATOR, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 90}
   # ---------------------------------------------------------------------
   # 登录态搜索通道（2026-12-02）：先建通道、契约与登录态门，
   # 先建好，未登录一律 NEED_CREDENTIAL（detail 写明登录地址与环境变量），

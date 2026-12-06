@@ -44,6 +44,9 @@ def test_registry_declares_phase_one_actions():
         "fetch_reddit_post", "fetch_reddit_comments",
         # 阶段 M（2026-12-06）：V2EX 节点浏览（官方公开 API 游客全通）。
         "fetch_v2ex_node",
+        # 卡C-1（2026-12-06）：微博 / 知乎的「评论 + 创作者主页」两件套。
+        "fetch_weibo_comments", "fetch_weibo_creator",
+        "fetch_zhihu_comments", "fetch_zhihu_creator",
     }
     assert [channel["id"] for channel in data["actions"]["fetch_x_post"]["channels"]] == [
         "x_thread", "x_fxtwitter", "x_vxtwitter", "x_syndication", "x_browser",
