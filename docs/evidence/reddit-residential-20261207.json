@@ -1,0 +1,74 @@
+{
+  "card": "收尾-第1项 Reddit 住宅补验",
+  "date": "2026-12-07",
+  "node": "住宅节点 (当前选中)",
+  "egress_ip": "<redacted-ip>",
+  "method": "浏览器通道 reddit_post_browser / reddit_comments_browser（ego 桥读 shreddit DOM）；.json 端点被 Reddit 反爬拦（curl 指纹过不了 humanity check），浏览器能过，故走浏览器",
+  "detail": {
+    "url": "https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/",
+    "title": "i stopped using AI for 7 days. didn't expect this",
+    "author": "Ganesh_1602",
+    "text_len": 662,
+    "text_head": "i build ai stuff for a living so i use chatgpt/claude for literally everything. emails, code, even deciding what to cook.\n\nlast week i turned it all off for 7 days. here's what happened:\n\nday 1-2 felt slow and honestly annoying\n\nby day 3 i realised i couldn't write a simple email without second gues",
+    "route": "browser",
+    "elapsed_ms": 7621.4
+  },
+  "comments": {
+    "comment_count": 200,
+    "visible_roots": 54,
+    "login_limited": true,
+    "route": "browser",
+    "elapsed_ms": 19023.14,
+    "sample": [
+      {
+        "id": null,
+        "author": "Future_Childhood8229",
+        "score": 88,
+        "depth": 0,
+        "content": "I think the biggest risk isn't becoming dependent on AI for doing the work, but slowly becoming dependent on it for thinking too. The 5-minute rule is a great idea. Use your own brain first, then let ",
+        "children": [
+          {
+            "author": "Ganesh_1602",
+            "content": "exactly this. the work part i didn't mind giving away, it was losing the thinking part that scared me. do you have any r"
+          },
+          {
+            "author": "Roger-Unti",
+            "content": "spot on tbh, using it for execution vs ideation is the whole difference"
+          },
+          {
+            "author": "2baJD",
+            "content": "I’ve tried the 5min rule too. It’s better than nothing, but in my case, my actual thinking power wasn’t kicking in, like"
+          }
+        ]
+      },
+      {
+        "id": null,
+        "author": "He-Who-Laughs-Last",
+        "score": 6,
+        "depth": 0,
+        "content": "It's very difficult to not use it when you know it will output better code than you can. It's like using a screwdriver when there is a screw gun on your workbench.\n\nI am now the manager of the best in",
+        "children": [
+          {
+            "author": "Ganesh_1602",
+            "content": "\"best intern that ever existed\" is so true lol. the jobs part worries me too, but i think whoever can give clear directi"
+          }
+        ]
+      },
+      {
+        "id": null,
+        "author": "AICompanionz",
+        "score": 8,
+        "depth": 0,
+        "content": "honestly i couldnt do even 3 days right now, i use it every day for work and private stuff and i admit im pretty dependent on it lol\n\nbut one habit from my Finance days helps me keep my brain on: befo",
+        "children": [
+          {
+            "author": "Ganesh_1602",
+            "content": "\"the one who checks, not the one who just accepts\" is the best line in this whole thread. the guess first habit is so si"
+          }
+        ]
+      }
+    ]
+  },
+  "correction": "此前判定『节点 数据中心 IP 被 Reddit 封』不准确——实测是 curl 的 .json/HTML 过不了 Reddit 的人机验证（anti-bot），与 IP 无关；同一出口用真实浏览器(ego)可正常打开 Reddit 读到真实内容。浏览器通道可用。",
+  "model_calls": "none"
+}
