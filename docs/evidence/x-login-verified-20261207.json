@@ -1,0 +1,49 @@
+{
+  "card": "后续-第2项 X 登录补验",
+  "date": "2026-12-07",
+  "query": "AI agent",
+  "method": "search_x_topic via ego bridge (x_search_session.sh) — 浏览器导航 + CDP 拦截页面自发 SearchTimeline；登录态，不读 cookie、不代登",
+  "source_channel": [
+    "x_topic_ego"
+  ],
+  "count": 5,
+  "candidates_sample": [
+    {
+      "title": "a16z 刚放出一期含金量很高的 46 分钟深谈，Ben Horowitz 拉着 Sam Altman 聊奇点前夜。光是扫一遍官方列出来的章节时间轴，就够做投资和科技创业的人先存进收藏夹慢慢听了。\n\n整场对话里，有几段话题非常戳中当下二级市场和创业圈最焦虑的点：\n・26:03 和 30:19：聊 AI",
+      "author": "Cyrusmax519",
+      "url": "https://x.com/Cyrusmax519/status/2129642092158968015",
+      "published_at": "2026-12-06T18:20:16Z"
+    },
+    {
+      "title": "45 of 48. At least one frontier agent beat the best human method on nearly every FantasticML ML research task. I keep coming back to the expert verdict: most wins remix known ideas, not diagnose. Is r",
+      "author": "gauravdhiman_ai",
+      "url": "https://x.com/gauravdhiman_ai/status/2129642049267794220",
+      "published_at": "2026-12-06T18:20:06Z"
+    },
+    {
+      "title": "wildest thing i keep seeing in startup ai agent reviews\nthey nail the demo, then obey a stranger's email like it's the founder\nyou worked too hard to lose trust while you sleep. rest up, check who you",
+      "author": "theamitnikhade",
+      "url": "https://x.com/theamitnikhade/status/2129642031853224139",
+      "published_at": "2026-12-06T18:20:01Z"
+    },
+    {
+      "title": "Apple's agent-store idea would keep app developers close to their customers. It also risks making users manage a new collection of assistants.\n\nMark Gurman reports that Apple has discussed installing ",
+      "author": "Ariella1213",
+      "url": "https://x.com/Ariella1213/status/2129642025167544602",
+      "published_at": "2026-12-06T18:20:00Z"
+    },
+    {
+      "title": "Vibe coding removed the fear of starting. It did not remove the consequences of shipping.\n\nA demo can appear in minutes. Reliability still requires testing, permissions, maintenance and someone willin",
+      "author": "staroaeg",
+      "url": "https://x.com/staroaeg/status/2129642024982794401",
+      "published_at": "2026-12-06T18:20:00Z"
+    }
+  ],
+  "kuaishou": "按主管决定跳过（快手内容无参考性，不做登录补验）",
+  "cookie_channel": {
+    "status": "NEED_CREDENTIAL (未刷新)",
+    "reason": "ego lite 禁止 agent 读 cookie（CDP 报 'Reading cookies is not allowed'），无法从浏览器刷出新 auth_token/ct0；keychain 旧 cookie 已 401 失效。浏览器拦截通道 search_x_topic 不依赖 cookie，已验证可用。",
+    "note": "cookie 值全程未打印、未落盘"
+  },
+  "model_calls": "none (未跑蒸馏/归纳)"
+}
