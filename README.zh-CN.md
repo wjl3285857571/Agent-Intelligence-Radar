@@ -96,7 +96,7 @@ air distill ./某本书.epub --prepare --insights
 
 ## 支持的通道
 
-26 个平台、57 条注册通道，全部在 **2026-12-04** 实测过：**51 条 `ok`、4 条 `needs_credential`、2 条 `rate_limited`（Semantic Scholar 匿名池，见阶段 F.4）、`no_probe` 为 0、`upstream_broken` 为 0**。51 条 `ok` 里包含 26 条浏览器通道按 [`docs/channel-status.md`](docs/channel-status.md) §E.7 / §G / §H / §I 的桥变量测得；裸 shell 下它们会报 `NEED_CONFIG`。下表每一行都能在该文件（阶段 E / F / G / H / I）找到对应的实测记录——命令、输出摘要、日期都在。
+27 个平台、62 条注册通道，全部实测过（其余平台 2026-12-04，快手 2026-12-06）：**54 条 `ok`、6 条 `needs_credential`、2 条 `rate_limited`（Semantic Scholar 匿名池，见阶段 F.4）、`no_probe` 为 0、`upstream_broken` 为 0**。54 条 `ok` 里包含 31 条浏览器通道按 [`docs/channel-status.md`](docs/channel-status.md) §E.7 / §G / §H / §I / §J 的桥变量测得；裸 shell 下它们会报 `NEED_CONFIG`。下表每一行都能在该文件（阶段 E / F / G / H / I / J）找到对应的实测记录——命令、输出摘要、日期都在。
 
 | 平台 | 动作 | 结论 | 是否要登录 |
 |---|---|---|---|
@@ -126,6 +126,7 @@ air distill ./某本书.epub --prepare --insights
 | 猎聘 | `search_liepin`、`fetch_liepin_job` | 搜索 `ok`；职位详情 `needs_credential`（游客配额用完后 302 到登录落地页） | 搜索免登录；读 JD 建议 `air login liepin` |
 | 闲鱼 | `search_xianyu`、`fetch_xianyu_item` | `ok`（登录态；搜索卡带原样价格 / 想要人数 / 卖家块，详情页给标题 / 价格 / 描述 / 卖家标签） | **要登录**（游客态搜索页不渲染结果、详情页「网络不见了」）→ `air login xianyu` |
 | 脉脉 | `search_maimai`（职言搜索）、`fetch_maimai_post`（单条职言） | `ok`（登录态；搜索卡给脱敏作者 / 预览 / 赞 / 评论，详情页给作者 / 时间 / 圈子 / 话题 / 正文） | **要登录**（游客态任意 web 页 302 到 `/platform/login`）→ `air login maimai` |
+| 快手 | `search_kuaishou`、`search_kuaishou_hot`、`fetch_kuaishou_detail`、`fetch_kuaishou_comments`、`fetch_kuaishou_creator` | 热榜 / 详情 / 评论（根级）`ok`；搜索与创作者作品列表 `needs_credential` | 热榜（`/brilliant`）、详情、根级评论免登录；**搜索页与创作者作品列表要登录**（游客态不发请求）→ `air login kuaishou`；二级评论游客态拿不到（页面展开回复不发请求），如实标 `sub_comments_available=false` |
 
 4 条 `needs_credential` 里，3 条是缺配置键的通道（第 4 条是猎聘职位详情的登录墙，见上表），每条都写明配置键：
 

@@ -1,0 +1,287 @@
+{
+  "hot": {
+    "ok": true,
+    "channel": "kuaishou_hot",
+    "count": 5,
+    "sample": [
+      {
+        "title": " @旦正客服9999(O3xhnp7nkz5x2zyw) 的精彩视频",
+        "url": "https://www.kuaishou.com/short-video/3x2nd8pqfxqvq9q",
+        "author": "旦正客服9999",
+        "metrics": {
+          "like_count": 17000,
+          "view_count": 1045932
+        },
+        "published_at": "2026-12-04T06:27:50.613Z"
+      },
+      {
+        "title": "#周深 #刘欢 唱的太好了",
+        "url": "https://www.kuaishou.com/short-video/3xpzdznwyeg6w5a",
+        "author": "车载音乐🎵、",
+        "metrics": {
+          "like_count": 5200,
+          "view_count": 174550
+        },
+        "published_at": "2026-11-30T00:39:44.994Z"
+      },
+      {
+        "title": "就冷一天 风雨雪齐上阵 #起伦说天气  #主播说天气  #辽宁天气  #下雪了",
+        "url": "https://www.kuaishou.com/short-video/3xeismevacpscng",
+        "author": "主播 起伦",
+        "metrics": {
+          "like_count": 2819,
+          "view_count": 184495
+        },
+        "published_at": "2026-11-27T21:00:00.001Z"
+      },
+      {
+        "title": "那咋整 半道买点吧 #我跟辉大爷种地 #土地全程托管刘辉 #幸福乡村丰收季",
+        "url": "https://www.kuaishou.com/short-video/3x23v8skegcn63u",
+        "author": "，大虫儿，刘辉",
+        "metrics": {
+          "like_count": 32000,
+          "view_count": 3374523
+        },
+        "published_at": "2026-09-28T01:13:50.129Z"
+      },
+      {
+        "title": "同盟军的好兄弟德昂军200人向缅军投降",
+        "url": "https://www.kuaishou.com/short-video/3x34j84md6kf77u",
+        "author": "宇润吃瓜",
+        "metrics": {
+          "like_count": 1350,
+          "view_count": 142291
+        },
+        "published_at": "2026-11-12T11:51:32.022Z"
+      }
+    ]
+  },
+  "search": {
+    "ok": false,
+    "error_class": "NEED_CREDENTIAL",
+    "error": "All channels failed for search_kuaishou: 1 errors (attempts: kuaishou_search=NEED_CREDENTIAL) — login_required:kuaishou_search"
+  },
+  "detail": {
+    "ok": true,
+    "result": {
+      "url": "https://www.kuaishou.com/short-video/3xrw95rkncnshkg",
+      "final_url": "https://www.kuaishou.com/short-video/3xrw95rkncnshkg",
+      "text": "依旧花式大跳加猎奇玩法 #光遇物品动作玩法 #光遇物品大跳 #暮土抽象整活",
+      "text_source": "detail_caption",
+      "title": "依旧花式大跳加猎奇玩法 #光遇物品动作玩法 #光遇物品大跳 #暮土抽象整活",
+      "author": "义沉沉",
+      "complete": true,
+      "media": {
+        "video_urls": [
+          "https://k0u6fy3ey38y57zw2409x8c04x1104x1x2xx17z.djvod.ndcimgs.com/bs2/photo-video-mz/5191806155284983873_042d198933ddfbb3_5635_hd15.mp4?tag=1-1796552145-unknown-0-sypyzl711o-150c4497f13075b6&provider=self&clientCacheKey=3xrw95rkncnshkg_6c53432e&di=b7c52293&bp=10004&x-ks-ptid=208716004068&kwai-not-alloc=self-cdn&kcdntag=p:Hebei;i:ChinaMobile;ft:UNKNOWN;h:COLD;pn:kuaishouVideoProjection&ocid=100001183&tt=hd15&ss=vpm"
+        ],
+        "cover_urls": []
+      },
+      "statistics": {
+        "like_count": 9782
+      },
+      "photo_id": "3xrw95rkncnshkg",
+      "meta": {
+        "driver": "bash",
+        "text_len": 37,
+        "elapsed_ms": 7591.88,
+        "captured": 5
+      }
+    }
+  },
+  "comments": {
+    "ok": true,
+    "result": {
+      "url": "https://www.kuaishou.com/short-video/3xrw95rkncnshkg",
+      "final_url": "https://www.kuaishou.com/short-video/3xrw95rkncnshkg",
+      "photo_id": "3xrw95rkncnshkg",
+      "comment_count": 312,
+      "comments": [
+        {
+          "comment_id": "1202025513091",
+          "author_id": "3xeyjhzbtnz85gy",
+          "author": "幸福得意",
+          "content": "这是什`么？动画还是动慢片？",
+          "timestamp": 1796502369430,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1199108449327",
+          "author_id": "3x66q7wrgi2awt4",
+          "author": "小叶「i洞💔看我爱剪不剪」",
+          "content": "义叔脚底怎么亮晶晶的[坏笑]私截至歉",
+          "timestamp": 1795735336109,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1198344147388",
+          "author_id": "3x9zrp6esyvwjei",
+          "author": "小珑OVO",
+          "content": "我学会了",
+          "timestamp": 1795437330821,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1192261141097",
+          "author_id": "3xfwbfs35zjzdue",
+          "author": "彳亍",
+          "content": "两遍会[色]",
+          "timestamp": 1793786630928,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1192255804372",
+          "author_id": "3xds56rkcjb7hjm",
+          "author": "sky.依忆➕慧",
+          "content": "展示自己有很多物品，是吧？[憨笑哪吒]",
+          "timestamp": 1793785109946,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1191506089490",
+          "author_id": "3xrqghbj67q6tnm",
+          "author": "你眼角有颗痣、",
+          "content": "第一次试了成功，后面都是没成功[哦]",
+          "timestamp": 1793518514251,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1188777284927",
+          "author_id": "3xbacksyvghab8c",
+          "author": "𝓝𝓸𝓸𝓱𝓸𝓶𝓸𝓻𝓴",
+          "content": "叔[色]",
+          "timestamp": 1792767286434,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1188139473285",
+          "author_id": "3xj9gez5rtz4cas",
+          "author": "Sky🐾凌枫🐾",
+          "content": "为啥我能飞到这儿？[色][色][色][色]",
+          "timestamp": 1792557727188,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1187517946227",
+          "author_id": "3xfvewztgvy9tg6",
+          "author": "小盐疤",
+          "content": "感觉那个轻拔的更难，要么就是直接跳过，要么就是直接跳出去了，根本跳不到边上",
+          "timestamp": 1792319385891,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1187489725342",
+          "author_id": "3x6tfk3r48piqsa",
+          "author": "𝙇𝙪𝙘𝙠𝙮",
+          "content": "要不是你义叔叔不展示轮盘，我有可能都学会墓土大跳了",
+          "timestamp": 1792314805503,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1186787864044",
+          "author_id": "3xtb5s2zt55wdve",
+          "author": "名字",
+          "content": "透心凉，心飞扬。[头盔]",
+          "timestamp": 1792179156862,
+          "like_count": 1,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1186208957544",
+          "author_id": "3xrz94gspchjst6",
+          "author": "回忆",
+          "content": "为什么我不行",
+          "timestamp": 1791982041201,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1186206154248",
+          "author_id": "3xmqg99x2fbcszy",
+          "author": "纭颜儿",
+          "content": "我好像上次练大跳的时候，也看见一个穿这么裤子的人，看见我一直没成功，一直在那儿笑我",
+          "timestamp": 1791981523435,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1185942652956",
+          "author_id": "3xzrb5kjx9xmfr9",
+          "author": "敲爆你的头•͈ ₃ •͈",
+          "content": "好友只会觉得是他或你卡了[汗]",
+          "timestamp": 1791879237150,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1184551145127",
+          "author_id": "3xzftrq56x7gwec",
+          "author": "米苏.暖暖",
+          "content": "不是，这个人怎么那么像我？",
+          "timestamp": 1791385833270,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1184503933918",
+          "author_id": "3xv7t3yvzzaykus",
+          "author": "𝑺𝒌𝒚火：FLRE",
+          "content": "要不我教你们吧？[捂脸]看着你们跳好奇怪",
+          "timestamp": 1791377147744,
+          "like_count": 2,
+          "has_sub_comments": false,
+          "sub_comments": []
+        },
+        {
+          "comment_id": "1184297311443",
+          "author_id": "3xdakkf3e3rtibw",
+          "author": "许萌●︿●",
+          "content": "912R-2V2A-0SXG来个人加",
+          "timestamp": 1791343323555,
+          "like_count": 0,
+          "has_sub_comments": false,
+          "sub_comments": []
+        }
+      ],
+      "sub_comment_count": 0,
+      "sub_comments_available": false,
+      "complete": true,
+      "meta": {
+        "driver": "bash",
+        "elapsed_ms": 11645.85,
+        "captured": 5,
+        "root_comments": 17
+      }
+    }
+  },
+  "creator": {
+    "ok": false,
+    "error_class": "NEED_CREDENTIAL",
+    "error": "login_required:works_list|header=义沉沉"
+  }
+}

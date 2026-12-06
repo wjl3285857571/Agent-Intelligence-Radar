@@ -1818,3 +1818,78 @@ transcribe_video | invidious_audio     | ok |     | 1750.56 | instance API retur
 ## K.3 离线契约测试
 
 `tests/air/test_probe_video_credentials.py`：registry 接线、UA/鉴权头、200/401/403/402/429/空字幕的映射、doctor 两条通道 `ok` 且不泄 key/字幕正文。全部 mock `urllib.request.urlopen`，不触网。
+
+---
+
+# 阶段 J（2026-12-06）：快手（游客优先浏览器桥）
+
+> 五条通道：`search_kuaishou` / `search_kuaishou_hot` / `fetch_kuaishou_detail` /
+> `fetch_kuaishou_comments` / `fetch_kuaishou_creator`，共用桥脚本
+> `examples/browser_bridge/kuaishou.sh`（模式由 `AIR_KUAISHOU_MODE` 选）。
+> 桥只在 URL 白名单内的 `/graphql` 响应上读正文：不重放、不改写请求、不读 cookie、
+> 不代登、不解验证码。
+
+## J.1 游客态实机可达性（2026-12-06 实测）
+
+| 页面 | 游客态结果 | 依据 |
+|---|---|---|
+| `/search/video?searchKey=AI` | **登录墙**，页面不发任何搜索 payload | 桥抓到 0 条 `/graphql` 搜索响应；页面正文含「登录即可享受更懂你的优质内容」 |
+| `/short-video/<id>` | **可达**：描述正文 + `<video>` 媒体直链 + 点赞数 | `visionCommentList` / `visionShortVideoReco` 共 5 条 graphql 响应 |
+| `/profile/<id>` | **只有头部**：昵称 / 快手号 / 简介 / 粉丝数；作品列表要登录 | 页面 0 条 graphql；`.user-info` 有内容，作品区空白 |
+| `/brilliant`（精选/热榜） | **可达**：`brilliantTypeData` 每页 20 feeds | 8 条 graphql 响应，feed 含 caption / author / cover / likeCount / viewCount / photoUrl |
+| 二级评论（展开回复） | **游客态拿不到**：点「查看更多回复」后页面不发请求 | 点击前后 graphql 计数不变，DOM 无新增子评论节点 |
+
+## J.2 五条通道结论
+
+| 通道 | 结论 | 说明 |
+|---|---|---|
+| `search_kuaishou` | `needs_credential` | 游客态登录墙 → `NEED_CREDENTIAL`（不是空结果）；登录态浏览器可读页面自发的 `visionSearchPhoto` |
+| `search_kuaishou_hot` | `ok` | 游客可达，实测 5/5 条带标题、作者、封面、点赞、播放 |
+| `fetch_kuaishou_detail` | `ok` | 描述正文 37 字 + `video_urls` 1 条（mp4 直链）+ `like_count` 9782 |
+| `fetch_kuaishou_comments` | `ok`（根级） | 17 条根评论、`comment_count` 312；`sub_comments_available=false`（二级要登录） |
+| `fetch_kuaishou_creator` | `needs_credential` | 头部读到「义沉沉 / C7770006 / 粉丝 151万」，作品列表要登录 → reason 带 `header=义沉沉` |
+
+## J.3 实跑命令与原始输出
+
+环境（桥 = 本机 Ego Lite）：
+
+```bash
+export AIR_BRIDGE_BIN=ego-browser
+export AIR_BROWSER_CMD_KUAISHOU="bash $PWD/examples/browser_bridge/kuaishou.sh"
+```
+
+五条通道一次跑完（原始 JSON 落在 `docs/evidence/kuaishou-runs-20261206.json`）：
+
+```
+hot      OK  kuaishou_hot  count=5 | first: @旦正客服9999(O3xhnp7nkz5x2zyw) 的精彩视频
+search   FAIL NEED_CREDENTIAL | login_required:kuaishou_search
+detail   OK  text=37字 author=义沉沉 media.video_urls=1 statistics={'like_count': 9782}
+comments OK  comment_count=312 comments=17 sub_comment_count=0 sub_comments_available=false
+creator  FAIL NEED_CREDENTIAL | login_required:works_list|header=义沉沉
+```
+
+单通道直跑桥（绕过 Python 层，验证桥自身契约）：
+
+```bash
+AIR_KUAISHOU_MODE=detail bash examples/browser_bridge/kuaishou.sh \
+  'https://www.kuaishou.com/short-video/3xrw95rkncnshkg'
+# → {"text":"依旧花式大跳加猎奇玩法 #光遇物品动作玩法 #光遇物品大跳 #暮土抽象整活", …,
+#    "media":{"video_urls":["https://…/photo-video-mz/….mp4?…"]},"statistics":{"like_count":9782},
+#    "login_required":false,"blocked":false,"complete":true,"captured":5}
+```
+
+## J.4 离线契约测试
+
+`tests/air/test_kuaishou_channels.py`（19 条，全部离线，桥用假 driver 顶替）：
+
+- 注册表：五条 action 的 `platform` / `kind` / 通道 id / `command_env`，以及
+  `platform_fetch.kuaishou = fetchable`；
+- URL 判定：`/short-video/<id>` → `detail`，`/profile/` 与 `/brilliant` → 不是详情；
+- 搜索：登录墙 → `NEED_CREDENTIAL`、风控页 → `PLATFORM_BLOCKED`、有行时字段与
+  metrics 完整、缺配置 → `NEED_CONFIG`（discover 类统一经 `AllChannelsFailed` 的
+  `error_class` 暴露）；
+- 详情：正文 + 媒体直链 + 统计、空正文 → `EMPTY_RESULT`、登录墙 → `NEED_CREDENTIAL`、
+  非快手 URL → `INPUT_ERROR`；
+- 评论：根级 + 二级结构、游客态 `sub_comments_available=false`、无 payload → `EMPTY_RESULT`；
+- 创作者：头部解析（昵称 / 快手号 / 简介 / 粉丝数 151万 → 1510000）、作品列表被墙 →
+  `NEED_CREDENTIAL` 且 reason 带头部昵称、有作品时正常返回、视频 URL 拒收。
