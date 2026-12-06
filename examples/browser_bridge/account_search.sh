@@ -89,7 +89,11 @@ try {
       }
     } else if (host.endsWith("reddit.com")) {
       for (const a of anchors("/comments/")) {
-        addItem(a.innerText || a.getAttribute("aria-label"), a.href, "");
+        // 搜索结果页也会列出评论永久链接（/comments/<id>/comment/<cid>/），
+        // 那不是帖子：只收帖子落点，否则候选里混进「评论」标题。
+        const href = a.href || "";
+        if (/\/comment\//.test(href)) continue;
+        addItem(a.innerText || a.getAttribute("aria-label"), href, "");
       }
     } else {
       // 雪球：帖子落点是 /<uid>/<statusId>，个股落点是 /S/<code>。
