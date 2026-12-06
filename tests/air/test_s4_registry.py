@@ -135,6 +135,10 @@ def test_source_all_aggregates_dedupes_and_isolates_failures(monkeypatch, tmp_pa
     # X 在 all 模式下走话题搜索通道（不再要求 url）。
     monkeypatch.setattr(pipeline, "discover_x_topic",
                         _fixture([_candidate("x", "x topic hit", "https://x.com/a/status/1")]))
+    # 卡F：贴吧（游客 JSON）与 Reddit（登录态/游客桥）在 all 轮次里离线。
+    monkeypatch.setattr(pipeline, "search_tieba", _fixture([]))
+    monkeypatch.setattr(pipeline, "discover_account_search",
+                        lambda platform, query, limit=5, **kwargs: ([], {}, "fixture_channel"))
 
     report = pipeline.run_pipeline(source="all", query="AI agents", output_dir=str(tmp_path),
                                    run_id="air-all-test")
@@ -274,6 +278,8 @@ _PATCHED_DISCOVERIES = (
     "search_xianyu",
     # 阶段 I：脉脉职言（登录态浏览器桥）同样打桩。
     "search_maimai",
+    # 卡F：贴吧（游客 JSON）与 Reddit（登录态/游客桥）同样打桩，测试不联网。
+    "search_tieba", "discover_account_search",
 )
 
 

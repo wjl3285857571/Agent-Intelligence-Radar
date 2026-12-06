@@ -23,6 +23,7 @@ from .common import (PlatformError, _TextExtractor, http_request_delta, http_req
                      note_http_request)
 from .config import (DEFAULT_DISTILL_BASE_URL, DISTILL_BASE_URL_ENV, DISTILL_MODEL_ENV,
                      resolve_distill_base_url, resolve_distill_model)
+from .discover.account_search import discover_account_search
 from .discover.arxiv import search_arxiv
 from .discover.bilibili import search_bilibili
 from .discover.bluesky import search_bluesky
@@ -32,6 +33,7 @@ from .discover.hackernews import search_hackernews
 from .discover.rss import discover_rss
 from .discover.semanticscholar import search_semantic_scholar
 from .discover.site_search import discover_douyin, discover_weibo, discover_xhs
+from .discover.tieba import search_tieba
 from .discover.x_topic import discover_x_topic
 from .discover.youtube import discover_youtube
 from .errors import classify
@@ -973,6 +975,17 @@ def _maimai_discovery(source, query, url, top):
     return search_maimai(query, top)
 
 
+def _tieba_discovery(source, query, url, top):
+    return search_tieba(query, top)
+
+
+def _reddit_discovery(source, query, url, top):
+    # Reddit 的关键词搜索走登录态/游客桥通道（registry action ``search_reddit``
+    # → 通道 ``reddit_search``）；未配桥报 NEED_CONFIG，配了桥但没登录报
+    # NEED_CREDENTIAL，都不伪装成空结果。
+    return discover_account_search("reddit", query, top)
+
+
 # Platform -> discovery entry (discover function + argument assembly).  The
 # order defines which platform's candidates win a canonical-URL collision in
 # ``--source all`` (first occurrence is kept).
@@ -997,6 +1010,11 @@ _DISCOVERY_REGISTRY = {
     "liepin": _liepin_discovery,
     "xianyu": _xianyu_discovery,
     "maimai": _maimai_discovery,
+    # 贴吧（游客 JSON 搜索）与 Reddit（游客/登录态桥搜索）排在既有平台之后，
+    # 不抢既有的 canonical URL 归属。
+    "tieba": _tieba_discovery,
+    "reddit": _reddit_discovery,
+    # TODO: kuaishou search 待登录态验过后再接 --sources all
 }
 
 _DISCOVER_ACTIONS = {"youtube": "search_youtube", "rss": "fetch_feed",
@@ -1007,7 +1025,8 @@ _DISCOVER_ACTIONS = {"youtube": "search_youtube", "rss": "fetch_feed",
                      "hackernews": "search_hackernews", "arxiv": "search_arxiv",
                      "semanticscholar": "search_semantic_scholar", "bluesky": "search_bluesky",
                      "douban": "search_douban", "liepin": "search_liepin",
-                     "xianyu": "search_xianyu", "maimai": "search_maimai"}
+                     "xianyu": "search_xianyu", "maimai": "search_maimai",
+                     "tieba": "search_tieba", "reddit": "search_reddit"}
 
 
 
