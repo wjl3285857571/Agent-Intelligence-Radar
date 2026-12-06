@@ -135,7 +135,7 @@ def build_parser():
     for platform in ("youtube", "rss", "bilibili", "x", "linkedin", "facebook", "boss",
                      "hackernews", "arxiv", "semanticscholar", "bluesky",
                      "douban", "liepin", "xianyu", "maimai", "kuaishou",
-                     "kuaishou-hot", *login_gated_platforms()):
+                     "kuaishou-hot", "tieba", *login_gated_platforms()):
         command_parser = discover_subparsers.add_parser(platform)
         command_parser.add_argument("--query")
         command_parser.add_argument("--feed")
@@ -343,6 +343,12 @@ def main():
                 from .discover.kuaishou import discover_kuaishou_hot
                 warnings = []
                 candidates, dropped, channel = discover_kuaishou_hot(args.limit)
+            elif args.platform == "tieba":
+                # 移动端游客搜索 JSON 可达（/mo/q/search/thread）；帖子详情/评论
+                # 不在搜索里，走 air fetch 的 tieba_post_browser。
+                from .discover.tieba import search_tieba
+                warnings = []
+                candidates, dropped, channel = search_tieba(query, args.limit)
             elif args.platform in login_gated_platforms():
                 # 登录态搜索通道：未登录/无桥时这里抛 NEED_CREDENTIAL / NEED_CONFIG（detail 带登录
                 # 地址），由下面的错误分支打印，绝不输出空结果冒充「搜不到」。

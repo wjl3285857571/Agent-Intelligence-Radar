@@ -84,6 +84,10 @@ platform_fetch:
     channel: kuaishou_detail
     evidence: "游客态浏览器读 /short-video/<id> 实测：描述正文 + <video> 媒体直链 + 点赞数；纯 HTTP 同一页是 SPA 空壳、GraphQL 需签名（2026-12-06）"
     evidence: "登录态浏览器读职言详情实测：作者脱敏昵称 / 时间 08-16 / 圈子可见性 / 话题 / 正文（2026-12-04）"
+  tieba:
+    fetchable: true
+    channel: tieba_post_browser
+    evidence: "游客态浏览器读 /p/<tid> 实测：页面自身发的 /c/f/pb/page_pc 返回标题 / 首楼正文 / 楼层 / 楼中楼；纯 HTTP 同一 URL 是 HTTP 403 百度安全验证（2026-12-06）"
 actions:
   fetch_x_post:
     platform: x
@@ -653,3 +657,17 @@ actions:
       - id: kuaishou_creator
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_KUAISHOU, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+
+  # 阶段 K（2026-12-06）：百度贴吧（游客优先）。
+  # 实测：移动端搜索 JSON /mo/q/search/thread 游客可达（HTTP 200 真实 JSON）；
+  # 帖子页 /p/<tid> 直连是 HTTP 403 百度安全验证（风控墙），详情/评论只能由
+  # 游客态浏览器读页面自身发的 /c/f/pb/page_pc。桥不重放请求、不读 cookie、
+  # 不代登、不解验证码；游客拿不到的层级如实标出来，不给假空。
+  # ---------------------------------------------------------------------
+  search_tieba:
+    platform: tieba
+    kind: discover
+    channels:
+      - id: tieba_search
+        probe: tieba_search
+        params: {min_interval_ms: 3000, timeout_s: 30}

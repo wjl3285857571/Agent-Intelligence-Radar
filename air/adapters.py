@@ -178,6 +178,14 @@ def github_rate_limit(timeout, channel):
     return True, f"anonymous REST quota readable (search remaining={search['remaining']})"
 
 
+def tieba_search(timeout, channel):
+    """search_tieba / tieba_search: 移动端游客搜索 JSON 返回真实帖子行。"""
+    from .discover.tieba import parse_search, search_url, _get_payload
+
+    rows = parse_search(_get_payload(search_url("手机", 0), timeout))
+    return True, f"tieba mobile search JSON returned {len(rows)} posts"
+
+
 def v2ex_hot(timeout, channel):
     """fetch_v2ex / v2ex_direct: the official public API answers with topics."""
     payload = json.loads(_http_get("https://www.v2ex.com/api/topics/hot.json", timeout))
@@ -812,6 +820,7 @@ PROBES = {
     "generic_http": generic_http,
     "github_rate_limit": github_rate_limit,
     "v2ex_hot": v2ex_hot,
+    "tieba_search": tieba_search,
     "v2ex_proxy_hot": v2ex_proxy_hot,
     "xiaoyuzhou_episode": xiaoyuzhou_episode,
     "weibo_http_status": weibo_http_status,

@@ -38,6 +38,8 @@ def test_registry_declares_phase_one_actions():
         # 阶段 J（2026-12-06）：快手（游客优先浏览器桥）。
         "search_kuaishou", "search_kuaishou_hot", "fetch_kuaishou_detail",
         "fetch_kuaishou_comments", "fetch_kuaishou_creator",
+        # 阶段 K（2026-12-06）：百度贴吧（搜索走游客 JSON，详情/评论走浏览器桥）。
+        "search_tieba",
     }
     assert [channel["id"] for channel in data["actions"]["fetch_x_post"]["channels"]] == [
         "x_thread", "x_fxtwitter", "x_vxtwitter", "x_syndication", "x_browser",
