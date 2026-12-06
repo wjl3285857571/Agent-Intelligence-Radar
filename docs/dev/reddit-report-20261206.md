@@ -95,7 +95,7 @@ fetch_reddit_comments  | reddit_comments_browser | ok     |             | 0.90 |
   （含 `more` 计数、`[deleted]` 标记、任意深度嵌套）。
 - 两种代理写法：**正向代理**（`http://127.0.0.1:7890`，用 `Request.set_proxy`，URL 仍直指
   reddit）与 **reader/relay 前缀**（以 `/` 结尾，拼在 URL 前，与 `AIR_V2EX_PROXY` 同语义）。
-- 为什么未验：本机没有任何可用代理（`lsof` 只有 proxy-client 的 1082，用它 curl 得到与直连
+- 为什么未验：本机没有任何可用代理（`lsof` 只有代理客户端端口，用它 curl 得到与直连
   **完全相同**的 403 响应体，等于没生效），`r.jina.ai` 出口也被 Reddit 拦。所以这条路线
   只有 6 条离线用例覆盖（URL 构造 / 两种代理的请求形态 / 拦截页分类 / 树形与 `more` 计数），
   **没有对真实上游跑过一次**。
@@ -121,7 +121,7 @@ fetch_reddit_comments  | reddit_comments_browser | ok     |             | 0.90 |
 | 类型 | 次数 | 说明 |
 |---|---|---|
 | 浏览器页面加载 | **17** | 探针 2 次、`air discover` 2 次、`air fetch` 1 次、评论链 3 次、证据脚本 3 轮 × 3 = 9 次 |
-| 直连 HTTP（curl） | **3** | `search.json` 403、`-x <local-proxy>` 403、`r.jina.ai` 200+拦截正文 |
+| 直连 HTTP（curl） | **3** | `search.json` 403、`-x <本地代理>` 403、`r.jina.ai` 200+拦截正文 |
 | doctor 探针网络请求 | **0** | `bridge_command` 探针不启动浏览器；`reddit_proxy` 未配置时在发请求前就返回 |
 | 成功的 Reddit JSON 请求 | **0** | 无可用代理 |
 

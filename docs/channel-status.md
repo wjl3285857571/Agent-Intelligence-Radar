@@ -1821,7 +1821,7 @@ AIR 撞 429 的真实原因不是限流太严，而是 **`air doctor` 一次跑�
 
 **注意：key 的价值是「稳定」而不是「额度更高」。** 1 req/s 对个人用途足够。
 
-**本项目当前决定：暂不申请 S2 key**（主管 2026-12-04 决定）。理由：AIR 对 S2 的依赖是「偶尔查论文」，不是高频批量；429 时如实报 `RATE_LIMITED` 已经够用。将来如果需要稳定检索，再去 [semanticscholar.org/product/api](https://www.semanticscholar.org/product/api) 申请。
+**本项目当前决定：暂不申请 S2 key**（2026-12-04 决定）。理由：AIR 对 S2 的依赖是「偶尔查论文」，不是高频批量；429 时如实报 `RATE_LIMITED` 已经够用。将来如果需要稳定检索，再去 [semanticscholar.org/product/api](https://www.semanticscholar.org/product/api) 申请。
 
 ## J.5 对照结论
 
@@ -2067,7 +2067,7 @@ fetch_tieba_comments | tieba_comments | ok | | 0.88 | 桥已配置（AIR_BROWSER
 | 入口 | 直连 HTTP | 游客浏览器 | 依据 |
 |---|---|---|---|
 | `/search.json?q=AI%20agent&limit=5` | **HTTP 403**（189908 字节 HTML 拦截页） | — | `body class=theme-beta` 的拦截页，不是 listing JSON |
-| `/r/<sub>/comments/<id>.json` | **HTTP 403**（同上） | — | 同上；`curl -x http://<local-proxy>` 结果一致（本机无可用正向代理） |
+| `/r/<sub>/comments/<id>.json` | **HTTP 403**（同上） | — | 同上；`curl -x <本地代理>` 结果一致（本机无可用正向代理） |
 | `https://r.jina.ai/https://www.reddit.com/.../<id>.json` | HTTP 200 但正文是 `You've been blocked by network security` | — | reader 代理的出口 IP 也被 Reddit 拦，reader 前缀对本平台基本没用 |
 | `/search/?q=AI%20agent` | — | **可达**：5 条帖子落点 | 桥读到页面渲染的 `/comments/` 链接 |
 | `/r/<sub>/comments/<id>/` | — | **可达**：标题 / 正文 / 作者 / 分数 / 评论总数 / 楼层 | `shreddit-post` 属性 + `[slot="text-body"]`；`shreddit-comment` 100 条（`comment-count=195`） |

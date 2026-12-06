@@ -1,26 +1,21 @@
 {
   "card": "后续-第3项 Reddit 代理补验",
   "date": "2026-12-07",
-  "proxy": "http://<local-proxy> (proxy-client, 节点 节点链路本地入口)",
+  "proxy": "本地代理入口（路由到海外数据中心出口）",
   "proxy_egress": {
-    "ip": "<redacted-ip>",
-    "city": "San Jose",
-    "region": "California",
-    "country": "US",
-    "org": "AS2914 NTT America, Inc.",
     "verdict": "海外数据中心 IP（非住宅）"
   },
   "reddit_tests": [
-    {"request": "GET /r/AI_Agents/comments/1ybrgnz.json?limit=3 (经 1082)", "status": 403, "bytes": 189908, "kind": "拦截页"},
+    {"request": "GET /r/AI_Agents/comments/1ybrgnz.json?limit=3 (经本地代理)", "status": 403, "bytes": 189908, "kind": "拦截页"},
     {"request": "同上 + 完整浏览器头 + X-Requested-With", "status": 403, "bytes": 189908, "kind": "拦截页"},
     {"request": "api.reddit.com/r/AI_Agents/comments/1ybrgnz?limit=2", "status": 403, "bytes": 189908, "kind": "拦截页"},
     {"request": "old.reddit.com/...json", "status": 302, "bytes": 0, "kind": "重定向"},
     {"request": "GET /r/AI_Agents/comments/1ybrgnz/ (HTML)", "status": 200, "bytes": 166978, "title": "Reddit - Prove your humanity", "kind": "人机验证墙"}
   ],
   "air_code_with_proxy": {
-    "command": "AIR_REDDIT_PROXY=http://<local-proxy> air fetch <reddit post URL> --json",
+    "command": "AIR_REDDIT_PROXY=<本地代理> air fetch <reddit post URL> --json",
     "attempts": {"reddit_post_json": "UPSTREAM_BROKEN (代理已读取并使用，上游 403)", "reddit_post_browser": "NEED_CONFIG (无桥)"},
     "final": "NEED_CONFIG"
   },
-  "conclusion": "节点 数据中心 IP 被 Reddit 封（.json 403 + HTML 人机验证），JSON 路线跑不通；需住宅代理。JSON 路线代码已实现（读 AIR_REDDIT_PROXY），换住宅代理即可通，无需改代码。撞墙如实记降级。"
+  "conclusion": "数据中心出口 IP 被 Reddit 封（.json 403 + HTML 人机验证），JSON 路线跑不通；需住宅代理。JSON 路线代码已实现（读 AIR_REDDIT_PROXY），换住宅代理即可通，无需改代码。撞墙如实记降级。"
 }

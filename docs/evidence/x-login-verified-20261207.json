@@ -39,7 +39,7 @@
       "published_at": "2026-12-06T18:20:00Z"
     }
   ],
-  "kuaishou": "按主管决定跳过（快手内容无参考性，不做登录补验）",
+  "kuaishou": "按决定跳过（快手内容无参考性，不做登录补验）",
   "cookie_channel": {
     "status": "NEED_CREDENTIAL (未刷新)",
     "reason": "ego lite 禁止 agent 读 cookie（CDP 报 'Reading cookies is not allowed'），无法从浏览器刷出新登录 cookie（auth 令牌与 CSRF）；keychain 旧 cookie 已 401 失效。浏览器拦截通道 search_x_topic 不依赖 cookie，已验证可用。",

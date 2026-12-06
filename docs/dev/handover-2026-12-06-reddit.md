@@ -43,7 +43,7 @@
 
 ## 未完成 / 需要接手者知道
 
-- JSON 路线上游真验：本机无可用代理（`lsof` 只有 proxy-client:1082，用它 curl 得到与直连
+- JSON 路线上游真验：本机无可用代理（`lsof` 只有代理客户端端口，用它 curl 得到与直连
   **完全相同**的 403 响应体），`r.jina.ai` 也被 Reddit 拦。要验：配一个能过 Reddit 的
   正向代理，`export AIR_REDDIT_PROXY=http://127.0.0.1:<port>` 后
   `air doctor --action fetch_reddit_post`（会真发一次 `.json`），再
@@ -86,7 +86,7 @@
    就能拿到正文；父子关系用 `el.parentElement.closest("shreddit-comment")` 推。
 3. **`user-logged-in` 属性不可靠**：游客页上它也是空属性存在。判登录态改用「页头有没有
    `/login` / `/register` 链接 + 正文有没有 Log Out」。
-4. **Reddit 拦的是 IP，不是 UA/cookie**：直连 `.json`、经本地 1082、经 `r.jina.ai` 全部 403，
+4. **Reddit 拦的是 IP，不是 UA/cookie**：直连 `.json`、经本地代理、经 `r.jina.ai` 全部 403，
    返回的都是同一张拦截页（189908 字节）。所以 JSON 路线必须配出口代理，浏览器路线才是在
    本机可用的那条。
 5. **doctor 会把 NEED_CONFIG 记成通道失败**（本卡已修）：不修的话，裸 shell 跑两次 doctor

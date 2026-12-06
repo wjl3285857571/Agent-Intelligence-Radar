@@ -1,8 +1,8 @@
 {
   "card": "收尾-第1项 Reddit 住宅补验",
   "date": "2026-12-07",
-  "node": "住宅节点 (当前选中)",
-  "egress_ip": "<redacted-ip>",
+  "node": "住宅出口节点（经本地代理路由）",
+  "egress_ip": "<住宅出口 IP，已脱敏>",
   "method": "浏览器通道 reddit_post_browser / reddit_comments_browser（ego 桥读 shreddit DOM）；.json 端点被 Reddit 反爬拦（curl 指纹过不了 humanity check），浏览器能过，故走浏览器",
   "detail": {
     "url": "https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/",
@@ -69,6 +69,6 @@
       }
     ]
   },
-  "correction": "此前判定『节点 数据中心 IP 被 Reddit 封』不准确——实测是 curl 的 .json/HTML 过不了 Reddit 的人机验证（anti-bot），与 IP 无关；同一出口用真实浏览器(ego)可正常打开 Reddit 读到真实内容。浏览器通道可用。",
+  "correction": "此前判定『数据中心 IP 被 Reddit 封』不准确——实测是 curl 的 .json/HTML 过不了 Reddit 的人机验证（anti-bot），与 IP 无关；同一出口用真实浏览器(ego)可正常打开 Reddit 读到真实内容。浏览器通道可用。",
   "model_calls": "none"
 }

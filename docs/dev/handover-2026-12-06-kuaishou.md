@@ -32,7 +32,7 @@
 ## 未完成
 
 1. **登录态实跑**：搜索、创作者作品列表、二级评论三项只做到「游客态如实报
-   NEED_CREDENTIAL」。需要主管自己 `air login kuaishou` 登录后复跑（不代登）。
+   NEED_CREDENTIAL」。需要用户自己 `air login kuaishou` 登录后复跑（不代登）。
 2. **二级评论的 payload 字段名未在登录态核实**：代码同时兼容 `subComments` /
    `subCommentList`，但真实登录态下挂在哪个 key、是否要点击才发请求，未测。
 3. **未进 `air search --sources all` / pipeline `--source`**：口径待定（见下）。
