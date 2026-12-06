@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from . import adapters
 from .config import config_path, resolve_credential
-from .errors import classify
+from .errors import ErrorClass, classify
 from .health import HealthStore
 from .registry import _credential_for_need, _is_credential_need, load_registry
 from .redact import redact
@@ -96,10 +96,15 @@ def doctor(*, action=None, channel=None, timeout=10, health=None, probe_credenti
                 classified = classify(exc)
                 row.update(status="failed", error_class=classified.error_class.value,
                            detail=classified.detail)
-                health.record_failure(channel_id, now,
-                                      failure_window_hours=registry["defaults"]["failure_window_hours"],
-                                      max_consecutive_failures=registry["defaults"]["max_consecutive_failures"],
-                                      cooldown_hours=registry["defaults"]["cooldown_hours"])
+                # NEED_CONFIG = 缺配置（没配桥 / 没配代理），不是通道坏了：
+                # 记进熔断会让「装好配置后」的通道被冻 6 小时，与 run_chain 的
+                # 熔断纪律（只有 UPSTREAM_BROKEN / TIMEOUT / BLOCKED / RATE_LIMITED
+                # 才算通道自己的问题）保持一致。
+                if classified.error_class != ErrorClass.NEED_CONFIG:
+                    health.record_failure(channel_id, now,
+                                          failure_window_hours=registry["defaults"]["failure_window_hours"],
+                                          max_consecutive_failures=registry["defaults"]["max_consecutive_failures"],
+                                          cooldown_hours=registry["defaults"]["cooldown_hours"])
             row["latency_ms"] = round((time.monotonic() - started) * 1000, 2)
             rows.append(row)
     return rows
