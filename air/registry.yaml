@@ -88,6 +88,10 @@ platform_fetch:
     fetchable: true
     channel: tieba_post_browser
     evidence: "游客态浏览器读 /p/<tid> 实测：页面自身发的 /c/f/pb/page_pc 返回标题 / 首楼正文 / 楼层 / 楼中楼；纯 HTTP 同一 URL 是 HTTP 403 百度安全验证（2026-12-06）"
+  reddit:
+    fetchable: true
+    channel: reddit_post_browser
+    evidence: "游客态浏览器读 /r/<sub>/comments/<id> 实测：shreddit-post 的 post-title / author / score / comment-count=195 / created-timestamp + [slot=text-body] 正文；纯 HTTP 同一 URL 的 .json 是 HTTP 403 拦截页（2026-12-06）"
 actions:
   fetch_x_post:
     platform: x
@@ -334,12 +338,42 @@ actions:
     kind: discover
     channels:
       # Reddit 搜索（匿名 .json 实测 2026-12-02 HTTP 403，拿到的不是结果）。
-      # 登录态下由桥读搜索页自身渲染的结果；未登录/无桥 → NEED_CREDENTIAL。
+      # 2026-12-06 端到端真验：游客态桥读搜索页自身渲染，5/5 条真实结果
+      # （见 docs/evidence/reddit-runs-20261206.json）。所以这条通道实际不依赖
+      # 登录：未登录/无桥仍按契约报 NEED_CREDENTIAL / NEED_CONFIG，不报假空。
       - id: reddit_search
         # Reddit 暂未接 air/browser 的登录检测适配器（判据要按真实页面另校准），
         # 所以探针只验桥命令可解析；取数证据见 docs/channel-status.md。
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_REDDIT_SEARCH, min_interval_ms: 5000, timeout_s: 60}
+  # ---------------------------------------------------------------------
+  # 阶段 L（2026-12-06）：Reddit 帖子详情 / 评论（含二级）。
+  # 实测：直连 https://www.reddit.com<path>.json 是 HTTP 403（IP 被拦，返回拦截页），
+  # 所以 JSON 路线只在配了 AIR_REDDIT_PROXY 时可用（见 README「Reddit」一节）；
+  # 没配时 JSON 通道报 NEED_CONFIG，链式路由落到游客态浏览器桥。桥只读页面渲染出的
+  # shreddit-post / shreddit-comment，不读 cookie、不代登、不解验证码、不重放请求。
+  # 游客看到的楼层数可能少于 comment_count（实测 100/195），如实标 login_limited。
+  # ---------------------------------------------------------------------
+  fetch_reddit_post:
+    platform: reddit
+    kind: fetch
+    channels:
+      - id: reddit_post_json
+        probe: reddit_proxy
+        params: {proxy_env: AIR_REDDIT_PROXY, min_interval_ms: 3000, timeout_s: 30}
+      - id: reddit_post_browser
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_REDDIT, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  fetch_reddit_comments:
+    platform: reddit
+    kind: fetch
+    channels:
+      - id: reddit_comments_json
+        probe: reddit_proxy
+        params: {proxy_env: AIR_REDDIT_PROXY, min_interval_ms: 3000, timeout_s: 30, max_comments: 200}
+      - id: reddit_comments_browser
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_REDDIT, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
   search_x_topic:
     platform: x
     kind: discover

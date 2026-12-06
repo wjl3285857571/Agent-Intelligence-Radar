@@ -43,6 +43,8 @@ from .fetch.douban import fetch_douban_subject, kind_for_douban, search_douban
 from .fetch.douyin import fetch_douyin_detail, kind_for_input as kind_for_douyin
 from .fetch.kuaishou import fetch_kuaishou_detail, kind_for_input as kind_for_kuaishou
 from .fetch.tieba import fetch_tieba_post, kind_for_input as kind_for_tieba
+from .fetch.reddit import (fetch_reddit_post, fetch_reddit_post_json,
+                           kind_for_input as kind_for_reddit)
 from .fetch.facebook import fetch_facebook_page, kind_for_facebook
 from .fetch.boss import fetch_boss_job, kind_for_boss, search_boss
 from .fetch.hackernews import fetch_hackernews_item, kind_for_hackernews
@@ -364,6 +366,14 @@ def _weibo_channels(url, timeout_override=None, mirror=None):
     }
 
 
+def _reddit_channels(url, timeout_override=None, mirror=None):
+    """``fetch_reddit_post`` chain: JSON via AIR_REDDIT_PROXY first, guest browser last."""
+    return {
+        "reddit_post_json": lambda params: fetch_reddit_post_json(url, params),
+        "reddit_post_browser": lambda params: fetch_reddit_post(url, params),
+    }
+
+
 def _single_channel(channel_id, fetch):
     # ``mirror`` is accepted (and ignored) so every route builder shares the
     # same signature the CLI calls with. ``max_pages`` (only meaningful for the
@@ -392,6 +402,8 @@ FETCH_ROUTES = (
      "callables": _single_channel("kuaishou_detail", fetch_kuaishou_detail), "raw_value": True},
     {"kind": "tieba", "matches": kind_for_tieba, "action": "fetch_tieba_post",
      "callables": _single_channel("tieba_post", fetch_tieba_post), "raw_value": True},
+    {"kind": "reddit", "matches": kind_for_reddit, "action": "fetch_reddit_post",
+     "callables": _reddit_channels, "raw_value": True},
     {"kind": "linkedin", "matches": kind_for_linkedin, "action": "fetch_linkedin_job",
      "callables": _single_channel("linkedin_job_http", fetch_linkedin_job), "raw_value": True},
     {"kind": "facebook", "matches": kind_for_facebook, "action": "fetch_facebook_page",

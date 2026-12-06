@@ -178,6 +178,31 @@ def github_rate_limit(timeout, channel):
     return True, f"anonymous REST quota readable (search remaining={search['remaining']})"
 
 
+def reddit_proxy(timeout, channel):
+    """fetch_reddit_* / reddit_*_json: AIR_REDDIT_PROXY 配好且真能读到 listing。
+
+    没配代理是 NEED_CONFIG（缺配置，不是缺登录）；配了就发一次真实的
+    ``/r/<sub>/comments/<id>.json``，读不到帖子才算坏。
+    """
+    from .fetch.reddit import RedditError, _get_json, _proxy_for, json_url, parse_post
+
+    params = dict(channel.get("params", {}))
+    proxy = _proxy_for(params)
+    if not proxy:
+        raise ProbeError(
+            "未配置 AIR_REDDIT_PROXY（直连 reddit.com/*.json 实测 HTTP 403）；"
+            "配正向代理如 http://127.0.0.1:7890（reader 前缀 r.jina.ai 实测同样 403）",
+            "NEED_CONFIG")
+    url = os.environ.get(
+        "AIR_PROBE_REDDIT_URL",
+        "https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/")
+    try:
+        post = parse_post(_get_json(json_url(url, params), proxy, timeout))
+    except RedditError as exc:
+        raise ProbeError(str(exc), exc.error_class) from None
+    return True, f"代理读回帖子「{post['title'][:40]}」，正文 {len(post['text'])} 字符"
+
+
 def tieba_search(timeout, channel):
     """search_tieba / tieba_search: 移动端游客搜索 JSON 返回真实帖子行。"""
     from .discover.tieba import parse_search, search_url, _get_payload
@@ -402,6 +427,8 @@ _BRIDGE_CHANNELS = {
     "kuaishou_creator": "kuaishou.sh",
     "tieba_post": "tieba.sh",
     "tieba_comments": "tieba.sh",
+    "reddit_post_browser": "reddit.sh",
+    "reddit_comments_browser": "reddit.sh",
 }
 
 
@@ -824,6 +851,7 @@ PROBES = {
     "v2ex_hot": v2ex_hot,
     "tieba_search": tieba_search,
     "v2ex_proxy_hot": v2ex_proxy_hot,
+    "reddit_proxy": reddit_proxy,
     "xiaoyuzhou_episode": xiaoyuzhou_episode,
     "weibo_http_status": weibo_http_status,
     "ytdlp_subtitle": ytdlp_subtitle,
