@@ -59,6 +59,24 @@ def test_note_ref_rejects_profile_url():
         xiaohongshu.note_ref(PROFILE_URL)
 
 
+@pytest.mark.parametrize("value,uid", [
+    (USER_ID, USER_ID),
+    (PROFILE_URL, USER_ID),
+    (f"{PROFILE_URL}?channel_type=explore_feed", USER_ID),
+])
+def test_creator_input_normalises(value, uid):
+    from air.fetch import xiaohongshu
+
+    assert xiaohongshu.creator_user_id(value) == uid
+
+
+def test_creator_rejects_note_url():
+    from air.fetch import xiaohongshu
+
+    with pytest.raises(ValueError):
+        xiaohongshu.creator_user_id(NOTE_URL)
+
+
 # ---------------------------------------------------------------- 评论
 
 def _comments_payload(**overrides):
@@ -161,15 +179,100 @@ def test_xhs_comments_rejects_profile_url():
         xiaohongshu.fetch_xhs_comments(PROFILE_URL)
 
 
+# ---------------------------------------------------------------- 创作者
+
+def _creator_payload(**overrides):
+    payload = {
+        "kind": "creator",
+        "user_id": USER_ID,
+        "url": PROFILE_URL,
+        "creator": {
+            "name": "食草羊",
+            "red_id": "4986351018",
+            "desc": "以后你走你的独木桥",
+            "ip_location": "四川",
+            "follows": 76,
+            "fans": 2117,
+            "interaction": 16942,
+        },
+        "notes": [
+            {"id": "6aef3f09000000000e02713b", "title": "苦相来源于哪里呀？",
+             "type": "normal", "liked_count": "4263", "time": 1792857864000,
+             "url": "https://www.xiaohongshu.com/explore/6aef3f09000000000e02713b"},
+            {"id": "6adcd708000000002c01502c", "title": "留长还是剪短？",
+             "type": "video", "liked_count": "6370", "time": 1792857864000,
+             "url": "https://www.xiaohongshu.com/explore/6adcd708000000002c01502c"},
+        ],
+        "has_more": True,
+        "blocked": False,
+        "login_required": False,
+        "captured": 1,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_xhs_creator_returns_profile_and_notes(monkeypatch, tmp_path):
+    from air.fetch import xiaohongshu
+
+    monkeypatch.setenv("AIR_BROWSER_CMD_XHS_CREATOR",
+                       _driver(tmp_path, _creator_payload()))
+
+    result = xiaohongshu.fetch_xhs_creator(PROFILE_URL, {"timeout_s": 30})
+
+    assert result["kind"] == "creator"
+    assert result["channel"] == xiaohongshu.XHS_CREATOR_CHANNEL
+    assert result["user_id"] == USER_ID
+    assert result["creator"]["name"] == "食草羊"
+    assert result["creator"]["fans"] == 2117
+    assert result["creator"]["follows"] == 76
+    assert result["creator"]["interaction"] == 16942
+    assert result["note_count"] == 2
+    assert result["notes"][0]["title"] == "苦相来源于哪里呀？"
+    assert result["notes"][0]["liked_count"] == 4263
+    assert result["notes"][0]["created_at"].startswith("2026-")
+    assert result["more_available"] is True
+
+
+def test_xhs_creator_reports_need_credential_on_login_wall(monkeypatch, tmp_path):
+    from air.fetch import xiaohongshu
+
+    monkeypatch.setenv("AIR_BROWSER_CMD_XHS_CREATOR", _driver(tmp_path, {
+        "error_class": "NEED_CREDENTIAL", "reason": "login_wall", "captured": 0,
+    }))
+
+    with pytest.raises(xiaohongshu.XhsError) as caught:
+        xiaohongshu.fetch_xhs_creator(USER_ID, {"timeout_s": 30})
+    assert caught.value.error_class == ErrorClass.NEED_CREDENTIAL.value
+
+
+def test_xhs_creator_reports_platform_blocked(monkeypatch, tmp_path):
+    from air.fetch import xiaohongshu
+
+    monkeypatch.setenv("AIR_BROWSER_CMD_XHS_CREATOR", _driver(tmp_path, {
+        "error_class": "PLATFORM_BLOCKED", "reason": "platform_challenge",
+    }))
+
+    with pytest.raises(xiaohongshu.XhsError) as caught:
+        xiaohongshu.fetch_xhs_creator(USER_ID, {"timeout_s": 30})
+    assert caught.value.error_class == ErrorClass.PLATFORM_BLOCKED.value
+
+
 # ---------------------------------------------------------------- 注册表
 
-def test_registry_registers_the_xhs_comments_action():
+def test_registry_registers_the_two_xhs_actions():
     from air.registry import load_registry
 
-    action = load_registry()["actions"]["fetch_xhs_comments"]
-    assert action["platform"] == "xiaohongshu"
-    assert action["kind"] == "fetch"
-    assert [channel["id"] for channel in action["channels"]] == ["xhs_comments"]
+    actions = load_registry()["actions"]
+    expected = {
+        "fetch_xhs_comments": ("xiaohongshu", "xhs_comments"),
+        "fetch_xhs_creator": ("xiaohongshu", "xhs_creator"),
+    }
+    for action_id, (platform, channel_id) in expected.items():
+        action = actions[action_id]
+        assert action["platform"] == platform
+        assert action["kind"] == "fetch"
+        assert [channel["id"] for channel in action["channels"]] == [channel_id]
 
 
 def test_search_xhs_channel_untouched():

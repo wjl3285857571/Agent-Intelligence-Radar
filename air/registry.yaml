@@ -289,6 +289,13 @@ actions:
       - id: xhs_comments
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_XHS_COMMENTS, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 120}
+  fetch_xhs_creator:
+    platform: xiaohongshu
+    kind: fetch
+    channels:
+      - id: xhs_creator
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_XHS_CREATOR, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 120}
   search_xhs:
     platform: xiaohongshu
     kind: discover

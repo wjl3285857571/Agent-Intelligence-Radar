@@ -1,12 +1,16 @@
-"""Xiaohongshu (小红书) fetch: 评论（含二级），独立 action。
+"""Xiaohongshu (小红书) fetch: 评论（含二级）与创作者主页，两条独立 action。
 
-走**登录态浏览器桥**（小红书未登录拿不到搜索/详情/评论/主页）：``xhs_comments``
-在浏览器自己的 xiaohongshu.com 笔记页里，读页面自发请求的
-``/api/sns/web/v2/comment/page``（根评论）与 ``/api/sns/web/v2/comment/sub/page``
-（二级/楼中楼）。桥只点页面自己的「展开N条回复」按钮，不重放请求、不签名、
-不读 cookie、不代登。平台总数取自页面 ``__INITIAL_STATE__`` 里这条笔记的
-``interactInfo.commentCount``；页面只加载了一部分时**同时给总数与可见数**，
-不把「还有没展开的」说成「没有回复」。
+两条通道都走**登录态浏览器桥**（小红书未登录拿不到搜索/详情/评论/主页）：
+
+* ``xhs_comments`` —— 在浏览器自己的 xiaohongshu.com 笔记页里，读页面自发请求的
+  ``/api/sns/web/v2/comment/page``（根评论）与 ``/api/sns/web/v2/comment/sub/page``
+  （二级/楼中楼）。桥只点页面自己的「展开N条回复」按钮，不重放请求、不签名、
+  不读 cookie、不代登。平台总数取自页面 ``__INITIAL_STATE__`` 里这条笔记的
+  ``interactInfo.commentCount``；页面只加载了一部分时**同时给总数与可见数**，
+  不把「还有没展开的」说成「没有回复」。
+* ``xhs_creator`` —— 在创作者主页里读 ``/api/sns/web/v1/user_posted``（作品列表，
+  cursor 翻页）+ ``__INITIAL_STATE__`` 的 ``userPageData``（昵称 / 小红书号 /
+  简介 / 关注 / 粉丝 / 获赞与收藏）。
 
 身份口径：登录态通道。会话失效时桥报 ``NEED_CREDENTIAL``，本模块原样抛出，
 不代登、不造 cookie。既有 ``search_xhs`` 通道不受影响（只做加法）。
@@ -102,6 +106,23 @@ def note_ref(value):
     raise ValueError(f"not a xiaohongshu note id or URL: {value}")
 
 
+def creator_user_id(value):
+    """创作者输入 → user_id。接受裸 user_id 与 ``/user/profile/<id>`` 链接。"""
+    text = (value or "").strip()
+    if _NOTE_ID.match(text):
+        return text
+    parsed = urlparse(text)
+    if (parsed.hostname or "").lower() in _XHS_HOSTS:
+        match = _PROFILE_PATH.match(parsed.path or "")
+        if match:
+            return match.group(1)
+    raise ValueError(f"not a xiaohongshu user id or profile URL: {value}")
+
+
+def creator_home_url(value):
+    return f"https://www.xiaohongshu.com/user/profile/{creator_user_id(value)}"
+
+
 # ---------------------------------------------------------------- 评论
 
 def _int_or_none(value):
@@ -179,6 +200,70 @@ def fetch_xhs_comments(value, params=None):
         "login_limited": bool(more or sub_declared > sub_visible),
         "comments": comments,
         "channel": XHS_COMMENTS_CHANNEL,
+        "complete": True,
+        "captured": payload.get("captured"),
+        "fetched_at": _now_iso(),
+    }
+
+
+# ---------------------------------------------------------------- 创作者
+
+def fetch_xhs_creator(value, params=None):
+    """按 user_id / 主页 URL 拉创作者信息 + 笔记列表（独立 action）。
+
+    返回 ``{"kind": "creator", "user_id", "creator": {"name","red_id","desc",
+    "ip_location","follows","fans","interaction"}, "notes": [{"id","title",
+    "type","liked_count","created_at","url"}], "note_count", "total",
+    "more_available"}``。需要 ``AIR_BROWSER_CMD_XHS_CREATOR``；
+    登录墙挡住的账号如实报 ``NEED_CREDENTIAL``。
+    """
+    params = dict(params or {})
+    user_id = creator_user_id(value)
+    url = f"https://www.xiaohongshu.com/user/profile/{user_id}"
+    payload = _bridge_payload(url, params, XHS_CREATOR_CHANNEL,
+                              "AIR_BROWSER_CMD_XHS_CREATOR")
+    notes = payload.get("notes")
+    if not isinstance(notes, list) or not all(isinstance(row, dict) for row in notes):
+        raise XhsError(ErrorClass.UPSTREAM_BROKEN, "invalid_browser_payload")
+    if not notes:
+        raise XhsError(ErrorClass.EMPTY_RESULT, "creator_has_no_visible_notes")
+    raw_creator = payload.get("creator")
+    creator = raw_creator if isinstance(raw_creator, dict) else {}
+    declared = _int_or_none(payload.get("total"))
+    count = len(notes)
+    return {
+        "kind": "creator",
+        "url": url,
+        "final_url": payload.get("url") or url,
+        "user_id": user_id,
+        "creator": {
+            "name": str(creator.get("name") or ""),
+            "red_id": str(creator.get("red_id") or ""),
+            "desc": str(creator.get("desc") or ""),
+            "ip_location": str(creator.get("ip_location") or ""),
+            "follows": _int_or_none(creator.get("follows")),
+            "fans": _int_or_none(creator.get("fans")),
+            "interaction": _int_or_none(creator.get("interaction")),
+        },
+        "notes": [
+            {
+                "id": str(row.get("id") or ""),
+                "title": str(row.get("title") or "").strip(),
+                "type": str(row.get("type") or ""),
+                "liked_count": _int_or_none(row.get("liked_count")),
+                "created_at": (normalize_datetime(row.get("time") / 1000, "epoch")
+                               if isinstance(row.get("time"), int) and row.get("time") else None),
+                "url": str(row.get("url") or ""),
+            }
+            for row in notes
+        ],
+        "note_count": count,
+        "total": declared,
+        # 主页不公开作品总数：以页面自己的 has_more（还有下一批）为准，
+        # 有 total 时再叠加「总数 > 本次条数」。
+        "more_available": bool(payload.get("has_more"))
+                          or bool(isinstance(declared, int) and declared > count),
+        "channel": XHS_CREATOR_CHANNEL,
         "complete": True,
         "captured": payload.get("captured"),
         "fetched_at": _now_iso(),
