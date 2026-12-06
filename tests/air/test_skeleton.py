@@ -35,6 +35,9 @@ def test_registry_declares_phase_one_actions():
         "search_xianyu", "fetch_xianyu_item",
         # 阶段 I（2026-12-04）：脉脉职言（登录态浏览器桥）。
         "search_maimai", "fetch_maimai_post",
+        # 阶段 J（2026-12-06）：快手（游客优先浏览器桥）。
+        "search_kuaishou", "search_kuaishou_hot", "fetch_kuaishou_detail",
+        "fetch_kuaishou_comments", "fetch_kuaishou_creator",
     }
     assert [channel["id"] for channel in data["actions"]["fetch_x_post"]["channels"]] == [
         "x_thread", "x_fxtwitter", "x_vxtwitter", "x_syndication", "x_browser",

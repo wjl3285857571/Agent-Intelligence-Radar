@@ -79,6 +79,10 @@ platform_fetch:
   maimai:
     fetchable: true
     channel: maimai_post_browser
+  kuaishou:
+    fetchable: true
+    channel: kuaishou_detail
+    evidence: "游客态浏览器读 /short-video/<id> 实测：描述正文 + <video> 媒体直链 + 点赞数；纯 HTTP 同一页是 SPA 空壳、GraphQL 需签名（2026-12-06）"
     evidence: "登录态浏览器读职言详情实测：作者脱敏昵称 / 时间 08-16 / 圈子可见性 / 话题 / 正文（2026-12-04）"
 actions:
   fetch_x_post:
@@ -607,3 +611,45 @@ actions:
       - id: maimai_post_browser
         probe: browser_login
         params: {command_env: AIR_BROWSER_CMD_MAIMAI_POST, fallback_command_env: AIR_BROWSER_CMD, login_platform: maimai, min_interval_ms: 8000, timeout_s: 100}
+
+  # 阶段 J（2026-12-06）：快手（游客优先浏览器桥）。
+  # 实测：搜索页 /search/video 对游客是登录墙（页面不发搜索 payload）；
+  # /short-video/<id> 与 /brilliant 游客可达；/profile/<id> 只渲染头部，
+  # 作品列表要登录。桥只在 URL 白名单内的 /graphql 响应上读正文，不重放请求、
+  # 不读 cookie、不登录、不解验证码。缺登录的项如实报 NEED_CREDENTIAL。
+  # ---------------------------------------------------------------------
+  search_kuaishou:
+    platform: kuaishou
+    kind: discover
+    channels:
+      - id: kuaishou_search
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_KUAISHOU, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  search_kuaishou_hot:
+    platform: kuaishou
+    kind: discover
+    channels:
+      - id: kuaishou_hot
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_KUAISHOU, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  fetch_kuaishou_detail:
+    platform: kuaishou
+    kind: fetch
+    channels:
+      - id: kuaishou_detail
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_KUAISHOU, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  fetch_kuaishou_comments:
+    platform: kuaishou
+    kind: fetch
+    channels:
+      - id: kuaishou_comments
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_KUAISHOU, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  fetch_kuaishou_creator:
+    platform: kuaishou
+    kind: fetch
+    channels:
+      - id: kuaishou_creator
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_KUAISHOU, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}

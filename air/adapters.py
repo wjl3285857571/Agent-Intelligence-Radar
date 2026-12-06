@@ -387,6 +387,11 @@ _BRIDGE_CHANNELS = {
     "instagram_page_browser": "instagram_guest.sh",
     "boss_search_browser": "boss_search.sh",
     "boss_job_browser": "boss_job.sh",
+    "kuaishou_search": "kuaishou.sh",
+    "kuaishou_hot": "kuaishou.sh",
+    "kuaishou_detail": "kuaishou.sh",
+    "kuaishou_comments": "kuaishou.sh",
+    "kuaishou_creator": "kuaishou.sh",
 }
 
 
