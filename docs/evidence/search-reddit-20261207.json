@@ -1,0 +1,56 @@
+{
+  "run_id": "search-reddit-20261207",
+  "query": "AI agent",
+  "generated_at": "2026-12-06T16:52:28.380494+00:00",
+  "sources": [
+    "reddit"
+  ],
+  "platforms": {
+    "reddit": {
+      "discovered_channel": "reddit_search",
+      "discovered": 1,
+      "kept": 1
+    }
+  },
+  "errors": [],
+  "duplicates": [],
+  "quality_dropped": {
+    "reddit": {}
+  },
+  "total": 1,
+  "top": 1,
+  "candidates": [
+    {
+      "rank": 1,
+      "title": "i stopped using AI for 7 days. didn't expect this",
+      "platform": "reddit",
+      "author": "",
+      "url": "https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/",
+      "published_at": "",
+      "fetchability": "ok"
+    }
+  ],
+  "summary": {
+    "status": "skipped",
+    "text": "",
+    "note": "按 --no-summary 跳过归纳"
+  },
+  "boundary": [
+    "清单来自 1 条候选，只做标题级去重与相关性排序；没有抓取正文，也没有逐条蒸馏 —— 搜索形态不拆解单篇内容。",
+    "按 --no-summary 跳过归纳，本次只有清单。"
+  ],
+  "counters": {
+    "discover_actions": {
+      "search_reddit": 1
+    },
+    "http_requests": {
+      "total": 0,
+      "by_host": {}
+    },
+    "http_requests_scope": "本进程 urllib 请求（http_json + 各通道直连 urllib；按 host 分组）。不计：浏览器桥里页面自发的请求、yt-dlp / ffmpeg / ed 子进程内部的请求 —— 那些在 Python 侧看不见。"
+  },
+  "artifacts": {
+    "markdown": "<HERMES_HOME>/profiles/agents-md-code/cache/scratch/air-f-search-all/search.md",
+    "json": "<HERMES_HOME>/profiles/agents-md-code/cache/scratch/air-f-search-all/search.json"
+  }
+}

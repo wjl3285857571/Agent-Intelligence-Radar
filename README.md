@@ -140,6 +140,8 @@ export AIR_REDDIT_PROXY="https://relay.example/"    # reader/relay prefix (trail
 
 With it set, the JSON channel runs first and the guest browser bridge stays as the fallback; `air doctor --action fetch_reddit_post` performs one real `.json` read. Unset, those channels report `NEED_CONFIG` (a missing config, not a missing login) and the browser route serves the request. The JSON route itself is **not verified against a live proxy on the author's machine** — see `docs/channel-status.md` §M.5.
 
+**`--sources all` scope.** `air search --sources all` runs every *discovery* entry of the platform registry (`_DISCOVERY_REGISTRY` in `air/pipeline.py`). **Tieba** (`search_tieba`, guest mobile JSON — no login, no cookie) and **Reddit** (`search_reddit`, guest/login browser bridge; `NEED_CONFIG` without a bridge, `NEED_CREDENTIAL` when the bridge reports a login wall) are now part of that round, appended after the platforms that were already there so they never win a canonical-URL collision. Two things deliberately stay out: the **two-piece actions** (`fetch_*_comments` / `fetch_*_creator`) are fetch, not discovery, so they are not in `all`; and **Kuaishou keyword search** waits until its login state is verified (a `# TODO` in the registry marks the spot). See `docs/channel-status.md` §R.
+
 - `transcribe_video / supadata_transcript` → `SUPADATA_API_KEY` ([supadata.ai](https://supadata.ai))
 - `transcribe_video / groq_asr` → `GROQ_API_KEY` ([console.groq.com/keys](https://console.groq.com/keys))
 - `check_x_credential / x_credential_probe` → an X API credential via `air cred` (opt-in probe; on this machine the stored one is rejected, reported as `NEED_CREDENTIAL`)

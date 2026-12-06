@@ -2504,3 +2504,127 @@ attempt: x_graphql_search False NEED_CREDENTIAL NEED_CREDENTIAL 1122.84ms
   `search_x_keyword_cookie` / `discover_x_keyword_cookie` 调用（`air doctor --action
   search_x_keyword_cookie --probe-credentials` 可看健康度）。要接进链只需在
   `search_x_topic` 的 channels 前面加一行——本次按「既有通道一行不改」的约束没加。
+
+## R. 卡F：搜索口径 —— 贴吧 / Reddit 接进 `--sources all`（2026-12-07）
+
+本段只改**搜索口径**，不碰任何既有发现源的行为：`air search --sources all` 的来源表是
+`air/pipeline.py` 的 `_DISCOVERY_REGISTRY`，本次在表尾追加两个键。
+
+### R.1 做了什么
+
+| 项 | 结果 |
+|---|---|
+| `_DISCOVERY_REGISTRY["tieba"]` | 新增 `_tieba_discovery` → `search_tieba`（游客移动端 JSON，无需登录） |
+| `_DISCOVERY_REGISTRY["reddit"]` | 新增 `_reddit_discovery` → `discover_account_search("reddit", …)`（registry action `search_reddit` → 通道 `reddit_search`，游客/登录态浏览器桥） |
+| 两件套（`fetch_*_comments` / `fetch_*_creator`） | **不进** `all`：它们是 fetch 动作，本来就不在 `_DISCOVERY_REGISTRY`；本次核对一遍并用离线用例钉住 |
+| 快手搜索 | **不进** `all`：等登录态验过后再接，代码里留了 `# TODO: kuaishou search 待登录态验过后再接 --sources all` |
+| `_DISCOVER_ACTIONS` | 补 `tieba → search_tieba`、`reddit → search_reddit`（只影响 `discover_actions` 计数口径） |
+
+两个新平台都排在既有平台**之后**（`list(_DISCOVERY_REGISTRY)[-2:] == ["tieba", "reddit"]`）：
+canonical URL 撞车时由既有平台先占，既有平台的候选归属一条没变。
+
+> 实现说明：卡里写的 `search_reddit` 在仓库里没有同名模块级函数；Reddit 搜索的真实入口是
+> `air/discover/account_search.py` 的 `discover_account_search(platform, query, limit)`
+> （内部走 registry action `search_reddit` → 通道 `reddit_search`）。`_reddit_discovery`
+> 直接调它，没有为了对齐命名再造一层包装。
+
+### R.2 实跑（真实请求，2026-12-07 00:5x CST）
+
+全量 all 轮（裸 shell，未配任何 `AIR_BROWSER_CMD_*`）：
+
+```bash
+$ .venv/bin/python -m air search "AI agent" --sources all --no-summary --top 1 --json \
+    --output-dir <scratch> --run-id search-all-20261207
+# 30.7s，exit 0；原始 JSON 落在 docs/evidence/search-all-20261207.json
+```
+
+结果摘录：
+
+```
+sources(有产出的平台): youtube, bilibili, github, xiaoyuzhou(skipped:url_only),
+                        hackernews, arxiv, bluesky, tieba
+platforms.tieba: {"discovered_channel": "tieba_search", "discovered": 1, "kept": 1}
+total: 12
+errors: x/douyin/xiaohongshu/weibo/facebook/boss/douban/liepin/xianyu/maimai → NEED_CONFIG（未配桥）
+        linkedin / semanticscholar → RATE_LIMITED（上游 429）
+        rss → INPUT_ERROR（fetch_feed 拿关键词当 URL，既有行为，本次未动）
+        reddit → NEED_CONFIG（未配 AIR_BROWSER_CMD_REDDIT_SEARCH，见下一条）
+counters.discover_actions 里 search_tieba=1、search_reddit=1
+```
+
+贴吧真实候选（rank 10，来自本轮真实请求）：
+
+```
+title: 太夸张了！一个人指挥 50 多个 AI Agent，干了 20 个工程师的活！…
+author: AI使用小管家
+url: https://tieba.baidu.com/p/11145291006
+published_at: 2026-10-28T10:09:59Z
+```
+
+Reddit 单平台轮（配游客态桥 = 本机 Ego Lite，验证新接线真的能取到数）：
+
+```bash
+$ AIR_BRIDGE_BIN=ego-browser \
+  AIR_BROWSER_CMD_REDDIT_SEARCH="bash $PWD/examples/browser_bridge/account_search.sh" \
+  .venv/bin/python -m air search "AI agent" --sources reddit --no-summary --top 1 --json \
+    --output-dir <scratch> --run-id search-reddit-20261207
+# exit 0；原始 JSON 落在 docs/evidence/search-reddit-20261207.json
+```
+
+```
+sources: ["reddit"]
+platforms.reddit: {"discovered_channel": "reddit_search", "discovered": 1, "kept": 1}
+errors: []
+candidate: "i stopped using AI for 7 days. didn't expect this"
+           https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/...
+```
+
+口径澄清：本机游客态桥能直接读到 Reddit 搜索页，所以这一轮**没有**落 `NEED_CREDENTIAL`；
+未配桥时如实落 `NEED_CONFIG`（缺配置 ≠ 缺登录），桥报登录墙时才会落 `NEED_CREDENTIAL`
+（判据在 `air/discover/account_search.py` 的模块文档里，本次一行没改）。
+
+### R.3 离线契约测试
+
+`tests/air/test_search_sources_tieba_reddit.py`（10 条，0 真实请求）：
+
+- 注册表里有 `tieba` / `reddit`，且排在既有平台之后；
+- `_DISCOVER_ACTIONS` 两个新键指向 `search_tieba` / `search_reddit`；
+- 注册表里没有任何 `fetch_*` / `*_comments` / `*_creator` 键或函数；
+- `discover_all_candidates()` 全表跑（每个平台的发现函数换成假实现）时出现 tieba、reddit，
+  且不含 kuaishou、不含任何两件套平台；
+- `_tieba_discovery` 真调到 `search_tieba`、`_reddit_discovery` 真调到
+  `discover_account_search("reddit", …)`；
+- Reddit 报 `NEED_CREDENTIAL` 时不中断整轮，如实记进 `errors`（贴吧候选照常保留）。
+
+另有两个既有用例必须跟着改（不是放宽断言，是把新平台也打桩）：
+
+- `tests/air/test_s4_registry.py::test_source_all_aggregates_dedupes_and_isolates_failures`
+  —— 它跑全表 `--source all`，原来没给贴吧 / Reddit 打桩；不改的话贴吧会真的联网（本轮实测
+  返回 1 条真候选，`selected` 从 4 变 5），Reddit 会真的落 `NEED_CONFIG`。本次补两行
+  `monkeypatch.setattr(pipeline, "search_tieba", _fixture([]))` /
+  `discover_account_search` 假实现，断言本身（4 条候选、github 唯一错误）一条没动。
+- `tests/air/test_s4_registry.py::_PATCHED_DISCOVERIES` —— 全平台打桩清单补
+  `"search_tieba", "discover_account_search"`，否则
+  `test_source_all_marks_url_only_platforms_as_skipped_not_errors` 的
+  `errors == []` 会被 Reddit 的 `NEED_CONFIG` 打破（同样不放宽断言）。
+
+全量：`.venv/bin/python -m pytest tests/ -q` → 改前 **1467 passed, 1 skipped**；
+改后 **1477 passed, 1 skipped**（+10 条新用例，用例数不减）。
+
+### R.4 请求记账（本卡）
+
+| 轮次 | 计划 | 实际 |
+|---|---|---|
+| `air search --sources all` 实跑 | 1 轮 | 1 轮，**12 条 urllib 请求**（bilibili 2 / linkedin 2 / semanticscholar 3 / github 1 / hn 1 / arxiv 1 / bsky 1 / tieba 1）；yt-dlp 子进程与浏览器桥内请求不计入 Python 侧 |
+| Reddit 单平台轮（游客桥） | 1 轮 | 1 轮，Python 侧 0 条（1 次页面加载，桥内请求不计），结果 1 条 |
+| 全量 pytest（改前 / 改后） | 2 次 | 2 次，0 真实请求 |
+
+### R.5 已知限制（本卡新增）
+
+- **`air pipeline --source <单个平台>` 的 choices 没加 tieba / reddit**：本卡只做 `air search`
+  的搜索口径（`--sources all` / `--sources tieba,reddit` 都可用），单平台 pipeline 入口按
+  「只加两个注册表键、不扩散改动」的约束没动。要走单平台请用 `air search --sources tieba`。
+- **`--sources all` 在裸 shell 里有一批 NEED_CONFIG**（x / 抖音 / 小红书 / 微博 / 贴吧以外
+  的浏览器通道等）：这是既有的「没配桥」口径，不是本卡引入的失败；本卡只新增 tieba / reddit 两条。
+- **rss 在关键词轮里报 `INPUT_ERROR`**（`fetch_feed` 把关键词当 URL）：既有行为，本卡未动，
+  记录在此免得被误当成新问题。

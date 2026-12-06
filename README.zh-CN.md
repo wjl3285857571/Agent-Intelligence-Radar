@@ -138,6 +138,8 @@ export AIR_REDDIT_PROXY="https://relay.example/"    # reader / relay 前缀（�
 
 配了以后 JSON 通道排在链首，游客态浏览器桥继续做兜底；`air doctor --action fetch_reddit_post` 会做一次真实 `.json` 读取。不配时这两条报 `NEED_CONFIG`（缺配置，不是缺登录），请求由浏览器路线完成。**这条 JSON 路线在本机没有可用代理，未对真实上游验证过**——见 [`docs/channel-status.md`](docs/channel-status.md) §M.5。
 
+**`--sources all` 的口径。** `air search --sources all` 跑的是平台注册表（`air/pipeline.py` 的 `_DISCOVERY_REGISTRY`）里每一条**发现（搜索）**入口。**贴吧**（`search_tieba`，游客移动端 JSON，不读 cookie、不需登录）与 **Reddit**（`search_reddit`，游客/登录态浏览器桥；没配桥报 `NEED_CONFIG`，桥报登录墙报 `NEED_CREDENTIAL`）现在都在这轮里，排在既有平台之后，不会抢既有平台的 canonical URL 归属。两样东西**刻意不进** all：**两件套**（`fetch_*_comments` / `fetch_*_creator`）是 fetch 不是 discover，不在 `all` 轮里；**快手关键词搜索**等登录态验过再接（注册表里留了 `# TODO` 标位）。见 [`docs/channel-status.md`](docs/channel-status.md) §R。
+
 4 条 `needs_credential` 里，3 条是缺配置键的通道（第 4 条是猎聘职位详情的登录墙，见上表），每条都写明配置键：
 
 - `transcribe_video / supadata_transcript` → `SUPADATA_API_KEY`（[supadata.ai](https://supadata.ai)）

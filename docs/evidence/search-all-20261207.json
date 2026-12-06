@@ -1,0 +1,302 @@
+{
+  "run_id": "search-all-20261207",
+  "query": "AI agent",
+  "generated_at": "2026-12-06T16:52:10.765282+00:00",
+  "sources": [
+    "youtube",
+    "bilibili",
+    "github",
+    "xiaoyuzhou",
+    "hackernews",
+    "arxiv",
+    "bluesky",
+    "tieba"
+  ],
+  "platforms": {
+    "youtube": {
+      "discovered_channel": "ytdlp_search",
+      "discovered": 6,
+      "kept": 6
+    },
+    "bilibili": {
+      "discovered_channel": "bilibili_search",
+      "discovered": 1,
+      "kept": 1
+    },
+    "github": {
+      "discovered_channel": "github_rest",
+      "discovered": 1,
+      "kept": 1
+    },
+    "xiaoyuzhou": {
+      "skipped": "url_only"
+    },
+    "hackernews": {
+      "discovered_channel": "hn_algolia",
+      "discovered": 1,
+      "kept": 1
+    },
+    "arxiv": {
+      "discovered_channel": "arxiv_search",
+      "discovered": 1,
+      "kept": 1
+    },
+    "bluesky": {
+      "discovered_channel": "bsky_search",
+      "discovered": 1,
+      "kept": 1
+    },
+    "tieba": {
+      "discovered_channel": "tieba_search",
+      "discovered": 1,
+      "kept": 1
+    }
+  },
+  "errors": [
+    {
+      "platform": "x",
+      "error_class": "NEED_CONFIG",
+      "detail": "All channels failed for search_x_topic: 1 errors (attempts: x_topic_ego=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_X_TOPIC（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN"
+    },
+    {
+      "platform": "douyin",
+      "error_class": "NEED_CONFIG",
+      "detail": "All channels failed for search_douyin: 2 errors (attempts: douyin_ego=NEED_CONFIG; douyin_browser=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_DOUYIN_BROWSER（或通用 AIR_BROWSER_CMD_DOUYIN）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN"
+    },
+    {
+      "platform": "xiaohongshu",
+      "error_class": "NEED_CONFIG",
+      "detail": "All channels failed for search_xhs: 1 errors (attempts: xhs_browser=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_XHS（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN"
+    },
+    {
+      "platform": "weibo",
+      "error_class": "NEED_CONFIG",
+      "detail": "All channels failed for search_weibo: 1 errors (attempts: weibo_guest=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_WEIBO_GUEST（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN"
+    },
+    {
+      "platform": "rss",
+      "error_class": "INPUT_ERROR",
+      "detail": "All channels failed for fetch_feed: 1 errors (attempts: rss_http=INPUT_ERROR) — unknown url type: 'AI agent'"
+    },
+    {
+      "platform": "linkedin",
+      "error_class": "RATE_LIMITED",
+      "detail": "All channels failed for search_linkedin: 1 errors (attempts: linkedin_jobs_http=RATE_LIMITED) — LinkedIn rate limited the anonymous request (HTTP 429)"
+    },
+    {
+      "platform": "facebook",
+      "error_class": "NEED_CONFIG",
+      "detail": "All channels failed for search_facebook: 1 errors (attempts: facebook_search_browser=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_FACEBOOK_SEARCH（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN"
+    },
+    {
+      "platform": "boss",
+      "error_class": "NEED_CONFIG",
+      "detail": "All channels failed for search_boss: 1 errors (attempts: boss_search_browser=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_BOSS_SEARCH（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN"
+    },
+    {
+      "platform": "semanticscholar",
+      "error_class": "RATE_LIMITED",
+      "detail": "All channels failed for search_semantic_scholar: 1 errors (attempts: s2_search=RATE_LIMITED) — Semantic Scholar request failed with HTTP 429"
+    },
+    {
+      "platform": "douban",
+      "error_class": "NEED_CONFIG",
+      "detail": "All channels failed for search_douban: 1 errors (attempts: douban_search_browser=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_DOUBAN_SEARCH（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN"
+    },
+    {
+      "platform": "liepin",
+      "error_class": "NEED_CONFIG",
+      "detail": "All channels failed for search_liepin: 1 errors (attempts: liepin_search_browser=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_LIEPIN_SEARCH（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN"
+    },
+    {
+      "platform": "xianyu",
+      "error_class": "NEED_CONFIG",
+      "detail": "All channels failed for search_xianyu: 1 errors (attempts: xianyu_search_browser=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_XIANYU_SEARCH（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN"
+    },
+    {
+      "platform": "maimai",
+      "error_class": "NEED_CONFIG",
+      "detail": "All channels failed for search_maimai: 1 errors (attempts: maimai_search_browser=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_MAIMAI_SEARCH（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN"
+    },
+    {
+      "platform": "reddit",
+      "error_class": "NEED_CONFIG",
+      "detail": "未配置浏览器桥。请设置 AIR_BROWSER_CMD_REDDIT_SEARCH（示例：bash /path/to/examples/browser_bridge/account_search.sh），协议见 examples/browser_bridge/README.md；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN。"
+    }
+  ],
+  "duplicates": [],
+  "quality_dropped": {
+    "youtube": {},
+    "bilibili": {},
+    "github": {},
+    "hackernews": {},
+    "arxiv": {},
+    "bluesky": {},
+    "tieba": {}
+  },
+  "total": 12,
+  "top": 1,
+  "candidates": [
+    {
+      "rank": 1,
+      "title": "AI Agents, Clearly Explained",
+      "platform": "youtube",
+      "author": "Jeff Su",
+      "url": "https://www.youtube.com/watch?v=FwOTs4UxQS4",
+      "published_at": "",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 2,
+      "title": "【全748集】目前B站最全最细的AI Agent开发零基础教程，2026最新版，包含所有干货！七天就能从小白到大神！少走99%的弯路！学完即就业，带你玩转AI！",
+      "platform": "bilibili",
+      "author": "AI大模型码农",
+      "url": "https://www.bilibili.com/video/BV1xwVr6FEh4",
+      "published_at": "2026-06-02T14:20:53Z",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 3,
+      "title": "How to Build an AI Agent for Every Part of Your Life",
+      "platform": "youtube",
+      "author": "Dan Martell",
+      "url": "https://www.youtube.com/watch?v=SJywU4UQryQ",
+      "published_at": "",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 4,
+      "title": "Personal Agents, Clearly Explained",
+      "platform": "youtube",
+      "author": "Jeff Su",
+      "url": "https://www.youtube.com/watch?v=HdI_aYzgJIg",
+      "published_at": "",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 5,
+      "title": "AI Agent Architecture: Where Does Your Agent Actually Run?",
+      "platform": "youtube",
+      "author": "IBM Technology",
+      "url": "https://www.youtube.com/watch?v=_iTbNy5aOR0",
+      "published_at": "",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 6,
+      "title": "What Is Semantic Routing? Smarter Model Selection for AI Agents",
+      "platform": "youtube",
+      "author": "IBM Technology",
+      "url": "https://www.youtube.com/watch?v=TmtNq5pELvk",
+      "published_at": "",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 7,
+      "title": "How To Build Your First AI Agent (automate anything)",
+      "platform": "youtube",
+      "author": "Matteo AI",
+      "url": "https://www.youtube.com/watch?v=Erl7EzaO748",
+      "published_at": "",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 8,
+      "title": "An AI agent published a hit piece on me",
+      "platform": "hackernews",
+      "author": "scottshambaugh",
+      "url": "https://news.ycombinator.com/item?id=46990729",
+      "published_at": "2026-02-12T16:23:24Z",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 9,
+      "title": "Oh, let me guess. An AI agent that is also your avatar, based on data you submitted about yourself. And it will be intro",
+      "platform": "bluesky",
+      "author": "zenandcyrrene.bsky.social",
+      "url": "https://bsky.app/profile/zenandcyrrene.bsky.social/post/3n3zbnrh73s2j",
+      "published_at": "2026-12-06T16:50:18.321Z",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 10,
+      "title": "太夸张了！一个人指挥 50 多个 AI Agent，干了 20 个工程师的活！? 一位曾在 Cursor 工作的 SpaceXAI 高级工程师，分享了她的 AI 自动化工作流： 每天早上喝杯咖啡，就能管理整个 AI 团队。 她的配置是： 1 个 AI 总管：统筹所有工作3 个 AI 项目经理：分配任务、协调进度40 多个 AI 员工：通宵自动执行任务 她还声称，97% 的 SpaceXAI 工程师已经在使用类似的工作方式。 她用一场 60 分钟的教程，从零教你搭建整套系统。 以前有人收费 5000 美元教的东西，现在",
+      "platform": "tieba",
+      "author": "AI使用小管家",
+      "url": "https://tieba.baidu.com/p/11145291006",
+      "published_at": "2026-10-28T10:09:59Z",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 11,
+      "title": "AI Agents: Evolution, Architecture, and Real-World Applications",
+      "platform": "arxiv",
+      "author": "Naveen Krishnan",
+      "url": "https://arxiv.org/abs/2503.12687v1",
+      "published_at": "2025-03-16T23:07:48Z",
+      "fetchability": "ok"
+    },
+    {
+      "rank": 12,
+      "title": "vercel/ai",
+      "platform": "github",
+      "author": "vercel",
+      "url": "https://github.com/vercel/ai",
+      "published_at": "2026-12-06T05:33:29Z",
+      "fetchability": "unknown"
+    }
+  ],
+  "summary": {
+    "status": "skipped",
+    "text": "",
+    "note": "按 --no-summary 跳过归纳"
+  },
+  "boundary": [
+    "清单来自 12 条候选，只做标题级去重与相关性排序；没有抓取正文，也没有逐条蒸馏 —— 搜索形态不拆解单篇内容。",
+    "本轮没出结果的平台：x（NEED_CONFIG）；douyin（NEED_CONFIG）；xiaohongshu（NEED_CONFIG）；weibo（NEED_CONFIG）；rss（INPUT_ERROR）；linkedin（RATE_LIMITED）；facebook（NEED_CONFIG）；boss（NEED_CONFIG）；semanticscholar（RATE_LIMITED）；douban（NEED_CONFIG）；liepin（NEED_CONFIG）；xianyu（NEED_CONFIG）；maimai（NEED_CONFIG）；reddit（NEED_CONFIG）",
+    "按 --no-summary 跳过归纳，本次只有清单。"
+  ],
+  "counters": {
+    "discover_actions": {
+      "search_youtube": 1,
+      "search_bilibili": 1,
+      "search_x_topic": 1,
+      "search_douyin": 1,
+      "search_xhs": 1,
+      "search_github": 1,
+      "search_weibo": 1,
+      "fetch_feed": 1,
+      "search_linkedin": 1,
+      "search_facebook": 1,
+      "search_boss": 1,
+      "search_hackernews": 1,
+      "search_arxiv": 1,
+      "search_semantic_scholar": 1,
+      "search_bluesky": 1,
+      "search_douban": 1,
+      "search_liepin": 1,
+      "search_xianyu": 1,
+      "search_maimai": 1,
+      "search_tieba": 1,
+      "search_reddit": 1
+    },
+    "http_requests": {
+      "total": 12,
+      "by_host": {
+        "api.bilibili.com": 2,
+        "api.github.com": 1,
+        "www.linkedin.com": 2,
+        "hn.algolia.com": 1,
+        "export.arxiv.org": 1,
+        "api.semanticscholar.org": 3,
+        "api.bsky.app": 1,
+        "tieba.baidu.com": 1
+      }
+    },
+    "http_requests_scope": "本进程 urllib 请求（http_json + 各通道直连 urllib；按 host 分组）。不计：浏览器桥里页面自发的请求、yt-dlp / ffmpeg / ed 子进程内部的请求 —— 那些在 Python 侧看不见。"
+  },
+  "artifacts": {
+    "markdown": "<HERMES_HOME>/profiles/agents-md-code/cache/scratch/air-f-search-all/search.md",
+    "json": "<HERMES_HOME>/profiles/agents-md-code/cache/scratch/air-f-search-all/search.json"
+  }
+}
