@@ -20,12 +20,13 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
 from ..bridge import run_bridge
 from ..browser.throttle import slot
-from ..common import PlatformError
+from ..common import PlatformError, normalize_datetime
 from ..errors import ErrorClass
 from .browser import _command
 
@@ -371,3 +372,199 @@ def douyin_detail_callable(url):
     def callable_(params):
         return fetch_douyin_detail(url, params)
     return callable_
+
+
+# ---------------------------------------------------------------------------
+# 卡C-2（2026-12-06）：评论（含二级）+ 创作者主页，两条独立 action。
+#
+# 两条都走浏览器桥，因为这两个接口需要页面自己的 a_bogus 签名：桥只读页面
+# 自发请求的响应（`/aweme/v1/web/comment/list/`、`/comment/list/reply/`、
+# `/aweme/v1/web/aweme/post/`、`/user/profile/other/`），不重放请求、不签名、
+# 不读 cookie、不代登。游客态实测可读（评论 total=991，创作者作品 17 条）。
+# ---------------------------------------------------------------------------
+
+DOUYIN_COMMENTS_CHANNEL = "douyin_comments"
+DOUYIN_CREATOR_CHANNEL = "douyin_creator"
+# sec_uid 是抖音的稳定用户标识（MS4wLjABAAAA... 开头）。
+_SEC_UID = re.compile(r"^MS4wLjABAAAA[A-Za-z0-9_-]{10,}$")
+_USER_PATH = re.compile(r"^/user/([A-Za-z0-9_-]{20,})/?$")
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _bridge_payload(url, params, channel, command_env):
+    """跑一次桥并做统一的错误映射；返回 payload（dict）。"""
+    params = dict(params)
+    params.setdefault("command_env", command_env)
+    command = _command(params)
+    with slot("douyin"):
+        result = run_bridge(
+            command, url, timeout=float(params.get("timeout_s", 90)),
+            timeout_reason="browser_timeout",
+            error=lambda error_class, reason: DouyinDetailError(error_class, reason),
+        )
+    payload = result.payload
+    if result.returncode or payload.get("error_class"):
+        raise DouyinDetailError(_error_class_from(payload),
+                                payload.get("reason") or "browser_driver_error")
+    if result.login_required:
+        raise DouyinDetailError(ErrorClass.NEED_CREDENTIAL, "login_required")
+    if payload.get("blocked"):
+        raise DouyinDetailError(ErrorClass.PLATFORM_BLOCKED, "platform_challenge")
+    return payload
+
+
+def _comment_row(row):
+    user = row.get("user") if isinstance(row.get("user"), dict) else {}
+    created = row.get("create_time")
+    return {
+        "id": str(row.get("cid") or ""),
+        "author": str(user.get("nickname") or ""),
+        "text": str(row.get("text") or "").strip(),
+        "like_count": row.get("digg_count") if isinstance(row.get("digg_count"), int) else None,
+        "created_at": normalize_datetime(created, "epoch") if isinstance(created, int) else None,
+        "reply_count": (row.get("reply_comment_total")
+                        if isinstance(row.get("reply_comment_total"), int) else None),
+        "sub_comments": [],
+    }
+
+
+def fetch_douyin_comments(value, params=None):
+    """拉一条抖音作品（视频/图文）的评论（根评论 + 二级回复），独立 action。
+
+    ``value`` 是 ``/video/<id>``、``/note/<id>`` 或 ``v.douyin.com`` 短链。
+    返回 ``{"kind": "comments", "aweme_id", "comment_count",
+    "visible_comment_count", "sub_comment_count", "sub_comment_total",
+    "more_available", "login_limited", "comments": [...]}``。
+
+    ``comment_count`` 是接口自己给的 ``total``；页面只加载了一部分时如实给两个数
+    并标 ``login_limited``。二级回复靠页面自己的「展开N条回复」触发，桥只点
+    页面按钮、只读页面随后的响应。需要 ``AIR_BROWSER_CMD_DOUYIN_COMMENTS``。
+    """
+    params = dict(params or {})
+    resolved = resolve_short_link(value)
+    aweme_id, _kind = aweme_ref(resolved)
+    payload = _bridge_payload(resolved, params, DOUYIN_COMMENTS_CHANNEL,
+                              "AIR_BROWSER_CMD_DOUYIN_COMMENTS")
+    rows = payload.get("comments")
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise DouyinDetailError(ErrorClass.UPSTREAM_BROKEN, "invalid_browser_payload")
+    if not rows:
+        raise DouyinDetailError(ErrorClass.EMPTY_RESULT, "no_visible_comments")
+    comments = []
+    for row in rows:
+        comment = _comment_row(row)
+        subs = row.get("sub_comments")
+        if isinstance(subs, list):
+            comment["sub_comments"] = [_comment_row(child) for child in subs
+                                       if isinstance(child, dict)]
+        comments.append(comment)
+    visible = len(comments)
+    sub_visible = sum(len(row["sub_comments"]) for row in comments)
+    sub_declared = sum(row["reply_count"] or 0 for row in comments)
+    total = payload.get("total")
+    total = total if isinstance(total, int) else None
+    more = bool(payload.get("has_more")) or bool(total is not None and total > visible)
+    return {
+        "kind": "comments",
+        "url": resolved,
+        "final_url": payload.get("url") or resolved,
+        "aweme_id": str(payload.get("aweme_id") or aweme_id),
+        "comment_count": total,
+        "visible_comment_count": visible,
+        "sub_comment_count": sub_visible,
+        "sub_comment_total": sub_declared,
+        "more_available": more,
+        # 游客只拿到一部分：标出来，不把「登录/翻页才展开」说成「没有回复」。
+        "login_limited": bool(more or sub_declared > sub_visible),
+        "comments": comments,
+        "channel": DOUYIN_COMMENTS_CHANNEL,
+        "complete": True,
+        "captured": payload.get("captured"),
+        "fetched_at": _now_iso(),
+    }
+
+
+def creator_sec_uid(value):
+    """创作者输入 → sec_uid。
+
+    接受裸 sec_uid 与 ``https://www.douyin.com/user/<sec_uid>``（可带查询串）。
+    其它输入抛 ``ValueError``（输入错误，不是上游坏了）。
+    """
+    text = (value or "").strip()
+    if _SEC_UID.match(text):
+        return text
+    parsed = urlparse(text)
+    host = (parsed.hostname or "").lower()
+    if host in _DOUYIN_HOSTS:
+        match = _USER_PATH.match(parsed.path or "")
+        if match:
+            return match.group(1)
+    raise ValueError(f"not a douyin sec_uid or user URL: {value}")
+
+
+def creator_home_url(value):
+    return f"https://www.douyin.com/user/{creator_sec_uid(value)}"
+
+
+def fetch_douyin_creator(value, params=None):
+    """按 sec_uid / 主页 URL 拉创作者的作品列表（独立 action）。
+
+    返回 ``{"kind": "creator", "sec_uid", "creator": {"name","unique_id",
+    "follower_count","following_count","aweme_count","signature","avatar"},
+    "videos": [{"aweme_id","desc","created_at","play_count","digg_count",
+    "comment_count","content_kind","url"}], "video_count", "total",
+    "more_available"}``。需要 ``AIR_BROWSER_CMD_DOUYIN_CREATOR``；
+    登录墙挡住的账号如实报 ``NEED_CREDENTIAL``。
+    """
+    params = dict(params or {})
+    sec_uid = creator_sec_uid(value)
+    url = f"https://www.douyin.com/user/{sec_uid}"
+    payload = _bridge_payload(url, params, DOUYIN_CREATOR_CHANNEL,
+                              "AIR_BROWSER_CMD_DOUYIN_CREATOR")
+    videos = payload.get("videos")
+    if not isinstance(videos, list) or not all(isinstance(row, dict) for row in videos):
+        raise DouyinDetailError(ErrorClass.UPSTREAM_BROKEN, "invalid_browser_payload")
+    if not videos:
+        raise DouyinDetailError(ErrorClass.EMPTY_RESULT, "creator_has_no_visible_videos")
+    creator = payload.get("creator") if isinstance(payload.get("creator"), dict) else {}
+    declared = payload.get("total")
+    count = len(videos)
+    return {
+        "kind": "creator",
+        "url": url,
+        "final_url": payload.get("url") or url,
+        "sec_uid": sec_uid,
+        "creator": {
+            "name": str(creator.get("name") or ""),
+            "unique_id": str(creator.get("unique_id") or ""),
+            "follower_count": creator.get("follower_count"),
+            "following_count": creator.get("following_count"),
+            "aweme_count": creator.get("aweme_count"),
+            "signature": str(creator.get("signature") or ""),
+            "avatar": str(creator.get("avatar") or ""),
+        },
+        "videos": [
+            {
+                "aweme_id": str(row.get("aweme_id") or ""),
+                "desc": str(row.get("desc") or "").strip(),
+                "created_at": (normalize_datetime(row.get("create_time"), "epoch")
+                               if isinstance(row.get("create_time"), int) else None),
+                "play_count": row.get("play_count"),
+                "digg_count": row.get("digg_count"),
+                "comment_count": row.get("comment_count"),
+                "content_kind": str(row.get("content_kind") or "video"),
+                "url": str(row.get("url") or ""),
+            }
+            for row in videos
+        ],
+        "video_count": count,
+        "total": declared if isinstance(declared, int) else None,
+        "more_available": bool(isinstance(declared, int) and declared > count),
+        "channel": DOUYIN_CREATOR_CHANNEL,
+        "complete": True,
+        "captured": payload.get("captured"),
+        "fetched_at": _now_iso(),
+    }
