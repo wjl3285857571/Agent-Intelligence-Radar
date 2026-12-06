@@ -42,6 +42,7 @@ from .fetch.browser import browser_fetch
 from .fetch.douban import fetch_douban_subject, kind_for_douban, search_douban
 from .fetch.douyin import fetch_douyin_detail, kind_for_input as kind_for_douyin
 from .fetch.kuaishou import fetch_kuaishou_detail, kind_for_input as kind_for_kuaishou
+from .fetch.tieba import fetch_tieba_post, kind_for_input as kind_for_tieba
 from .fetch.facebook import fetch_facebook_page, kind_for_facebook
 from .fetch.boss import fetch_boss_job, kind_for_boss, search_boss
 from .fetch.hackernews import fetch_hackernews_item, kind_for_hackernews
@@ -389,6 +390,8 @@ FETCH_ROUTES = (
      "callables": _single_channel("douyin_detail", fetch_douyin_detail), "raw_value": True},
     {"kind": "kuaishou", "matches": kind_for_kuaishou, "action": "fetch_kuaishou_detail",
      "callables": _single_channel("kuaishou_detail", fetch_kuaishou_detail), "raw_value": True},
+    {"kind": "tieba", "matches": kind_for_tieba, "action": "fetch_tieba_post",
+     "callables": _single_channel("tieba_post", fetch_tieba_post), "raw_value": True},
     {"kind": "linkedin", "matches": kind_for_linkedin, "action": "fetch_linkedin_job",
      "callables": _single_channel("linkedin_job_http", fetch_linkedin_job), "raw_value": True},
     {"kind": "facebook", "matches": kind_for_facebook, "action": "fetch_facebook_page",

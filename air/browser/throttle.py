@@ -32,6 +32,7 @@ _HOSTS = (
     (("xueqiu.com",), "xueqiu"),
     (("reddit.com",), "reddit"),
     (("kuaishou.com",), "kuaishou"),
+    (("tieba.baidu.com",), "tieba"),
 )
 
 _lock = threading.Lock()

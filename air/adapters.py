@@ -400,6 +400,8 @@ _BRIDGE_CHANNELS = {
     "kuaishou_detail": "kuaishou.sh",
     "kuaishou_comments": "kuaishou.sh",
     "kuaishou_creator": "kuaishou.sh",
+    "tieba_post": "tieba.sh",
+    "tieba_comments": "tieba.sh",
 }
 
 

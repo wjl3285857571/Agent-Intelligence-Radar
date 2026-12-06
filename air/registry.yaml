@@ -671,3 +671,17 @@ actions:
       - id: tieba_search
         probe: tieba_search
         params: {min_interval_ms: 3000, timeout_s: 30}
+  fetch_tieba_post:
+    platform: tieba
+    kind: fetch
+    channels:
+      - id: tieba_post
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_TIEBA, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  fetch_tieba_comments:
+    platform: tieba
+    kind: fetch
+    channels:
+      - id: tieba_comments
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_TIEBA, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
