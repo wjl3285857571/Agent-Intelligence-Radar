@@ -147,6 +147,29 @@ def test_detail_flags_the_guest_login_limit_instead_of_pretending_it_is_complete
     assert result["reply_count"] == 37
 
 
+def test_a_fully_loaded_thread_is_not_flagged_as_login_limited(monkeypatch, tmp_path):
+    """回复数与楼层数对得上时 login_limited 必须是 False（别把完整帖说成被折叠）。"""
+    from air.fetch.tieba import fetch_tieba_post
+
+    page = _page()
+    page["thread"]["reply_num"] = 2  # 首楼之外正好 2 条回复
+    _use(monkeypatch, _driver(tmp_path, _payload(pages=[page], state={"login_wall": False})))
+    result = fetch_tieba_post(POST_URL, {})
+    assert result["floor_count"] == 3
+    assert result["login_limited"] is False
+
+
+def test_login_limited_falls_back_to_the_page_hint_without_a_reply_count(
+        monkeypatch, tmp_path):
+    from air.fetch.tieba import fetch_tieba_post
+
+    page = _page()
+    page["thread"].pop("reply_num")
+    _use(monkeypatch, _driver(tmp_path, _payload(pages=[page])))
+    result = fetch_tieba_post(POST_URL, {})
+    assert result["login_limited"] is True
+
+
 def test_detail_without_first_floor_text_is_empty_result(monkeypatch, tmp_path):
     from air.fetch.tieba import TiebaFetchError, fetch_tieba_post
 

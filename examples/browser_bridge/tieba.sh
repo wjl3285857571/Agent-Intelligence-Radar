@@ -123,7 +123,9 @@ try {
       doc_title: document.title,
       body_len: body.length,
       // 游客态帖子页的折叠提示：读到它说明「还有一部分要登录才展开」。
-      login_wall: /登录后查看全部评论内容|登录探索更多内容|立即登录/.test(body),
+      // 不把通用的「立即登录」按钮文案算进来 —— 每个页面都有，拿它当判据
+      // 等于恒为真（Python 侧以 reply_num 与楼层数比较为主判据）。
+      login_wall: /登录后查看全部评论内容|登录探索更多内容/.test(body),
       risk: /百度安全验证|拖动滑块|验证码|操作过于频繁/i.test(body),
     };
   });

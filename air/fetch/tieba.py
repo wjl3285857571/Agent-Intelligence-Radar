@@ -193,10 +193,16 @@ def _sub_rows(row, users):
 
 
 def _login_limited(thread, state, loaded):
-    """游客态只看到一部分时返回 True（页面折叠提示 或 楼层数对不上回复数）。"""
+    """游客态只看到一部分时返回 True。
+
+    判据以数字为准（``reply_num + 1`` 对得上楼层数就算完整，``reply_num`` 里
+    含首楼之外的所有回复）；只有上游不给 ``reply_num`` 时才退回页面的折叠提示。
+    不能只看提示：``立即登录`` 这类按钮文案每个页面都有，拿它当判据等于恒为真。
+    """
     reply_num = thread.get("reply_num")
-    fewer = isinstance(reply_num, int) and reply_num + 1 > loaded
-    return bool(state.get("login_wall")) or fewer
+    if isinstance(reply_num, int) and not isinstance(reply_num, bool):
+        return reply_num + 1 > loaded
+    return bool(state.get("login_wall"))
 
 
 def fetch_tieba_post(url, params):

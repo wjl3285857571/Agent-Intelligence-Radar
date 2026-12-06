@@ -1,12 +1,12 @@
 {
-  "collected_at": "2026-12-06T10:36:48.330846+00:00",
+  "collected_at": "2026-12-06T10:45:41.567715+00:00",
   "post_url": "https://tieba.baidu.com/p/11253648576",
   "query": "手机",
   "search": {
     "channel": "tieba_search",
     "count": 5,
     "dropped": {},
-    "elapsed_s": 1.14,
+    "elapsed_s": 1.05,
     "rows": [
       {
         "title": "女生一定要一直上班吗",
@@ -14,8 +14,8 @@
         "author": "读完第七页序",
         "published_at": "2026-12-05T14:41:42Z",
         "metrics": {
-          "reply_count": 109,
-          "like_count": 81,
+          "reply_count": 110,
+          "like_count": 84,
           "share_count": 2,
           "view_count": 0
         }
@@ -102,11 +102,11 @@
     "meta": {
       "driver": "bash",
       "text_len": 125,
-      "elapsed_ms": 14231.43,
+      "elapsed_ms": 14253.91,
       "captured": 1,
       "body_len": 1317
     },
-    "elapsed_s": 14.23
+    "elapsed_s": 14.26
   },
   "comments": {
     "url": "https://tieba.baidu.com/p/11253648576",
@@ -121,11 +121,11 @@
     "complete": true,
     "meta": {
       "driver": "bash",
-      "elapsed_ms": 17089.49,
+      "elapsed_ms": 17157.49,
       "captured": 1,
       "root_comments": 13
     },
-    "elapsed_s": 17.09,
+    "elapsed_s": 17.16,
     "comments_sample": [
       {
         "comment_id": "154208801740",
