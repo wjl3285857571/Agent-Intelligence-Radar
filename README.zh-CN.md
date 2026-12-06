@@ -96,7 +96,7 @@ air distill ./某本书.epub --prepare --insights
 
 ## 支持的通道
 
-28 个平台、65 条注册通道，全部实测过（其余平台 2026-12-04，快手 / 贴吧 2026-12-06）：**57 条 `ok`、6 条 `needs_credential`、2 条 `rate_limited`（Semantic Scholar 匿名池，见阶段 F.4）、`no_probe` 为 0、`upstream_broken` 为 0**。57 条 `ok` 里包含 33 条浏览器通道按 [`docs/channel-status.md`](docs/channel-status.md) §E.7 / §G / §H / §I / §J / §L 的桥变量测得；裸 shell 下它们会报 `NEED_CONFIG`。下表每一行都能在该文件（阶段 E / F / G / H / I / J / L）找到对应的实测记录——命令、输出摘要、日期都在。
+29 个平台、69 条注册通道，全部实测过（其余平台 2026-12-04，快手 / 贴吧 / Reddit 2026-12-06）：**59 条 `ok`、6 条 `needs_credential`、2 条 `rate_limited`（Semantic Scholar 匿名池，见阶段 F.4）、2 条 `NEED_CONFIG`（Reddit 的两条 JSON 通道，本机没配 `AIR_REDDIT_PROXY`，见 §M.5）、`no_probe` 为 0、`upstream_broken` 为 0**。59 条 `ok` 里包含 36 条浏览器通道按 [`docs/channel-status.md`](docs/channel-status.md) §E.7 / §G / §H / §I / §J / §L / §M 的桥变量测得；裸 shell 下它们会报 `NEED_CONFIG`。下表每一行都能在该文件（阶段 E / F / G / H / I / J / L / M）找到对应的实测记录——命令、输出摘要、日期都在。
 
 | 平台 | 动作 | 结论 | 是否要登录 |
 |---|---|---|---|
@@ -108,7 +108,7 @@ air distill ./某本书.epub --prepare --insights
 | 微博 | `search_weibo`、`fetch_weibo`（2） | `ok` | 免登录（移动端游客态） |
 | 知乎 | `search_zhihu`、`fetch_zhihu` | `ok` | 搜索要登录；问题页游客可读 |
 | 雪球 | `search_xueqiu` | `ok` | 要登录 |
-| Reddit | `search_reddit` | `ok` | 免登录（游客态搜索页） |
+| Reddit | `search_reddit`、`fetch_reddit_post`、`fetch_reddit_comments` | `ok`（游客：搜索 5/5 条；帖子正文 662 字 + 1 张图 + 分数 / 评论总数；可见 100 条评论 = 53 根 + 47 楼中楼，`comment_count=195`） | 游客态浏览器路线免登录。本机直连 `reddit.com/*.json` 是 **HTTP 403**（IP 被拦的拦截页，`r.jina.ai` 同样被拦），所以 JSON 通道要配 `AIR_REDDIT_PROXY` 才走（见下）；不配就落到游客态浏览器桥，读页面渲染出的 `shreddit-post` / `shreddit-comment`。热帖对游客只渲染一部分（`login_limited=true`，同时给 `visible_comment_count` 与 `comment_count`），如实标出而不是假装没有更多回复 |
 | GitHub | `search_github` | `ok` | 免登录（匿名配额） |
 | V2EX | `fetch_v2ex`（2） | `ok` | 免登录 |
 | 小宇宙 | `fetch_podcast` | `ok`（翻页不支持） | 免登录 |
@@ -128,6 +128,15 @@ air distill ./某本书.epub --prepare --insights
 | 脉脉 | `search_maimai`（职言搜索）、`fetch_maimai_post`（单条职言） | `ok`（登录态；搜索卡给脱敏作者 / 预览 / 赞 / 评论，详情页给作者 / 时间 / 圈子 / 话题 / 正文） | **要登录**（游客态任意 web 页 302 到 `/platform/login`）→ `air login maimai` |
 | 快手 | `search_kuaishou`、`search_kuaishou_hot`、`fetch_kuaishou_detail`、`fetch_kuaishou_comments`、`fetch_kuaishou_creator` | 热榜 / 详情 / 评论（根级）`ok`；搜索与创作者作品列表 `needs_credential` | 热榜（`/brilliant`）、详情、根级评论免登录；**搜索页与创作者作品列表要登录**（游客态不发请求）→ `air login kuaishou`；二级评论游客态拿不到（页面展开回复不发请求），如实标 `sub_comments_available=false` |
 | 百度贴吧 | `search_tieba`、`fetch_tieba_post`、`fetch_tieba_comments` | `ok`（游客：搜索 5/5 条带标题 / 作者 / 回复数；帖子正文 125 字 + 2 张图；13 条根楼层 + 19 条楼中楼） | 搜索免登录（移动端游客 JSON `/mo/q/search/thread`）。帖子页直连是 HTTP 403「百度安全验证」，所以详情 / 评论由游客态浏览器读页面自己发的 `/c/f/pb/page_pc`；热帖对游客只展开一部分（`login_limited=true`，同时给 `comment_count` 与 `visible_post_num`），如实标出而不是假装帖子只有这么多回复 |
+
+**Reddit 的 JSON 路线（`AIR_REDDIT_PROXY`，可选）。** Reddit 对被拦 IP 一律回 HTTP 403，所以 `reddit_post_json` / `reddit_comments_json` 只在你有「Reddit 不拦的出口」时才跑：
+
+```bash
+export AIR_REDDIT_PROXY="http://127.0.0.1:7890"     # 正向代理（请求仍直指 reddit，经代理转发）
+export AIR_REDDIT_PROXY="https://relay.example/"    # reader / relay 前缀（以 / 结尾）
+```
+
+配了以后 JSON 通道排在链首，游客态浏览器桥继续做兜底；`air doctor --action fetch_reddit_post` 会做一次真实 `.json` 读取。不配时这两条报 `NEED_CONFIG`（缺配置，不是缺登录），请求由浏览器路线完成。**这条 JSON 路线在本机没有可用代理，未对真实上游验证过**——见 [`docs/channel-status.md`](docs/channel-status.md) §M.5。
 
 4 条 `needs_credential` 里，3 条是缺配置键的通道（第 4 条是猎聘职位详情的登录墙，见上表），每条都写明配置键：
 

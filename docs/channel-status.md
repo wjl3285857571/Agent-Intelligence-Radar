@@ -205,7 +205,7 @@ PY
 | search_douyin | douyin_browser | `ok`（阶段 B，见下文） |
 | fetch_douyin_detail | douyin_detail | `ok`（阶段 B，见下文） |
 | search_xhs | xhs_browser | `ok`（阶段 B，见下文） |
-| search_reddit | reddit_search | `pending`（探针已挂，端到端未验） |
+| search_reddit | reddit_search | `ok`（2026-12-06 端到端真验，见 §M） |
 | search_x_topic | x_topic_ego | `ok`（阶段 B，见下文） |
 
 ## 附 A：weibo_http 的上游原始返回（2026-12-03）
@@ -401,11 +401,13 @@ air fetch https://www.douyin.com/video/7653838658773128315 --json
    登录检测按平台缓存 24 小时；现场检测失败才回落缓存并在 detail 注明。
 2. **doctor 会真开浏览器**（每平台一次，约 4–7 秒/平台）：三次页面加载 ≈ 15 秒，doctor 总耗时从 ~10s 升到 ~45s。
    缓存期内（同一进程 / 24 小时内）不重复开页。若不想让 doctor 碰浏览器，先不导出桥变量（那 8 行会显示 NEED_CONFIG）。
-3. **健康缓存会被裸 shell 的 doctor 拉黑**：`~/Library/Caches/air/health.json` 记录探针失败；裸 shell 跑两次
-   NEED_CONFIG 后通道进 6 小时 cooldown（`cooling`）。这是既有熔断策略，不是本次改动引入。
+3. **健康缓存**：`~/Library/Caches/air/health.json` 记录探针失败。2026-12-06 起 `NEED_CONFIG`
+   （没配桥 / 没配代理）**不再计入熔断**——它只是缺配置，不是通道坏了；其余错误类仍按既有策略
+   累计到阈值后进 6 小时 cooldown（`cooling`）。
 4. `douyin_browser` 的 URL 由作品 id 拼出（`/video/<id>`，图文用 `/note/<id>`），没有校验该作品是否可播；
    取详情请走 `douyin_detail`。
-5. `search_reddit` 只有配置级探针，端到端仍未验（Reddit 登录检测判据待校准）。
+5. `search_reddit` 的端到端已于 2026-12-06 真验（游客态桥读到 5/5 条真实结果，见 §M）；
+   Reddit 的登录检测判据仍未按真实页面校准，所以探针仍是配置级的。
 6. `x_browser` 依赖页面结构（`article[data-testid="tweet"]` / `twitterArticleReadView`）；X 改版会先坏这一条，
    但 `x_thread` 仍在链首兜底。
 ---
@@ -1998,3 +2000,150 @@ fetch_tieba_comments | tieba_comments | ok | | 0.88 | 桥已配置（AIR_BROWSER
 - 评论：根楼层 + 楼中楼（表情块写成 `[表情名]`）、`sub_comments_available` 两种取值、
   无楼层 → `EMPTY_RESULT`、登录墙后什么都没有 → `NEED_CREDENTIAL`、多页合并去重；
 - 内容块：文本 / 表情 / 图片的拼装规则。
+
+---
+
+# 阶段 M（2026-12-06）：Reddit（搜索端到端验证 + 详情 / 评论 + JSON 代理位）
+
+> 三条通道：`search_reddit`（验证既有通道）/ `fetch_reddit_post` / `fetch_reddit_comments`。
+> 搜索走既有登录态桥 `examples/browser_bridge/account_search.sh`（游客态页面渲染即够用，
+> 端到端 2026-12-06 首次真验）。详情与评论共用新桥 `examples/browser_bridge/reddit.sh`
+> （模式由 `AIR_REDDIT_MODE` 选），只读游客态页面渲染出的 `shreddit-post` /
+> `shreddit-comment` light DOM：不读 cookie、不代登、不解验证码、不重放请求；
+> 滚动与「more replies」点击只让页面自己发它本来要发的请求。
+>
+> JSON 路线（`reddit_post_json` / `reddit_comments_json`）已实现但**未能在本机真验**：
+> Reddit 拦的是来源 IP，本机没有可用代理（见 M.1）。配好 `AIR_REDDIT_PROXY` 后它排在
+> 链首，浏览器桥是兜底。
+
+## M.1 实机可达性（2026-12-06 实测）
+
+| 入口 | 直连 HTTP | 游客浏览器 | 依据 |
+|---|---|---|---|
+| `/search.json?q=AI%20agent&limit=5` | **HTTP 403**（189908 字节 HTML 拦截页） | — | `body class=theme-beta` 的拦截页，不是 listing JSON |
+| `/r/<sub>/comments/<id>.json` | **HTTP 403**（同上） | — | 同上；`curl -x http://<local-proxy>` 结果一致（本机无可用正向代理） |
+| `https://r.jina.ai/https://www.reddit.com/.../<id>.json` | HTTP 200 但正文是 `You've been blocked by network security` | — | reader 代理的出口 IP 也被 Reddit 拦，reader 前缀对本平台基本没用 |
+| `/search/?q=AI%20agent` | — | **可达**：5 条帖子落点 | 桥读到页面渲染的 `/comments/` 链接 |
+| `/r/<sub>/comments/<id>/` | — | **可达**：标题 / 正文 / 作者 / 分数 / 评论总数 / 楼层 | `shreddit-post` 属性 + `[slot="text-body"]`；`shreddit-comment` 100 条（`comment-count=195`） |
+
+## M.2 三条通道结论
+
+| 通道 | 结论 | 说明 |
+|---|---|---|
+| `search_reddit` | `ok`（端到端真验） | 5/5 条真实帖子 URL，7.2 s；作者 / 时间在游客态为空，如实留空不推算 |
+| `fetch_reddit_post` | `ok` | 标题「i stopped using AI for 7 days…」/ 作者 `Ganesh_1602` / `r/AI_Agents` / 正文 662 字 / 1 张图 / `score=224` / `comment_count=195` / `created_at=2026-12-03T11:09:33.493Z`；8.1 s |
+| `fetch_reddit_comments` | `ok` | 100 条可见楼层（53 根 + 47 楼中楼，最深 8 层）/ `comment_count=195` / `login_limited=true` / `more_available=true`；18.8 s |
+| `fetch_reddit_post`（JSON 通道） | **未验**（`NEED_CONFIG`） | 实现完成，本机没配 `AIR_REDDIT_PROXY`；配了才走，见 M.5 |
+| `fetch_reddit_comments`（JSON 通道） | **未验**（`NEED_CONFIG`） | 同上；一次请求同时给帖子 + 评论树（含 `more` 计数） |
+
+游客态边界：Reddit 给游客渲染的楼层数是 `comment_count` 的子集（实测 100/195），
+`login_limited=true` 并同时给 `visible_comment_count` 与 `comment_count` 两个数——
+不把「要登录才展开」说成「没有回复」。
+
+## M.3 实跑命令与原始输出
+
+环境（桥 = 本机 Ego Lite）：
+
+```bash
+export AIR_BRIDGE_BIN=ego-browser
+export AIR_BROWSER_CMD_REDDIT_SEARCH="bash $PWD/examples/browser_bridge/account_search.sh"
+export AIR_BROWSER_CMD_REDDIT="bash $PWD/examples/browser_bridge/reddit.sh"
+```
+
+搜索（`air discover reddit`，1 次页面加载）：
+
+```
+$ .venv/bin/python -m air discover reddit --query "AI agent" --limit 5
+标题                                                                      | 平台   | 作者 | 时间 | 链接
+i stopped using AI for 7 days. didn't expect this                       | reddit |    |    | https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/
+2026 is almost done, what AI has improved your life the most?           | reddit |    |    | https://www.reddit.com/r/AI_Agents/comments/1yb3lhe/2026_is_almost_done_what_ai_has_improved_your/
+OMG, much worse than I thought!!                                        | reddit |    |    | https://www.reddit.com/r/AIBubble/comments/1ydpglh/omg_much_worse_than_i_thought/
+If you're new to AI agents, stop watching tutorials and do this instead | reddit |    |    | https://www.reddit.com/r/AI_Agents/comments/1y5uckh/if_youre_new_to_ai_agents_stop_watching_tutorials/
+Which agent should we use in 2027 ? I need a new agent ASAP             | reddit |    |    | https://www.reddit.com/r/rep/comments/1yaj71a/which_agent_should_we_use_in_2027_i_need_a_new/
+dropped: {}
+```
+
+详情（`air fetch`，走 FETCH_ROUTES 的 reddit 路由；JSON 通道先报 `NEED_CONFIG` 再落浏览器）：
+
+```
+$ .venv/bin/python -m air fetch 'https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/' --json
+{
+  "id": "1ybrgnz",
+  "title": "i stopped using AI for 7 days. didn't expect this",
+  "text": "i build ai stuff for a living so i use chatgpt/claude for literally everything. …",
+  "text_source": "dom_selftext",
+  "images": ["https://i.redd.it/gqujlodqi3yd1.png"],
+  "author": "Ganesh_1602", "subreddit": "r/AI_Agents",
+  "score": 224, "upvote_ratio": 0.9117, "comment_count": 195,
+  "created_at": "2026-12-03T11:09:33.493Z", "post_type": "text",
+  "meta": {"route": "browser", …}
+}
+```
+
+详情 / 评论的完整结构化结果（Python 层，原始 JSON 落在
+`docs/evidence/reddit-runs-20261206.json`）：
+
+```
+search_reddit           OK reddit_search           7.24s  results=5
+fetch_reddit_post       OK reddit_post_browser     8.35s  text=662字 images=1 score=224 comment_count=195
+                        attempts: reddit_post_json=NEED_CONFIG → reddit_post_browser=ok
+fetch_reddit_comments   OK reddit_comments_browser 18.76s comment_count=195 visible=100 roots=53 sub=47 login_limited=true
+fetch_reddit_post__json_without_proxy     FAILED NEED_CONFIG  reddit_post_json=NEED_CONFIG
+fetch_reddit_post__browser_without_bridge FAILED NEED_CONFIG  reddit_post_browser=NEED_CONFIG
+```
+
+单通道直跑桥（绕过 Python 层，验证桥自身契约）：
+
+```bash
+AIR_REDDIT_MODE=post bash examples/browser_bridge/reddit.sh \
+  'https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/'
+# → {"post":{"id":"1ybrgnz","title":"i stopped using AI for 7 days. didn't expect this",
+#    "author":"Ganesh_1602","subreddit":"r/AI_Agents","score":224,"comment_count":195,
+#    "created_at":"2026-12-03T11:09:33.493000+0000","post_type":"text",
+#    "body":"i build ai stuff for a living …","media":["https://i.redd.it/gqujlodqi3yd1.png"]},
+#    "comments":[],"state":{"user_logged_in":false,"login_wall":false,"risk":false},
+#    "blocked":false,"login_required":false,"complete":true,"truncated":false}
+```
+
+doctor（三条通道）：
+
+```
+$ for a in search_reddit fetch_reddit_post fetch_reddit_comments; do .venv/bin/python -m air doctor --action $a; done
+search_reddit         | reddit_search         | ok     |             | 0.81 | 桥已配置（AIR_BROWSER_CMD_REDDIT_SEARCH → account_search.sh）…
+fetch_reddit_post     | reddit_post_json      | failed | NEED_CONFIG | 0.02 | 未配置 AIR_REDDIT_PROXY（直连 reddit.com/*.json 实测 HTTP 403）…
+fetch_reddit_post     | reddit_post_browser   | ok     |             | 0.79 | 桥已配置（AIR_BROWSER_CMD_REDDIT → reddit.sh）…
+fetch_reddit_comments | reddit_comments_json  | failed | NEED_CONFIG | 0.02 | 同上
+fetch_reddit_comments | reddit_comments_browser | ok   |             | 0.90 | 桥已配置（AIR_BROWSER_CMD_REDDIT → reddit.sh）…
+```
+
+## M.4 离线契约测试
+
+`tests/air/test_reddit_fetch.py`（17 条），全部离线（HTTP 层 / 桥命令用假实现顶替）：
+
+- URL 判定：`/r/<sub>/comments/<id>` 与 `old.reddit.com` 同形态、带 `?sort=` 也认；
+  `/r/<sub>/` 与第三方域名不认；`json_url` 由帖子 URL 推出 `<path>.json`（`limit` / `sort` / `raw_json=1`）；
+- JSON 详情：没配代理 → `NEED_CONFIG`（不是 `NEED_CREDENTIAL`）；配了代理 → 字段齐全、
+  selftext 优先、链接帖退成 `link_url` + 图片；
+- JSON 评论：根 + 二级 + 三级树、`more` 项计数、`[deleted]` 标记、空评论 → `EMPTY_RESULT`；
+- 代理两种写法：reader 前缀拼在 URL 前、正向代理用 `Request.set_proxy`（URL 仍直指 reddit）；
+- 拦截页（HTML / `whoa there`）→ `PLATFORM_BLOCKED`，不当成坏 JSON；
+- 浏览器路线：正文 / 图片 / 元数据、游客态 `login_limited` 与两个数、登录墙 → `NEED_CREDENTIAL`、
+  风控 → `PLATFORM_BLOCKED`、没配桥 → `NEED_CONFIG`、非 Reddit URL → `INPUT_ERROR`；
+- 路由与注册表：`FETCH_ROUTES` 把 Reddit URL 路由到 `fetch_reddit_post`，两条 action 的通道顺序；
+- 探针：没配 `AIR_REDDIT_PROXY` 时 `reddit_proxy` 报 `NEED_CONFIG`。
+
+## M.5 `AIR_REDDIT_PROXY` 配置位（未在本机验证）
+
+直连 `.json` 与 r.jina.ai 都 403，所以 JSON 路线只有在「出口 IP 不被 Reddit 拦」时才有意义：
+
+```bash
+# 正向代理（推荐）：请求仍直指 reddit，经代理转发
+export AIR_REDDIT_PROXY="http://127.0.0.1:7890"
+
+# reader / 自建 relay 前缀（以 / 结尾）：请求发到 <前缀>/https://www.reddit.com<path>.json
+export AIR_REDDIT_PROXY="https://relay.example.com/"
+```
+
+配好后 `air doctor --action fetch_reddit_post` 的 `reddit_post_json` 会做一次真实 `.json`
+读取（`AIR_PROBE_REDDIT_URL` 可换探针帖），读到帖子才算 ok。**本机没配代理，这条通道至今
+只有离线用例覆盖，未经真实上游验证。**

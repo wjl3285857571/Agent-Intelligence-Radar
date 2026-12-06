@@ -108,7 +108,7 @@ The command table below is a reference for standalone CLI mode and for developer
 | Weibo | `search_weibo`, `fetch_weibo` (2) | `ok` | None (mobile guest) |
 | Zhihu | `search_zhihu`, `fetch_zhihu` | `ok` | Search: login. Question pages: guest |
 | Xueqiu | `search_xueqiu` | `ok` | Login |
-| Reddit | `search_reddit` | `ok` | None (guest search page) |
+| Reddit | `search_reddit`, `fetch_reddit_post`, `fetch_reddit_comments` | `ok` (guest: search 5/5 rows; post 662-char body + 1 image + score / comment count; 100 visible comments = 53 roots + 47 replies out of `comment_count=195`) | None for the guest browser route. Plain HTTP on `reddit.com/*.json` is **HTTP 403** from this network (IP-blocked block page, `r.jina.ai` blocked too), so the JSON channel is opt-in via `AIR_REDDIT_PROXY` (see below); without it the chain falls through to the guest browser bridge, which reads the rendered `shreddit-post` / `shreddit-comment` DOM. Guests see a subset of a busy thread (`login_limited=true` with `visible_comment_count` vs `comment_count`), reported instead of pretending there are no more replies |
 | GitHub | `search_github` | `ok` | None (anonymous quota) |
 | V2EX | `fetch_v2ex` (2) | `ok` | None |
 | Xiaoyuzhou | `fetch_podcast` | `ok` (no pagination) | None |
@@ -130,6 +130,15 @@ The command table below is a reference for standalone CLI mode and for developer
 | Tieba (Baidu) | `search_tieba`, `fetch_tieba_post`, `fetch_tieba_comments` | `ok` (guest: search 5/5 rows with title / author / reply count; post 125-char body + 2 images; 13 root floors + 19 sub-floors) | None for search (mobile guest JSON `/mo/q/search/thread`). Post pages are HTTP 403 `百度安全验证` over plain HTTP, so detail / comments read the page's own `/c/f/pb/page_pc` in a guest browser; a busy thread is partly collapsed for guests (`login_limited=true` with `comment_count` vs `visible_post_num`), reported instead of pretending the thread has that many replies |
 
 Four channels are `needs_credential`: three are missing a config key (listed below), the fourth is the Liepin job-detail login wall in the table above.
+
+**Reddit JSON route (`AIR_REDDIT_PROXY`, optional).** Reddit answers `.json` with HTTP 403 from IPs it blocks, so `reddit_post_json` / `reddit_comments_json` only run when you point them at an egress that Reddit accepts:
+
+```bash
+export AIR_REDDIT_PROXY="http://127.0.0.1:7890"     # forward proxy (URL still targets reddit)
+export AIR_REDDIT_PROXY="https://relay.example/"    # reader/relay prefix (trailing slash)
+```
+
+With it set, the JSON channel runs first and the guest browser bridge stays as the fallback; `air doctor --action fetch_reddit_post` performs one real `.json` read. Unset, those channels report `NEED_CONFIG` (a missing config, not a missing login) and the browser route serves the request. The JSON route itself is **not verified against a live proxy on the author's machine** — see `docs/channel-status.md` §M.5.
 
 - `transcribe_video / supadata_transcript` → `SUPADATA_API_KEY` ([supadata.ai](https://supadata.ai))
 - `transcribe_video / groq_asr` → `GROQ_API_KEY` ([console.groq.com/keys](https://console.groq.com/keys))

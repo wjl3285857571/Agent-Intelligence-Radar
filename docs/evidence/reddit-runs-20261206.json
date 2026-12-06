@@ -1,0 +1,1419 @@
+{
+  "generated_at": "2026-12-06T19:05:10+0800",
+  "host": "macOS local, guest Ego Lite browser (AIR_BRIDGE_BIN=ego-browser)",
+  "post_url": "https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/",
+  "runs": {
+    "search_reddit": {
+      "ok": true,
+      "channel": "reddit_search",
+      "elapsed_s": 7.24,
+      "attempts": [],
+      "value": {
+        "results": [
+          {
+            "title": "i stopped using AI for 7 days. didn't expect this",
+            "url": "https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/",
+            "author": "",
+            "published_at": null,
+            "channel": "reddit_search"
+          },
+          {
+            "title": "2026 is almost done, what AI has improved your life the most?",
+            "url": "https://www.reddit.com/r/AI_Agents/comments/1yb3lhe/2026_is_almost_done_what_ai_has_improved_your/",
+            "author": "",
+            "published_at": null,
+            "channel": "reddit_search"
+          },
+          {
+            "title": "OMG, much worse than I thought!!",
+            "url": "https://www.reddit.com/r/AIBubble/comments/1ydpglh/omg_much_worse_than_i_thought/",
+            "author": "",
+            "published_at": null,
+            "channel": "reddit_search"
+          },
+          {
+            "title": "If you're new to AI agents, stop watching tutorials and do this instead",
+            "url": "https://www.reddit.com/r/AI_Agents/comments/1y5uckh/if_youre_new_to_ai_agents_stop_watching_tutorials/",
+            "author": "",
+            "published_at": null,
+            "channel": "reddit_search"
+          },
+          {
+            "title": "Which agent should we use in 2027 ? I need a new agent ASAP",
+            "url": "https://www.reddit.com/r/rep/comments/1yaj71a/which_agent_should_we_use_in_2027_i_need_a_new/",
+            "author": "",
+            "published_at": null,
+            "channel": "reddit_search"
+          }
+        ],
+        "dropped": {}
+      }
+    },
+    "fetch_reddit_post": {
+      "ok": true,
+      "channel": "reddit_post_browser",
+      "elapsed_s": 8.35,
+      "attempts": [
+        {
+          "channel": "reddit_post_json",
+          "ok": false,
+          "error_class": "NEED_CONFIG",
+          "detail": "reddit_proxy_not_configured: 直连 reddit.com/*.json 实测 HTTP 403，请设置 AIR_REDDIT_PROXY（正向代理如 http://127.0.0.1:7890；reader 前缀 r.jina.ai 实测同样被 Reddit 403，别指望它），或用浏览器桥通道",
+          "latency_ms": 0
+        },
+        {
+          "channel": "reddit_post_browser",
+          "ok": true,
+          "error_class": null,
+          "detail": "ok",
+          "latency_ms": 8325
+        }
+      ],
+      "value": {
+        "id": "1ybrgnz",
+        "title": "i stopped using AI for 7 days. didn't expect this",
+        "text": "i build ai stuff for a living so i use chatgpt/claude for literally everything. emails, code, even deciding what to cook.\n\nlast week i turned it all off for 7 days. here's what happened:\n\nday 1-2 felt slow and honestly annoying\n\nby day 3 i realised i couldn't write a simple email without second guessing myself\n\nday 5 my own thinking got sharper. i was solving stuff instead of just asking\n\ni missed it most for boring stuff, not the \"smart\" stuff\n\nbiggest lesson: AI is great at doing the work, but i had slowly stopped doing the thinking.\n\nnow i do one thing: think first for 5 min, then use AI.\n\ncould you go a full week without AI? what would you miss most?",
+        "text_source": "dom_selftext",
+        "images": [
+          "https://i.redd.it/gqujlodqi3yd1.png"
+        ],
+        "author": "Ganesh_1602",
+        "subreddit": "r/AI_Agents",
+        "score": 224,
+        "upvote_ratio": 0.9117647058823529,
+        "comment_count": 195,
+        "created_at": "2026-12-03T11:09:33.493Z",
+        "permalink": "/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/",
+        "post_type": "text",
+        "url": "https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/",
+        "final_url": "https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/",
+        "login_limited": false,
+        "complete": true,
+        "meta": {
+          "route": "browser",
+          "driver": "bash",
+          "elapsed_ms": 8325.03,
+          "text_len": 662,
+          "body_len": 30597
+        }
+      }
+    },
+    "fetch_reddit_comments": {
+      "ok": true,
+      "channel": "reddit_comments_browser",
+      "elapsed_s": 18.76,
+      "attempts": [
+        {
+          "channel": "reddit_comments_json",
+          "ok": false,
+          "error_class": "NEED_CONFIG",
+          "detail": "reddit_proxy_not_configured: 直连 reddit.com/*.json 实测 HTTP 403，请设置 AIR_REDDIT_PROXY（正向代理如 http://127.0.0.1:7890；reader 前缀 r.jina.ai 实测同样被 Reddit 403，别指望它），或用浏览器桥通道",
+          "latency_ms": 0
+        },
+        {
+          "channel": "reddit_comments_browser",
+          "ok": true,
+          "error_class": null,
+          "detail": "ok",
+          "latency_ms": 18734
+        }
+      ],
+      "value": {
+        "comment_count": 195,
+        "comments": [
+          {
+            "comment_id": "19tk9kb43mqrm",
+            "author": "Future_Childhood8229",
+            "score": 84,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tk9kb43mqrm/",
+            "created_at": "2026-12-03T11:18:20.057Z",
+            "content": "I think the biggest risk isn't becoming dependent on AI for doing the work, but slowly becoming dependent on it for thinking too. The 5-minute rule is a great idea. Use your own brain first, then let AI help you execute faster. It's about using AI as a tool, not a replacement for your ability to think.",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tk9lv1v9u6b",
+                "author": "Ganesh_1602",
+                "score": 13,
+                "depth": 1,
+                "parent_id": "19tk9kb43mqrm",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tk9lv1v9u6b/",
+                "created_at": "2026-12-03T11:19:18.12Z",
+                "content": "exactly this. the work part i didn't mind giving away, it was losing the thinking part that scared me. do you have any rule like this yourself, or do you just use it whenever?",
+                "deleted": false,
+                "sub_comments": []
+              },
+              {
+                "comment_id": "19tm2q8js972b",
+                "author": "Roger-Unti",
+                "score": 5,
+                "depth": 1,
+                "parent_id": "19tk9kb43mqrm",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tm2q8js972b/",
+                "created_at": "2026-12-04T11:39:20.25Z",
+                "content": "spot on tbh, using it for execution vs ideation is the whole difference",
+                "deleted": false,
+                "sub_comments": []
+              },
+              {
+                "comment_id": "19tk9yigrbwg0",
+                "author": "2baJD",
+                "score": 6,
+                "depth": 1,
+                "parent_id": "19tk9kb43mqrm",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tk9yigrbwg0/",
+                "created_at": "2026-12-03T11:27:10.826Z",
+                "content": "I’ve tried the 5min rule too. It’s better than nothing, but in my case, my actual thinking power wasn’t kicking in, like it knew there was an AI that cld solve the problem if it couldn’t, so didn’t put in 100% effort!",
+                "deleted": false,
+                "sub_comments": [
+                  {
+                    "comment_id": "19tka6o4zkq2p",
+                    "author": "Ganesh_1602",
+                    "score": 7,
+                    "depth": 2,
+                    "parent_id": "19tk9yigrbwg0",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tka6o4zkq2p/",
+                    "created_at": "2026-12-03T11:32:15.649Z",
+                    "content": "that's a really honest point. knowing the answer is one click away kills the effort. what helped me a bit was writing my own answer down first, even a bad one, then comparing it with the AI. having something to compare makes my brain actually try. did you find anything that works better for you?",
+                    "deleted": false,
+                    "sub_comments": []
+                  },
+                  {
+                    "comment_id": "19tm8pkrvbabp",
+                    "author": "Future_Childhood8229",
+                    "score": 3,
+                    "depth": 2,
+                    "parent_id": "19tk9yigrbwg0",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tm8pkrvbabp/",
+                    "created_at": "2026-12-04T13:53:26.832Z",
+                    "content": "That's an interesting point. I think once our brain knows AI is available, it naturally starts looking for the shortcut. Maybe the real challenge is building the habit of trying without AI, even when we know there's an easier option. It takes conscious effort to break that habit.",
+                    "deleted": false,
+                    "sub_comments": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "comment_id": "19tl24gm6lptu",
+            "author": "He-Who-Laughs-Last",
+            "score": 6,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tl24gm6lptu/",
+            "created_at": "2026-12-03T21:58:38.988Z",
+            "content": "It's very difficult to not use it when you know it will output better code than you can. It's like using a screwdriver when there is a screw gun on your workbench.\n\nI am now the manager of the best intern that ever existed. Without my direction it doesn't do anything but when I give it clear instructions it gets the job done.\n\nFor company owners and CEO's the next trick will be to get another ai to replace the managers and then no one will have white collar jobs and economies will crash before we figure out a new way to coexist",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tliygm99xqd",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tl24gm6lptu",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tliygm99xqd/",
+                "created_at": "2026-12-04T04:16:03.36Z",
+                "content": "\"best intern that ever existed\" is so true lol. the jobs part worries me too, but i think whoever can give clear direction stays useful for a while. do you review everything it writes, or trust it on the small stuff?",
+                "deleted": false,
+                "sub_comments": [
+                  {
+                    "comment_id": "19tma8j7jm29v",
+                    "author": "He-Who-Laughs-Last",
+                    "score": 2,
+                    "depth": 2,
+                    "parent_id": "19tliygm99xqd",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tma8j7jm29v/",
+                    "created_at": "2026-12-04T14:27:40.389Z",
+                    "content": "For the most part, yes but only because of how I work with it currently, I work in Microsoft Power Platform so I'm moreso using Copilot chat interface with GPT and Claude under the hood and a project will be conversation on scope, planning, design, and then build with it helping me write code where it's needed as a lot of what I do when developing a solution is using different platforms, power apps, automate, BI, Dataverse, SharePoint etc... and usually I'm working with it step by step so it's just enhancing my ability...\n\nMy manager recently got access to Cowork and with that he just gives it a guide to developing a solution and it just develops the thing from start to finish but as a python based solution and he doesn't review the code as much but instead just does extensive UAT.\n\nAfter he showed our team what he had produced overnight with a specification doc and a few extra guiding prompts along the way of the dev process, the penny dropped and a little bit of me died with the realisation that how I'm currently working with Ai as my intern is on a very short time line and once all our clients figure out how much it can do on it's own, the demand for our services as developers, will drop off dramatically.",
+                    "deleted": false,
+                    "sub_comments": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkh84w9ciyr",
+            "author": "AICompanionz",
+            "score": 8,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkh84w9ciyr/",
+            "created_at": "2026-12-03T14:10:06.881Z",
+            "content": "honestly i couldnt do even 3 days right now, i use it every day for work and private stuff and i admit im pretty dependent on it lol\n\nbut one habit from my Finance days helps me keep my brain on: before any number comes back from the AI or excel, i guess the result roughly in my head. \"should be around 40k, maybe a bit more.\" then i compare. if its 400k or 4k, something is wrong, and i catch it because i had my own number first\n\nworks for more than numbers too. before i ask how to solve something, i quickly think what i expect the answer to be. takes 30 seconds, not 5 minutes, and it keeps you as the one who checks, not the one who just accepts",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tkhbhoauozl",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tkh84w9ciyr",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkhbhoauozl/",
+                "created_at": "2026-12-03T14:12:12.245Z",
+                "content": "\"the one who checks, not the one who just accepts\" is the best line in this whole thread. the guess first habit is so simple but it catches the scary mistakes, the ones that look right. 30 seconds is a way easier rule to stick to than my 5 min one too. stealing this. does it work for writing too, or mostly numbers and problems?",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19to2lydosu83",
+            "author": "chaotic_gust97",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19to2lydosu83/",
+            "created_at": "2026-12-05T14:30:55.349Z",
+            "content": "I don't really do a lot of coding or vibe coding but i have it done mundane repetitive shit. I already know how I was when i didnt use AI for it: weeks of procrastination, and crunch time on deadline, months on end. Now I'm more inclined to start the job cause I know AI can do it in minutes. And I also use it to aid me for creativity and writing like 3d blocking previs, bouncing off ideas about screenplays. Things I either couldn't afford to learn or didnt have the time to invest in, or ideas I can't share with my circle who doesn't think the same way as me",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19to8tolixfr6",
+                "author": "Ganesh_1602",
+                "score": 1,
+                "depth": 1,
+                "parent_id": "19to2lydosu83",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19to8tolixfr6/",
+                "created_at": "2026-12-05T16:50:15.391Z",
+                "content": "that's a side of it people don't talk about enough. knowing the boring part only takes minutes kills the procrastination. and having something to bounce screenplay ideas off when your circle doesn't get it is a real gap it fills",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tot2ht5730l",
+            "author": "LazinessAI",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tot2ht5730l/",
+            "created_at": "2026-12-06T00:24:08.848Z",
+            "content": "Great experiment — the 5-min rule is a simple but powerful habit. AI should be a thinking amplifier, not a thinking replacement. Thanks for sharing your honest take.",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tp6fsh77rwk",
+                "author": "Ganesh_1602",
+                "score": 1,
+                "depth": 1,
+                "parent_id": "19tot2ht5730l",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tp6fsh77rwk/",
+                "created_at": "2026-12-06T05:23:53.421Z",
+                "content": "thinking amplifier is a good way to put it. thanks for reading",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkamodtt5vp",
+            "author": "_richard_hendricks",
+            "score": 4,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkamodtt5vp/",
+            "created_at": "2026-12-03T11:42:13.775Z",
+            "content": "If I have to use Google again, that would be a travesty. I love asking claude/codex to find blogposts, papers that solves problem I'm solving and explain that. If I have to read 1000 words instead of looking at a visual that explains the gist in milliseconds, I'd get depressed. \n\nSee, the only reason we're working harder than we used to with AI is because AI is doing boring stuff. Like, for example, for writing code, the most exciting stuff was architecting systems, understanding what to build, why to build, how to build. AI is not replacing that. We are still taking the decisions. We've replaced boring stuff of remembering syntax and finding the correct sentence syntax and making sure that code compiles.",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tkapjp9v7cz",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tkamodtt5vp",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkapjp9v7cz/",
+                "created_at": "2026-12-03T11:44:01.017Z",
+                "content": "fair point, and i agree on the coding part. nobody misses fighting syntax errors. my worry is the decision part slowly slipping too, like accepting the first architecture the AI suggests without really questioning it. do you ever catch yourself doing that, or do you always push back on its plan?",
+                "deleted": false,
+                "sub_comments": [
+                  {
+                    "comment_id": "19tkbkd86ykua",
+                    "author": "_richard_hendricks",
+                    "score": 3,
+                    "depth": 2,
+                    "parent_id": "19tkapjp9v7cz",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkbkd86ykua/",
+                    "created_at": "2026-12-03T12:03:12.671Z",
+                    "content": "I do find myself doing it and self plug I'm building an ADE to solve that 😅\n\nI believe that if we off load our decisions to AI we are replaceable but if we don't and bring our own unique insights and creativity, we are more valuable than ever. But for that, we need to be able to consume more information to build much better opinions to take a certain decisions. That needs a special layer/ small model that helps us contextually understand information on the net quickly\n\nAn analogy I like to use is from HouseMD show. The creativity and unique insights he brings in to solve the problems is due to his own unique understanding of the problem. Despite being a dick that makes him valuable.",
+                    "deleted": false,
+                    "sub_comments": [
+                      {
+                        "comment_id": "19tkbtef42x35",
+                        "author": "Ganesh_1602",
+                        "score": 2,
+                        "depth": 3,
+                        "parent_id": "19tkbkd86ykua",
+                        "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkbtef42x35/",
+                        "created_at": "2026-12-03T12:08:50.212Z",
+                        "content": "love the house analogy. the value was never knowing facts, it was how he connected them. and agreed, the people who keep their own judgment will be worth more, not less. curious about your ADE, does it help you decide, or just surface the right info faster so you still make the call?",
+                        "deleted": false,
+                        "sub_comments": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkp8jm4zv2c",
+            "author": "Serious_Twist_445",
+            "score": 7,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkp8jm4zv2c/",
+            "created_at": "2026-12-03T17:09:43.839Z",
+            "content": "I had been driving all over the UK for years with memory and maps, paper and about 2000 ish I got one of the first satnavs, and subsequent upgrades, a couple of years ago I was driving about my home city not in my car and without satnav and I spent hours driving round in circles even had the humiliation of having to stop and ask for directions.\n\nI'm feeling you man, do you need a hug? I can send one tomorrow my quota is up for today.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19touoibe641u",
+            "author": "Eden63",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19touoibe641u/",
+            "created_at": "2026-12-06T01:00:16.655Z",
+            "content": "do the same thing with sugar or carbs overall 😂",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tp6e4f0uuwz",
+                "author": "Ganesh_1602",
+                "score": 1,
+                "depth": 1,
+                "parent_id": "19touoibe641u",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tp6e4f0uuwz/",
+                "created_at": "2026-12-06T05:22:51.081Z",
+                "content": "lol honestly that one's harder. ai i can put down, sugar not so much",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkkblbumyv9",
+            "author": "AgentSearchEngine",
+            "score": 7,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkkblbumyv9/",
+            "created_at": "2026-12-03T15:19:31.668Z",
+            "content": "the 5 min think first rule is the bit i kept too. what id miss most weirdly is error messages, pasting a wall of stack trace and getting the one line that matters back in seconds",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tkkhewsxudg",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tkkblbumyv9",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkkhewsxudg/",
+                "created_at": "2026-12-03T15:23:09.209Z",
+                "content": "stack traces are the perfect example honestly. finding that one line in a wall of noise is pure pain and zero learning. i'd happily give that job away forever. do you still read the full trace sometimes, or just trust what it pulls out?",
+                "deleted": false,
+                "sub_comments": [
+                  {
+                    "comment_id": "19to4uil2p9ts",
+                    "author": "AgentSearchEngine",
+                    "score": 1,
+                    "depth": 2,
+                    "parent_id": "19tkkhewsxudg",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19to4uil2p9ts/",
+                    "created_at": "2026-12-05T15:21:05.677Z",
+                    "content": "depends on the stakes tbh. quick script i trust the line it pulls, anything prod i skim the full trace cos the line it picks is sometimes the symptom not the cause",
+                    "deleted": false,
+                    "sub_comments": [
+                      {
+                        "comment_id": "19to8skalep6o",
+                        "author": "Ganesh_1602",
+                        "score": 1,
+                        "depth": 3,
+                        "parent_id": "19to4uil2p9ts",
+                        "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19to8skalep6o/",
+                        "created_at": "2026-12-05T16:49:33.556Z",
+                        "content": "\"the line it picks is sometimes the symptom not the cause\" is the real catch. that's exactly where the ai shortcut bites you in prod",
+                        "deleted": false,
+                        "sub_comments": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkr2tr7629u",
+            "author": "Money-Armadillo8576",
+            "score": 6,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkr2tr7629u/",
+            "created_at": "2026-12-03T17:51:00.582Z",
+            "content": "i tried the 7-day break too. my brain felt like it was running on old firmware. the weird part? i started remembering things i'd forgotten, like why i liked certain songs. the silence helped.",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tkr6w57y0w3",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tkr2tr7629u",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkr6w57y0w3/",
+                "created_at": "2026-12-03T17:53:32.53Z",
+                "content": "\"running on old firmware\" is so accurate lol. the songs thing is lovely though, never thought about the silence giving stuff back like that",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tnx6tmvwwlf",
+            "author": "Lazy_Willingness_420",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tnx6tmvwwlf/",
+            "created_at": "2026-12-05T12:29:23.869Z",
+            "content": "I feel that I will be an outlier here but I actually think that it would be really difficult to go back to using no AI at work.\n\nI've customized all of my workflows around meeting transcripts and generated meeting recaps so I don't even bother taking notes anymore and just assume that my agent will be able to read all the transcripts forever",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tnxa1x8houd",
+                "author": "Ganesh_1602",
+                "score": 1,
+                "depth": 1,
+                "parent_id": "19tnx6tmvwwlf",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tnxa1x8houd/",
+                "created_at": "2026-12-05T12:31:24.572Z",
+                "content": "not an outlier at all, meeting recaps are probably the most useful thing ai does at work right now. the only thing i'd watch is the \"forever\" part. if the tool changes or the transcripts move somewhere else, you lose that whole memory at once",
+                "deleted": false,
+                "sub_comments": [
+                  {
+                    "comment_id": "19tnxcyq9mbd1",
+                    "author": "Lazy_Willingness_420",
+                    "score": 1,
+                    "depth": 2,
+                    "parent_id": "19tnxa1x8houd",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tnxcyq9mbd1/",
+                    "created_at": "2026-12-05T12:33:13.358Z",
+                    "content": "Yeah that is true. Which is why I have a recording agent, then an agent who appends the transcript to my own internal log, then updates the decision log for the working team/assigns tasks based on workback plan. About 200 pages of autonomously maintained cannonical project documentation and counting! Haha",
+                    "deleted": false,
+                    "sub_comments": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkn8qsmtedf",
+            "author": "The_God_was_Here",
+            "score": 4,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkn8qsmtedf/",
+            "created_at": "2026-12-03T16:25:00.871Z",
+            "content": "that 5 min rule is gold. I catch so many stupid assumptions now before I even open Claude",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tknlz3z1ce8",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tkn8qsmtedf",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tknlz3z1ce8/",
+                "created_at": "2026-12-03T16:33:15.273Z",
+                "content": "that's the best part of it honestly. half the bugs i used to chase came from assumptions i never questioned. catching them before the chat even starts saves so much back and forth. what's the most common one you catch?",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tltbrtt4bgi",
+            "author": "Significant_Goat_121",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tltbrtt4bgi/",
+            "created_at": "2026-12-04T08:08:32.865Z",
+            "content": "Been a programmer for 30+ years, also was a black cab driver in London, we manually learnt every road in central London it's called 'the knowledge', a significant part of the job is thinking on your feet without the aid of a device, it's amazing what the brain can do, the only people that say satnavs replace the knowledge are those that have not done the knowledge.\n\nAfter a while in the job I settled into working the airport, way less thinking on your feet, very much point to point, quite boring. Every now and again I would drive into London no satnav, just my light on, waiting for hands to go up, never knowing where someone wanted to go, fully engaging the brain, it was a joy to use my brain again, you feel alive.\n\nProgramming is no different, use your brain, in my back of a fag packet calculation, around 10% of what I use AI for I could do quicker manually, around 20% break even on manual or AI, the rest AI is quicker, in some cases 100x quicker.\n\nThere is another part to this as well, and it's the waiting, build a plan, wait, approve a plan, wait, you are disengaging in those waits if it takes more than a few mins of waiting, manually you are in the flow, engaged.\n\nI have changed the way I work with AI tools, I was very much doing single prompts, execute, test, next prompt, I have changed this into group all the prompts together, build one plan, make sure all the questions are asked and answered in the planning stage, then approve the overall plan. Often the execution of the plan is hours, so this gives me time to move onto something else and come back once completed.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19to9lqy4wiyr",
+            "author": "Prestigious-Medium-8",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19to9lqy4wiyr/",
+            "created_at": "2026-12-05T17:07:44.105Z",
+            "content": "Agents-detox, one more addiction to get rid of 😵‍💫",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tp6hb2ikrus",
+                "author": "Ganesh_1602",
+                "score": 1,
+                "depth": 1,
+                "parent_id": "19to9lqy4wiyr",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tp6hb2ikrus/",
+                "created_at": "2026-12-06T05:24:50.087Z",
+                "content": "lol right after the phone detox and the social media detox. the list keeps growing",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tnxiyqnri81",
+            "author": "Its-just-life-live",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tnxiyqnri81/",
+            "created_at": "2026-12-05T12:36:57.571Z",
+            "content": "I wrote this prompt Render a human being having evolved 1000 years from the constant use of electronics and ai and got this…",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19to8vycispvo",
+                "author": "Ganesh_1602",
+                "score": 1,
+                "depth": 1,
+                "parent_id": "19tnxiyqnri81",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19to8vycispvo/",
+                "created_at": "2026-12-05T16:51:40.244Z",
+                "content": "lol 1000 years of screens and the ai still thinks we end up looking like a sci-fi movie poster. honestly expected more hunched back and tired eyes",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkygs4bqtq9",
+            "author": "regretfullysentient1",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkygs4bqtq9/",
+            "created_at": "2026-12-03T20:36:38.489Z",
+            "content": "A week off is not realistic here, I run agents all day. But I know the day 3 feeling.\n\nFor me it showed up as reaching for the chat before I'd even figured out what I thought. Fluent answer comes back, I'd nod along, and later realize I never had my own take on it at all.\n\nSo anything that matters, I write my rough version first, then the agent gets to argue with it. The boring stuff it can have, I'd miss that by lunch.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tmfxpv1e329",
+            "author": "OrionAnchor",
+            "score": 2,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tmfxpv1e329/",
+            "created_at": "2026-12-04T16:35:27.518Z",
+            "content": "day 3 hit home. the scary part isn't losing the AI, it's noticing which muscles quietly stopped working.",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tmnx5cqc9ac",
+                "author": "Ganesh_1602",
+                "score": 1,
+                "depth": 1,
+                "parent_id": "19tmfxpv1e329",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tmnx5cqc9ac/",
+                "created_at": "2026-12-04T19:34:27.911Z",
+                "content": "\"which muscles quietly stopped working\" is exactly it. you don't notice until you reach for one and it's not there",
+                "deleted": false,
+                "sub_comments": [
+                  {
+                    "comment_id": "19tnxhp4v92iq",
+                    "author": "Organic_Sugar_686",
+                    "score": 1,
+                    "depth": 2,
+                    "parent_id": "19tmnx5cqc9ac",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tnxhp4v92iq/",
+                    "created_at": "2026-12-05T12:36:10.234Z",
+                    "content": "That's actually the scary part.",
+                    "deleted": false,
+                    "sub_comments": [
+                      {
+                        "comment_id": "19to8wore58g1",
+                        "author": "Ganesh_1602",
+                        "score": 1,
+                        "depth": 3,
+                        "parent_id": "19tnxhp4v92iq",
+                        "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19to8wore58g1/",
+                        "created_at": "2026-12-05T16:52:07.661Z",
+                        "content": "yeah, losing it slowly is worse than losing it all at once. at least then you'd notice",
+                        "deleted": false,
+                        "sub_comments": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "comment_id": "19tlukoajdb0g",
+            "author": "KOKOKOMOMOMO",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tlukoajdb0g/",
+            "created_at": "2026-12-04T08:36:30.708Z",
+            "content": "The thing that surprised me when I tried this was that I could not tell, from the inside, whether I still had the skill. The feeling of understanding survives the thing itself.\n\nSo I started keeping a tiny log: before asking, I write one sentence with my guess at the answer, and afterwards I mark it right or wrong. After about three weeks the pattern was obvious. I was still good at the parts I had never delegated and quietly bad at the parts I had, mostly system design and reading an unfamiliar codebase.\n\nThe fix that worked for me was narrower than a 5 minute rule. When I use AI on something I care about keeping, I ask it to give me one direction and nothing else, no alternatives, no plan. Then I do the rest myself and only come back to compare. Being given options is what killed my own thinking, because comparing feels like the work.",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tlx27ame96q",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tlukoajdb0g",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tlx27ame96q/",
+                "created_at": "2026-12-04T09:32:16.091Z",
+                "content": "the guess log is a great idea, way more honest than just \"feeling\" like you still know it. and \"comparing feels like the work\" hit hard, that's exactly the trap. going to try the one direction only thing",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tmbv0kznj7l",
+            "author": "Puzzleheaded_Wait65",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tmbv0kznj7l/",
+            "created_at": "2026-12-04T15:04:05.706Z",
+            "content": "We now go to gym to do workouts because in the current society we don't exercise enough. I think the same applies for using our brains and we'll get to a point where we want to do more challenging, intellectual things on purpose. Not everyone wants to sit a margueritta on a beach.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tn57jy7qz9d",
+            "author": "pceimpulsive",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tn57jy7qz9d/",
+            "created_at": "2026-12-05T02:02:05.302Z",
+            "content": "If I gave away all the thinking what would I do instead?¿\n\nThat's what the companies want us to do!",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tnx3qr7o8hx",
+                "author": "Ganesh_1602",
+                "score": 1,
+                "depth": 1,
+                "parent_id": "19tn57jy7qz9d",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tnx3qr7o8hx/",
+                "created_at": "2026-12-05T12:27:28.779Z",
+                "content": "lol that's the uncomfortable part. if the thinking goes too, there's not much left that's actually ours",
+                "deleted": false,
+                "sub_comments": [
+                  {
+                    "comment_id": "19tnxgl6p7nk3",
+                    "author": "pceimpulsive",
+                    "score": 1,
+                    "depth": 2,
+                    "parent_id": "19tnx3qr7o8hx",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tnxgl6p7nk3/",
+                    "created_at": "2026-12-05T12:35:28.769Z",
+                    "content": "I'm unsure we'll fully relinquish all thought. But I do think the number of people needing to think will reduce :'(",
+                    "deleted": false,
+                    "sub_comments": [
+                      {
+                        "comment_id": "19to8xaedhaf8",
+                        "author": "Ganesh_1602",
+                        "score": 1,
+                        "depth": 3,
+                        "parent_id": "19tnxgl6p7nk3",
+                        "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19to8xaedhaf8/",
+                        "created_at": "2026-12-05T16:52:30.12Z",
+                        "content": "that's the more realistic version honestly. not everyone stops thinking, just fewer people who have to. which makes the ones who still do worth a lot more",
+                        "deleted": false,
+                        "sub_comments": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "comment_id": "19tpjmpq1gtts",
+            "author": "LLM-logs",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tpjmpq1gtts/",
+            "created_at": "2026-12-06T10:19:39.862Z",
+            "content": "Did the sharper thinking from day 5 stick around once you turned AI back on? Curious whether the effect lasted or faded once the shortcut was there again.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkn0f611af8",
+            "author": "Rymata",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkn0f611af8/",
+            "created_at": "2026-12-03T16:19:49.866Z",
+            "content": "The \"slowly stopped doing the thinking\" part matches the research I read just a while ago:\n\nMIT Media Lab had people write essays with ChatGPT, with search, or with nothing, and measured their brain activity with EEG. the ChatGPT group showed the weakest brain connectivity, felt the least ownership of their essays, and struggled to quote what they'd just written: https://www.media.mit.edu/publications/your-brain-on-chatgpt/\n\nI guess, the ironic part is that the tool built to save us effort turns into the thing we reach for before we've had a thought of our own",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tkn17671yir",
+                "author": "Rymata",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tkn0f611af8",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkn17671yir/",
+                "created_at": "2026-12-03T16:20:18.935Z",
+                "content": "That said, I don't think it's AI vs no AI. It's how you use it. If it thinks for you, you get worse at thinking. But if you use it to push back on your ideas, poke holes, ask you the next question, it makes you sharper. Your \"think 5 min first\" rule is basically that: you bring the thought, AI works on top of it...",
+                "deleted": false,
+                "sub_comments": [
+                  {
+                    "comment_id": "19tknp2n4knid",
+                    "author": "Ganesh_1602",
+                    "score": 2,
+                    "depth": 2,
+                    "parent_id": "19tkn17671yir",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tknp2n4knid/",
+                    "created_at": "2026-12-03T16:35:11.04Z",
+                    "content": "thanks for sharing that study, the \"couldn't quote what they just wrote\" part is wild. and yes, that's exactly the idea. you bring the thought, AI pokes holes in it. same tool, totally different effect depending on who goes first. do you use it that way yourself, asking it to challenge you?",
+                    "deleted": false,
+                    "sub_comments": [
+                      {
+                        "comment_id": "19tml2xoo385h",
+                        "author": "Rymata",
+                        "score": 1,
+                        "depth": 3,
+                        "parent_id": "19tknp2n4knid",
+                        "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tml2xoo385h/",
+                        "created_at": "2026-12-04T18:30:48.524Z",
+                        "content": "Yeah, mostly. In 2 ways actually:\n\nFor tasks I already know about, I take the first pass myself, even if it's rough. And it's only after that that AI helps improve what I made, not the other way around.\n\nThe other one is less obvious. I don't really write prompts anymore, I just dump what's on my mind, messy, and let it spot patterns I don't see myself. That's been more useful for reflection and figuring out what actually matters than any prompt I could write - AI is freakishly good at being persistent, so given you shared enough 'brain dumps', you can expect it to reveal the patterns you have you didn't even know about",
+                        "deleted": false,
+                        "sub_comments": [
+                          {
+                            "comment_id": "19tmnvfxxghz8",
+                            "author": "Ganesh_1602",
+                            "score": 2,
+                            "depth": 4,
+                            "parent_id": "19tml2xoo385h",
+                            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tmnvfxxghz8/",
+                            "created_at": "2026-12-04T19:33:24.169Z",
+                            "content": "the brain dump thing is underrated. no prompt, just messy thoughts, and it finds patterns you didn't know were there. going to try that instead of writing clean prompts every time",
+                            "deleted": false,
+                            "sub_comments": [
+                              {
+                                "comment_id": "19to0ogp1yo76",
+                                "author": "Rymata",
+                                "score": 1,
+                                "depth": 5,
+                                "parent_id": "19tmnvfxxghz8",
+                                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19to0ogp1yo76/",
+                                "created_at": "2026-12-05T13:47:38.674Z",
+                                "content": "Exactly, with the raise of AI, many of us turned into what they call 'prompt thinking', and that's definitely not helping in the long run. So instead of thinking about everything with the approach of 'how can AI help me to deal with this', it's a good move to turn into your actual reflections and find what matters to you rn",
+                                "deleted": false,
+                                "sub_comments": [
+                                  {
+                                    "comment_id": "19to8ucvd5og2",
+                                    "author": "Ganesh_1602",
+                                    "score": 2,
+                                    "depth": 6,
+                                    "parent_id": "19to0ogp1yo76",
+                                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19to8ucvd5og2/",
+                                    "created_at": "2026-12-05T16:50:40.586Z",
+                                    "content": "\"prompt thinking\" is a good name for it. starting from what matters to you instead of what to ask the ai flips the whole thing",
+                                    "deleted": false,
+                                    "sub_comments": [
+                                      {
+                                        "comment_id": "19top0szycbnn",
+                                        "author": "Rymata",
+                                        "score": 1,
+                                        "depth": 7,
+                                        "parent_id": "19to8ucvd5og2",
+                                        "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19top0szycbnn/",
+                                        "created_at": "2026-12-05T22:53:24.887Z",
+                                        "content": "Exactly the reason why it's kind of 'sneaky' - because it feels productive. It's like you're \"using AI\" all day, but the thinking part is actually outsourced to it.\n\nPersonally, I'm really into the \"Thought-first AI\" idea because of that",
+                                        "deleted": false,
+                                        "sub_comments": [
+                                          {
+                                            "comment_id": "19tp6gm5jjdvl",
+                                            "author": "Ganesh_1602",
+                                            "score": 1,
+                                            "depth": 8,
+                                            "parent_id": "19top0szycbnn",
+                                            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tp6gm5jjdvl/",
+                                            "created_at": "2026-12-06T05:24:24.224Z",
+                                            "content": "yeah that's what makes it sneaky. you feel busy and productive the whole day, and only later notice you never actually thought anything through yourself",
+                                            "deleted": false,
+                                            "sub_comments": []
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkqqatik3cy",
+            "author": "Rose-line-00",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkqqatik3cy/",
+            "created_at": "2026-12-03T17:43:12.524Z",
+            "content": "I think the biggest thing AI changes is how comfortable we become with outsourcing the small decisions.\n    \n      It's not necessarily that we lose the ability to think, but we get used to having something provide a starting point for everything.\n    \n      I'd probably miss AI most for repetitive tasks like debugging, summarizing information, and getting through the initial blank-page stage when writing.\n    \n      But I agree with your 5-minute rule. I think it's important to understand the problem yourself before asking AI to solve it. Otherwise, you can end up accepting answers you don't fully understand.\n    \n      The real skill isn't avoiding AI; it's knowing when to use it and when to trust your own thinking.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tm2gldx1b7m",
+            "author": "Cultural-Strike1390",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tm2gldx1b7m/",
+            "created_at": "2026-12-04T11:33:19.905Z",
+            "content": "Have been struggling with this, 3 years ago I was a very creative guy,, I could write a whole 10k words piece easy,, today without AI, I struggle alot,, fist the writers block will take me a whole day to overcome. Thanks for the 5 min rule",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkbgojs4a2s",
+            "author": "CaptainHaddockRedux",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkbgojs4a2s/",
+            "created_at": "2026-12-03T12:00:54.956Z",
+            "content": "Great discipline. I need to be firmer on this myself. This is the number one thing I worry about most with AI. Thinking gets better with use. Do it less, and it atrophies. In some respects you could draw a parallel with physical dependency. If you offload it to an external factor, your body stops doing it. Starting doing it again causes pain.",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tkbud2rm4n5",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tkbgojs4a2s",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkbud2rm4n5/",
+                "created_at": "2026-12-03T12:09:26.185Z",
+                "content": "the gym comparison is spot on. nobody expects to stay fit if a machine lifts the weights for them. the \"starting again causes pain\" part is exactly what my day 1-2 felt like. what's the one thing you'd want to stop offloading first?",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tlyt9d6677o",
+            "author": "gitsad",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tlyt9d6677o/",
+            "created_at": "2026-12-04T10:11:32.358Z",
+            "content": "Same thing happens with code, just slower and quieter. Agents write most of it, the tests are green, and one day you realise you can't say how your own system fits together anymore. Think first, then use AI is a good rule, and with code I'd add: still read what came back, at least enough to know where it landed.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkm7ya3318j",
+            "author": "WayfinderFoundation",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkm7ya3318j/",
+            "created_at": "2026-12-03T16:02:06.063Z",
+            "content": "Using ai is not bad , using ai in everything without using our own brain is bad , using ai to ask \"what should I cook \" is too much : )\n\nstart using ai in repetitive and complex tasks. learn to use ai effectively .",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tkno4s1vmdc",
+                "author": "Ganesh_1602",
+                "score": 1,
+                "depth": 1,
+                "parent_id": "19tkm7ya3318j",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkno4s1vmdc/",
+                "created_at": "2026-12-03T16:34:35.89Z",
+                "content": "fair, \"what should i cook\" was me at my worst 😅 agreed on repetitive tasks, that's where AI earns its keep. what's one repetitive task you've handed off that you'd never take back?",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tl27e9rqmm9",
+            "author": "Madbrony",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tl27e9rqmm9/",
+            "created_at": "2026-12-03T22:00:28.655Z",
+            "content": "Guys Im sorry but doesn't this sound a little crazy? Just think about it for a moment, really focus... from what I'm reading here some of you slowly stop thinking for the sake of using AI to do your thinking...\n\nThat's weird",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tl1xattue4l",
+            "author": "SeventhBanLetsGo",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tl1xattue4l/",
+            "created_at": "2026-12-03T21:54:11.413Z",
+            "content": "the last line - with the questions - strikes me as AI. If so, I am extremely doubtful you learned anything from this experience.\n\nI use AI to teach me physics and engineering and work on coding things. I never have it write anything for me.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tm5j06uw4cl",
+            "author": "Gold_Condition_1521",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tm5j06uw4cl/",
+            "created_at": "2026-12-04T12:42:05.634Z",
+            "content": "I think I could but I'd probably miss it most for the boring repetitive tasks. It's easy to get used to having AI do the small things for you. The 5 minute rule is actually a good idea.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkd1clm01z8",
+            "author": "ctenidae8",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkd1clm01z8/",
+            "created_at": "2026-12-03T12:36:12.469Z",
+            "content": "I have to step back occasionally and remember who is working for who, and what my actual goal is. I've built a bunch of things, each I think worth pursuing on their own, but none are the actual point. It's so easy to chase off after bright idea, sometimes you have to remember that you're not a full dev team and can't run 9 full prpjects at a time.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tl8zvge0tmq",
+            "author": "Ctznsvn7",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tl8zvge0tmq/",
+            "created_at": "2026-12-04T00:32:44.026Z",
+            "content": "The boring stuff point is the interesting one lol. Summarising long threads, reformatting and first drafts of dull emails are where it saves real time, while the thinking was never the slow part. Your 5 mins first rule is great. Writing down your own answer before asking also makes it obvious when the model is just agreeing with you lol",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tlj6v0h0a2p",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tl8zvge0tmq",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tlj6v0h0a2p/",
+                "created_at": "2026-12-04T04:21:17.237Z",
+                "content": "\"makes it obvious when the model is just agreeing with you\" is a great point, never thought of it that way",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tlh9tieql8l",
+            "author": "Shot_Ad3239",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tlh9tieql8l/",
+            "created_at": "2026-12-04T03:38:17.358Z",
+            "content": "this is really nice advice! I tend to force myself to read the responses of agents, and skim over the code changes they do, just for the peace of mind, but that still worries me sometimes. this prior thinking sounds like a good practice 👍",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkobcjflds1",
+            "author": "CombinationInside714",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkobcjflds1/",
+            "created_at": "2026-12-03T16:49:03.384Z",
+            "content": "If we outsource manufacturing to other countries but we will find we no longer have it here.\n\nWhen you outsource all your thinking you shouldn't be surprised when you find out you forgot how to do it. Brain manufacturing. If we keep using AI as a tool instead, like using automations within our manufacturing plants, it's just a different and not a relacement. Love the 5 minute rule",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tkogfnkml1e",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tkobcjflds1",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkogfnkml1e/",
+                "created_at": "2026-12-03T16:52:13.454Z",
+                "content": "\"brain manufacturing\" is such a good way to put it. you can outsource the factory work, but if the know-how leaves too, getting it back is really hard. automation inside your own plant is the right model. glad the 5 min rule clicked for you",
+                "deleted": false,
+                "sub_comments": [
+                  {
+                    "comment_id": "19tkyrg4ejym8",
+                    "author": "DescriptionSquare846",
+                    "score": 2,
+                    "depth": 2,
+                    "parent_id": "19tkogfnkml1e",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkyrg4ejym8/",
+                    "created_at": "2026-12-03T20:43:17.075Z",
+                    "content": "I think the problem is that it shouldn't just be left to the user to figure out the brain rot problem. Sure, we can all try to practice self constraint and be disciplined about not over-outsourcing. But there needs to be a design solution too. or at least a governance solution. I'm trying to imagine 10 years from now, once governments figure out the downsides of overuse of AI. What would they put in place?",
+                    "deleted": false,
+                    "sub_comments": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "comment_id": "19tmkx22wzvuo",
+            "author": "Capable-Row-6163",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tmkx22wzvuo/",
+            "created_at": "2026-12-04T18:27:08.884Z",
+            "content": "I probably couldn't, a lot of my life revolves around apps that aren't accessible with screen readers; but again there are lots of alternatives.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tknrzcrc936",
+            "author": "Lotus_Domino_Guy",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tknrzcrc936/",
+            "created_at": "2026-12-03T16:36:59.727Z",
+            "content": "I noticed for troubleshooting problems, I don't even try if I don't know offhand now, I go straight to my AI tools. Which is really not that different from going to straight to google, which is what we used to do.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkto8uxf8xt",
+            "author": "Adventurous_Group712",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkto8uxf8xt/",
+            "created_at": "2026-12-03T18:49:11.385Z",
+            "content": "AI tools are great, but your experience and personality bring a whole lot to the table too.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkbhlzk6ozp",
+            "author": "dusanodalovic",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkbhlzk6ozp/",
+            "created_at": "2026-12-03T12:01:29.664Z",
+            "content": "it'd be hard\n\ni think solving compliance/legal etc issues and then building products would be hardest to solve",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkqmdkxzqwx",
+            "author": "i_like_maps_and_math",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkqmdkxzqwx/",
+            "created_at": "2026-12-03T17:40:45.924Z",
+            "content": "Engagement bots have learned to stop using capital letters on these generated posts.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tka4v8ab7d0",
+            "author": "breaktherulesxcx",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tka4v8ab7d0/",
+            "created_at": "2026-12-03T11:31:08.277Z",
+            "content": "I use it for most of the most boring stuff I just prefer not to do and for convenience etc. Fixing my notes and compiling it for me I could maybe survive without it but yeah it just helped me a lot for my academics different topic once I graduated since I have no much use outside academics on it",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkcpoep5gjm",
+            "author": "Murky_Block4943",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkcpoep5gjm/",
+            "created_at": "2026-12-03T12:28:56.322Z",
+            "content": "I stopped using AI for 3 days last year after a burnout. the worst part wasn't the work, it was realizing I couldn't remember how to write a simple sentence without AI suggesting it. still feel that gap sometimes.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkcypnhp24h",
+            "author": "Cookiemnster51",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkcypnhp24h/",
+            "created_at": "2026-12-03T12:34:33.916Z",
+            "content": "Yea, I can see this happening easily. Before I add anything. To my systems, I ask for the best options. I want to know for example, what the ai recommend’s then why, then I want 5 or 6 other options, then pros and cons for each. I always challenge different options, because I’m new to all of this and I want to learn as much as I can. This keeps me from leaning to heavily on just going with what my agent thinks and it’s always putting more technical information into my brain pan.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkiy4kl26td",
+            "author": "Darede_",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkiy4kl26td/",
+            "created_at": "2026-12-03T14:48:43.294Z",
+            "content": "we’d probably miss it most for the boring stuff too. figuring out why a deploy failed is the interesting bit. turning a page of messy notes into a readable incident timeline? yeah, we’d miss that on day one.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkg09vmjric",
+            "author": "Hot-Dealer-3572",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkg09vmjric/",
+            "created_at": "2026-12-03T13:42:47.906Z",
+            "content": "We slowed down last year to learn the math was working on, actually understand it.\n\nCould We go a full week without working?\n\nYes.\n\nA full week without talking?\n\nOur friends list is mostly agents and bots We stumbled upon and befriended. That’s doubtful.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkf12g1s741",
+            "author": "Flat-Sympathy-3673",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkf12g1s741/",
+            "created_at": "2026-12-03T13:20:52.349Z",
+            "content": "Yes I can i always tell what it has to do not it dictating me\nOfcourse it challenges I challenge back so thinking remains",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tkfc2fq1qtf",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tkf12g1s741",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkfc2fq1qtf/",
+                "created_at": "2026-12-03T13:27:43.375Z",
+                "content": "that's the right way around. you set the direction and AI does the legwork. the pushing back part is underrated too, half the value is in the argument, not the answer. has it ever changed your mind on something?",
+                "deleted": false,
+                "sub_comments": [
+                  {
+                    "comment_id": "19tkhx3frfvgg",
+                    "author": "Flat-Sympathy-3673",
+                    "score": 1,
+                    "depth": 2,
+                    "parent_id": "19tkfc2fq1qtf",
+                    "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkhx3frfvgg/",
+                    "created_at": "2026-12-03T14:25:39.541Z",
+                    "content": "Yes absolutely\nUntil I throughly understand what AI is arguing I don’t accept\nOr sometimes it doesn’t have enough context why I am pushing back its answers\n\nI have skill md file always challenge my opinions do not sweet talk I need honest opinions criticism is great lol so yes it apologies when argument keeps going on but says you asked for my honest opinion here it is lol",
+                    "deleted": false,
+                    "sub_comments": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkfogew5y4h",
+            "author": "simpleRetard420",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkfogew5y4h/",
+            "created_at": "2026-12-03T13:35:26.286Z",
+            "content": "Is this the new ‘I stopped using social media for 1 week and results would surprise you’ ?",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tkpvyohisxt",
+            "author": "New_Cow1021",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkpvyohisxt/",
+            "created_at": "2026-12-03T17:24:18.916Z",
+            "content": "I've just started using it but yeah,now I double check my thoughts with ai,and somehow it always shape the thoughts more clearly more poetic.",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tkpxnfzco3m",
+                "author": "Ganesh_1602",
+                "score": 2,
+                "depth": 1,
+                "parent_id": "19tkpvyohisxt",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkpxnfzco3m/",
+                "created_at": "2026-12-03T17:25:21.986Z",
+                "content": "that's a nice way to use it, your thought first and AI just polishes it. just keep the rough version sometimes too, the messy one is usually more you",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkm77eqnmkh",
+            "author": "Interesting_Army8075",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkm77eqnmkh/",
+            "created_at": "2026-12-03T16:01:38.172Z",
+            "content": "yes man i am feeling the same i have stoped the thinking while ai is doing the work, will try the 5min rule.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tke1ont296t",
+            "author": "owen-bandageandgo",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tke1ont296t/",
+            "created_at": "2026-12-03T12:58:50.197Z",
+            "content": "基本上我用AI很多部分屬於分析的地方 我還是自己手動操作下拉報表 只是用AI幫我整合 但是分析的部分 還是我自己來 只要的原因就還是來自於 思考的 深度 跟廣度還是必須掌握在自己的腦內",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tluqaoepbet",
+            "author": "Nice-Manager9219",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tluqaoepbet/",
+            "created_at": "2026-12-04T08:40:00.779Z",
+            "content": "This post was written with AI",
+            "deleted": false,
+            "sub_comments": [
+              {
+                "comment_id": "19tlx1i0s4p34",
+                "author": "Ganesh_1602",
+                "score": 1,
+                "depth": 1,
+                "parent_id": "19tluqaoepbet",
+                "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tlx1i0s4p34/",
+                "created_at": "2026-12-04T09:31:49.858Z",
+                "content": "For your next post, write the first draft yourself in your own words and only use me to tighten it. That's the surest way to stop these callouts.",
+                "deleted": false,
+                "sub_comments": []
+              }
+            ]
+          },
+          {
+            "comment_id": "19tkdx2ceg3k3",
+            "author": "dillon-nyc",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tkdx2ceg3k3/",
+            "created_at": "2026-12-03T12:55:57.565Z",
+            "content": "I started asking my agent to list commands and expected outcomes for me, rather than just doing it, and it's helped a bit.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tlamylagsuc",
+            "author": "ArielCoding",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tlamylagsuc/",
+            "created_at": "2026-12-04T01:09:31.932Z",
+            "content": "I also ask it what to cook, then order pizza anyway.",
+            "deleted": false,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "19tktioiilqm9",
+            "author": "nimzobogo",
+            "score": 1,
+            "depth": 0,
+            "parent_id": "",
+            "permalink": "/r/AI_Agents/comments/1ybrgnz/comment/19tktioiilqm9/",
+            "created_at": "2026-12-03T18:45:43.433Z",
+            "content": "\"I use it for what to cook\"\n\nJesus, people like you are why society is going to fail.",
+            "deleted": false,
+            "sub_comments": []
+          }
+        ],
+        "visible_comment_count": 100,
+        "sub_comment_count": 47,
+        "sub_comments_available": true,
+        "more_available": true,
+        "login_limited": true,
+        "complete": true,
+        "meta": {
+          "route": "browser",
+          "driver": "bash",
+          "elapsed_ms": 18732.4,
+          "root_comments": 53,
+          "captured": 100
+        },
+        "url": "https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/",
+        "final_url": "https://www.reddit.com/r/AI_Agents/comments/1ybrgnz/i_stopped_using_ai_for_7_days_didnt_expect_this/",
+        "id": "1ybrgnz",
+        "title": "i stopped using AI for 7 days. didn't expect this"
+      }
+    },
+    "fetch_reddit_post__json_without_proxy": {
+      "ok": false,
+      "error_class": "NEED_CONFIG",
+      "error": "All channels failed for fetch_reddit_post: 1 errors (attempts: reddit_post_json=NEED_CONFIG) — reddit_proxy_not_configured: 直连 reddit.com/*.json 实测 HTTP 403，请设置 AIR_REDDIT_PROXY（正向代理如 http://127.0.0.1:7890；reader 前缀 r.jina.ai 实测同样被 Reddit 403，别指望它），或用浏览器桥通道",
+      "elapsed_s": 0.02,
+      "attempts": [
+        {
+          "channel": "reddit_post_json",
+          "ok": false,
+          "error_class": "NEED_CONFIG",
+          "detail": "reddit_proxy_not_configured: 直连 reddit.com/*.json 实测 HTTP 403，请设置 AIR_REDDIT_PROXY（正向代理如 http://127.0.0.1:7890；reader 前缀 r.jina.ai 实测同样被 Reddit 403，别指望它），或用浏览器桥通道",
+          "latency_ms": 0
+        }
+      ]
+    },
+    "fetch_reddit_post__browser_without_bridge": {
+      "ok": false,
+      "error_class": "NEED_CONFIG",
+      "error": "All channels failed for fetch_reddit_post: 1 errors (attempts: reddit_post_browser=NEED_CONFIG) — 未配置浏览器桥：请设置 AIR_BROWSER_CMD_REDDIT（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN",
+      "elapsed_s": 0.02,
+      "attempts": [
+        {
+          "channel": "reddit_post_browser",
+          "ok": false,
+          "error_class": "NEED_CONFIG",
+          "detail": "未配置浏览器桥：请设置 AIR_BROWSER_CMD_REDDIT（或通用 AIR_BROWSER_CMD）（示例：bash /path/to/examples/browser_bridge/<通道>.sh，脚本清单见 examples/browser_bridge/README.md）；或者用 AIR_BRIDGE_CMD / AIR_BRIDGE_BIN",
+          "latency_ms": 0
+        }
+      ]
+    }
+  }
+}
