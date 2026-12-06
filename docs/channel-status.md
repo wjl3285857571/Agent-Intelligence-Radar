@@ -235,6 +235,7 @@ PY
 | search_xhs | xhs_browser | `ok`（阶段 B，见下文） |
 | search_reddit | reddit_search | `ok`（2026-12-06 端到端真验，见 §M） |
 | search_x_topic | x_topic_ego | `ok`（阶段 B，见下文） |
+| search_x_keyword_cookie | x_graphql_search | `needs_credential`（2026-12-06 卡E，cookie 直连被上游 403，见 §Q） |
 
 ## 附 A：weibo_http 的上游原始返回（2026-12-03）
 
@@ -302,6 +303,7 @@ douyin：已登录（信号：self_link, im_entry）；检测于 2026-12-03T15:4
 | fetch_x_post | x_browser | `ok` | `browser_fetch(<同帖>, {'command_env':'AIR_BROWSER_CMD_X_POST','timeout_s':90})` | `channel=x_browser`，正文 11550 字（Article 型帖子由 `twitterArticleReadView` 读出），`complete=True` | 2026-12-03 |
 | search_x_timeline | x_timeline_browser | `ok` | `air discover x --source x_elonmusk --limit 3 --json` | 3 条候选，`source_channel=x_timeline_browser`，首条 @elonmusk「Every child in America will receive two SpaceX shares…」 | 2026-12-03 |
 | search_x_topic | x_topic_ego | `ok` | `air discover x --query "AI Agent" --limit 3 --json` | 3 条候选，`source_channel=x_topic_ego`，首条 @kabelsalat_info（AWS Quick Docs） | 2026-12-03 |
+| search_x_keyword_cookie | x_graphql_search | `needs_credential` | `discover_x_keyword_cookie("AI agent", 3)`（见 §Q） | 上游 HTTP 403 → `NEED_CREDENTIAL`，1.12s；不假空、不回落冒充成功 | 2026-12-06 |
 | search_xhs | xhs_browser | `ok` | `air search "咖啡" --sources xiaohongshu --no-summary --top 5 --json` | `discovered_channel=xhs_browser`，5 条笔记（首条「减重医生眼中的咖啡！」） | 2026-12-03 |
 | search_douyin | douyin_ego | `ok` | `air search "咖啡" --sources douyin --no-summary --top 5 --json` | `discovered_channel=douyin_ego`，5 条（首条「你的冰美式🧊」@Er.L，`quality_dropped.missing_field=3`） | 2026-12-03 |
 | search_douyin | douyin_browser | `ok` | `_browser_search(抖音搜索 URL, {'command_env':'AIR_BROWSER_CMD_DOUYIN_BROWSER'})` | 20 条结果（首条「喜欢这杯压纹分段树叶」@椿树，`https://www.douyin.com/video/7598817938942435434`） | 2026-12-03 |
@@ -2429,3 +2431,76 @@ errors: []
 - **短链解析是独立请求**：抓一条短链共 2 次 HTTP（302 + 分享页），比直链多 1 条。
 - 图文帖的 `video` 字段是配乐轨，已归到 `music_urls`，不再冒充视频直链；但配乐 URL 形如
   `aweme.snssdk.com/aweme/v1/play/?video_id=<mp3>`，仍可能被当成播放地址，下游若要用需自行判 `content_kind`。
+
+## Q. 卡E：X 关键词搜索 cookie 直连通道（2026-12-06）
+
+### Q.1 做了什么
+
+新增独立动作 `search_x_keyword_cookie` / 通道 `x_graphql_search`（kind: discover）：
+用 `air/credentials.py` 从钥匙串读出那份 X 凭据（`air cred` 写入的会话 cookie
+与 csrf cookie 等整组 cookie；仓库口径不写 cookie 名整串），拼成一个 `Cookie` 头，直接
+`GET https://x.com/i/api/graphql/<queryId>/SearchTimeline?variables=...&features=...`。
+不开浏览器、不拦截页面请求、不代登、不造 cookie —— 这是 Agent Reach `twitter-cli` 的路线。
+
+- 实现：`air/discover/x_graphql_search.py`。解析复用 `air/discover/x_topic.py` 的
+  `_tweet_rows` / `_candidate`（直连 GraphQL 的响应体与页面拦截到的 `SearchTimeline`
+  响应体是同一形状），限速与 queryId 兜底复用 `air/discover/x_timeline.py` 的
+  `_limiter` / `_query_ids`。
+- 注册表：新动作单独一条，**不挂进 `search_x_topic` 的链**——那边 `x_topic_ego`
+  浏览器拦截通道的行为一行没改（`tests/air/test_opt_x_dead_channel.py` 与
+  `tests/air/test_x_topic.py` 的既有断言全部原样通过）。
+- operationId 会轮换，从不写死：`params.query_ids` → `AIR_X_QUERY_IDS` → 都没有就报
+  `UPSTREAM_BROKEN: query_id_unavailable`（不猜、不发请求）。浏览器话题通道能从页面
+  自己发出的请求里拿到当前 id，可作为取值来源。
+- 错误分类：缺记录 / 记录缺会话 cookie → `NEED_CREDENTIAL`（`credential_missing` /
+  `credential_incomplete`）；401 → `NEED_CREDENTIAL: credential_expired`；
+  403 → `NEED_CREDENTIAL: credential_rejected`；429 → `RATE_LIMITED`；
+  5xx / 形状不认识 / `errors` 体 → `UPSTREAM_BROKEN`；形状正确但 0 条 → `EMPTY_RESULT`。
+
+### Q.2 真实状态记录（2026-12-06，本机）
+
+钥匙串里那份记录还在（`label=default`，`captured_at=2026-11-30T10:57:03Z`，
+cookie 共 2 个：会话 cookie + csrf cookie，值不打印），但**上游已拒绝**：
+
+```bash
+.venv/bin/python -m air doctor --action check_x_credential --probe-credentials --json
+# status=failed  error_class=NEED_CREDENTIAL  detail=credential_rejected  latency_ms=1108.9
+```
+
+直接打一条 GraphQL（`https://x.com/i/api/graphql/<queryId>/SearchTimeline`，
+带整组 cookie + `x-csrf-token`，queryId 用占位值 —— 没有有效会话时拿不到当前 id，
+而认证先于 operationId 判定）：
+
+```
+HTTP 403
+REASON: Forbidden
+BODY_HEAD: (空)
+```
+
+产品代码路径（`discover_x_keyword_cookie`，真实凭据、真实请求）：
+
+```
+error_class: NEED_CREDENTIAL
+attempt: x_graphql_search False NEED_CREDENTIAL NEED_CREDENTIAL 1122.84ms
+```
+
+结论：**当前 cookie 状态 = 失效（HTTP 403）**。通道如实报 `NEED_CREDENTIAL`，不假空、
+不回落成浏览器通道冒充成功。要复活：重新登录 x.com 后 `air cred` 重新写一次记录，
+并把当前 operationId 写进 `AIR_X_QUERY_IDS`。
+
+### Q.3 请求记账（本卡）
+
+计划：2 条（`check_x_credential` 探针 1 + 一条 GraphQL 直连 1）。
+实际：**3 条** —— `check_x_credential` 探针（api.x.com）1 条、脚本直连 GraphQL 1 条、
+产品路径 `discover_x_keyword_cookie` 1 条。离线用例 15 条 0 请求。
+
+### Q.4 已知限制
+
+- **features 未在有效会话下校准**：`DEFAULT_FEATURES` 是最小集合，cookie 失效时上游
+  先回 403，无法验证 features 是否齐全。若将来凭据复活后收到 400 / GraphQL 参数错误，
+  用 `AIR_X_SEARCH_FEATURES`（JSON）整体覆盖。
+- **queryId 需外部提供**：cookie 通道没有页面可抓，id 只能来自 `AIR_X_QUERY_IDS`。
+- **通道未挂进任何发现链**：`air discover x` 仍走浏览器话题通道；cookie 通道通过
+  `search_x_keyword_cookie` / `discover_x_keyword_cookie` 调用（`air doctor --action
+  search_x_keyword_cookie --probe-credentials` 可看健康度）。要接进链只需在
+  `search_x_topic` 的 channels 前面加一行——本次按「既有通道一行不改」的约束没加。

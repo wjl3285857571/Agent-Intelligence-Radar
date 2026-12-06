@@ -1,0 +1,77 @@
+{
+  "card": "t_44be9c50 · 卡E：X 关键词搜索 cookie 通道",
+  "date": "2026-12-06",
+  "machine": "macOS (arm64), repo /Users/<user>/Documents/AIR-公开版",
+  "channel": {
+    "action": "search_x_keyword_cookie",
+    "channel_id": "x_graphql_search",
+    "kind": "discover",
+    "module": "air/discover/x_graphql_search.py",
+    "request": "GET https://x.com/i/api/graphql/<queryId>/SearchTimeline?variables=...&features=...",
+    "credential_source": "air.credentials.KeychainBackend (service air.cred.x)",
+    "cookie_values_logged": false
+  },
+  "credential_state": {
+    "present": true,
+    "label": "default",
+    "captured_at": "2026-11-30T10:57:03.004488+00:00",
+    "cookie_count": 2,
+    "cookie_names_logged": false
+  },
+  "check_x_credential": {
+    "command": ".venv/bin/python -m air doctor --action check_x_credential --probe-credentials --json",
+    "status": "failed",
+    "error_class": "NEED_CREDENTIAL",
+    "detail": "credential_rejected",
+    "latency_ms": 1108.9
+  },
+  "direct_graphql_probe": {
+    "url_prefix": "https://x.com/i/api/graphql/PLACEHOLDER_QUERY_ID/SearchTimeline",
+    "http_status": 403,
+    "reason": "Forbidden",
+    "body_head": "",
+    "note": "queryId 用占位值：没有有效会话时拿不到当前 operationId，且认证先于 operationId 判定"
+  },
+  "product_path_run": {
+    "call": "air.discover.x_graphql_search.discover_x_keyword_cookie('AI agent', 3)",
+    "query": "AI agent",
+    "error_class": "NEED_CREDENTIAL",
+    "attempts": [
+      {
+        "channel_id": "x_graphql_search",
+        "ok": false,
+        "error_class": "NEED_CREDENTIAL",
+        "detail": "NEED_CREDENTIAL",
+        "latency_ms": 1122.84
+      }
+    ],
+    "fell_back_to_browser": false,
+    "fake_empty_result": false
+  },
+  "offline_tests": {
+    "file": "tests/air/test_e_x_graphql_search.py",
+    "cases": 15,
+    "covers": [
+      "cookie 缺失 → NEED_CREDENTIAL（且不发任何请求）",
+      "记录缺会话 cookie → NEED_CREDENTIAL credential_incomplete",
+      "直接调用未注入凭据 → NEED_CREDENTIAL credential_missing",
+      "401 → NEED_CREDENTIAL credential_expired",
+      "403 → NEED_CREDENTIAL credential_rejected（通道级 + 链级）",
+      "429 → RATE_LIMITED",
+      "503 → UPSTREAM_BROKEN",
+      "缺 queryId → UPSTREAM_BROKEN query_id_unavailable（不发请求）",
+      "AIR_X_QUERY_IDS 兜底生效",
+      "正常 payload → 20 条 Candidate（url/author/metrics/source_channel）",
+      "请求形状：路径含 SearchTimeline、整组 cookie 进 Cookie 头、ct0 进 x-csrf-token",
+      "GraphQL errors 体 → UPSTREAM_BROKEN graphql_error",
+      "形状不认识 → UPSTREAM_BROKEN invalid_search_response",
+      "形状正确但 0 条 → EMPTY_RESULT no_results",
+      "注册表：新动作独立存在，既有 X 三条通道链形状未变"
+    ]
+  },
+  "requests": {
+    "planned": 2,
+    "actual": 3,
+    "breakdown": "check_x_credential 探针 1（api.x.com）+ 脚本直连 GraphQL 1（x.com）+ 产品路径 discover_x_keyword_cookie 1（x.com）；离线用例 0 请求"
+  }
+}

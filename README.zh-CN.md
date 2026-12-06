@@ -100,7 +100,7 @@ air distill ./某本书.epub --prepare --insights
 
 | 平台 | 动作 | 结论 | 是否要登录 |
 |---|---|---|---|
-| X | `fetch_x_post`（5 通道）、`search_x_timeline`、`search_x_topic` | `ok` | 单帖免登录（公开 syndication）；时间线 / 话题搜索要登录 |
+| X | `fetch_x_post`（5 通道）、`search_x_timeline`、`search_x_topic`、`search_x_keyword_cookie` | `ok`（cookie 关键词通道本身：`needs_credential`——本机存的 X cookie 已被上游拒绝，见下） | 单帖免登录（公开 syndication）；时间线 / 话题搜索要登录态浏览器；cookie 关键词搜索要 `air cred` 的 X 记录，本机已失效 |
 | YouTube | `search_youtube`（2）、`fetch_subtitle`、`transcribe_video` | `ok` | 免登录 |
 | B 站 | `search_bilibili` | `ok` | 免登录（游客 SPI） |
 | 小红书 | `search_xhs`、`fetch_xhs_comments`、`fetch_xhs_creator` | `ok`（评论：470 条总数 / 可见 10 条根评论 + 18 条二级；创作者：118 条笔记，2026-12-06） | **三条都要登录**——搜索、笔记评论、创作者主页都只对登录态浏览器放行。桥只读页面自己发出的 `/api/sns/web/v2/comment/page` + `/comment/sub/page` 与 `/api/sns/web/v1/user_posted` 响应（不重放、不签名、不读 cookie）；首页评论只覆盖一部分时同时给 `comment_count`（笔记自己的计数）与 `visible_comment_count`，并标 `login_limited=true`。会话失效报 `NEED_CREDENTIAL`，不返回空列表 |
@@ -143,6 +143,7 @@ export AIR_REDDIT_PROXY="https://relay.example/"    # reader / relay 前缀（�
 - `transcribe_video / supadata_transcript` → `SUPADATA_API_KEY`（[supadata.ai](https://supadata.ai)）
 - `transcribe_video / groq_asr` → `GROQ_API_KEY`（[console.groq.com/keys](https://console.groq.com/keys)）
 - `check_x_credential / x_credential_probe` → X API 凭据（`air cred`）；opt-in 探针，本机存的凭据已失效，报 `NEED_CREDENTIAL`
+- `search_x_keyword_cookie / x_graphql_search` → 同一份 `air cred` X 记录，当真正的会话 cookie 用：整组 cookie 拼成一个 `Cookie` 头，直接 GET `https://x.com/i/api/graphql/<queryId>/SearchTimeline`（不开浏览器、不拦截页面、不代登）。operationId 会轮换、从不写死，用 `AIR_X_QUERY_IDS='{"SearchTimeline":"<id>"}'` 传入（浏览器话题通道跑一次就能从页面里拿到当前 id）。本机这份记录上游返回 **HTTP 403**，所以通道如实报 `NEED_CREDENTIAL`（`credential_rejected`），不假空；重新登录后再 `air cred` 一次即可复活。详见 `docs/channel-status.md` §Q
 
 没有任何一条是编的：取不到就报 `NEED_CREDENTIAL` / `PLATFORM_BLOCKED` / `UPSTREAM_BROKEN`，附上游原始返回，**绝不假装搜空**。唯一还没打通的能力是小宇宙翻页——欢迎来补，通过文末邮箱联系我或直接提 PR。
 
