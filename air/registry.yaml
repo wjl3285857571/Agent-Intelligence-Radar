@@ -274,6 +274,21 @@ actions:
       - id: douyin_creator
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_DOUYIN_CREATOR, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 120}
+  # ---------------------------------------------------------------------
+  # 卡C-3（2026-12-06）：小红书「评论（含二级）」与「创作者主页」两件，独立于
+  # search_xhs，只做加法。两条都是**登录态**通道（未登录拿不到评论/主页）：
+  # 桥在浏览器自己的 xiaohongshu.com 页面里读页面自发请求
+  # /api/sns/web/v2/comment/page + /comment/sub/page（评论）与
+  # /api/sns/web/v1/user_posted（作品列表），只点页面自己的「展开N条回复」，
+  # 不重放、不签名、不读 cookie、不代登。会话失效时报 NEED_CREDENTIAL。
+  # ---------------------------------------------------------------------
+  fetch_xhs_comments:
+    platform: xiaohongshu
+    kind: fetch
+    channels:
+      - id: xhs_comments
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_XHS_COMMENTS, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 120}
   search_xhs:
     platform: xiaohongshu
     kind: discover
