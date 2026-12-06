@@ -252,6 +252,28 @@ actions:
       - id: bilibili_creator
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_BILIBILI_CREATOR, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 90}
+  # ---------------------------------------------------------------------
+  # 卡C-2（2026-12-06）：抖音「评论（含二级）」与「创作者主页」两件，独立于
+  # fetch_douyin_detail / douyin_share，只做加法。
+  # 实测（游客态浏览器桥，只读页面自发请求）：评论 /aweme/v1/web/comment/list/
+  # 给 total=991 + 5 条根评论（has_more=true）；创作者 /aweme/v1/web/aweme/post/
+  # + /user/profile/other/ 给 57 条作品 / 主页 aweme_count=117。两条接口都带
+  # 页面自己的 a_bogus 签名，桥不签名、不重放、不读 cookie、不代登。
+  # ---------------------------------------------------------------------
+  fetch_douyin_comments:
+    platform: douyin
+    kind: fetch
+    channels:
+      - id: douyin_comments
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_DOUYIN_COMMENTS, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 120}
+  fetch_douyin_creator:
+    platform: douyin
+    kind: fetch
+    channels:
+      - id: douyin_creator
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_DOUYIN_CREATOR, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 120}
   search_xhs:
     platform: xiaohongshu
     kind: discover

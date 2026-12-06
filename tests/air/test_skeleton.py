@@ -49,6 +49,8 @@ def test_registry_declares_phase_one_actions():
         "fetch_zhihu_comments", "fetch_zhihu_creator",
         # 卡C-2（2026-12-06）：B站的「评论 + 创作者主页」两件套。
         "fetch_bilibili_comments", "fetch_bilibili_creator",
+        # 卡C-2（2026-12-06）：抖音的「评论 + 创作者主页」两件套。
+        "fetch_douyin_comments", "fetch_douyin_creator",
     }
     assert [channel["id"] for channel in data["actions"]["fetch_x_post"]["channels"]] == [
         "x_thread", "x_fxtwitter", "x_vxtwitter", "x_syndication", "x_browser",

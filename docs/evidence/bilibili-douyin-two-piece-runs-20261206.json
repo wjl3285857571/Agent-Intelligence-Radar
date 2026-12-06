@@ -1,0 +1,159 @@
+{
+  "run_at": "2026-12-06T12:56:36.858786Z",
+  "bridge": "ego-browser",
+  "note": "四个 action 均通过 air.fetch 的产品函数调用；B站创作者撞风控时如实记 PLATFORM_BLOCKED。",
+  "results": [
+    {
+      "action": "bilibili_comments",
+      "input": "https://www.bilibili.com/video/BV1sF1rzWERJ",
+      "status": "ok",
+      "elapsed_ms": 3409,
+      "comment_count": 5950,
+      "visible_comment_count": 3,
+      "sub_comment_count": 40,
+      "sub_comment_total": 118,
+      "login_limited": true,
+      "more_available": true,
+      "sample_comments": [
+        {
+          "author": "本说体育本西蒙斯",
+          "text": "你狐主任不愧是科普界的goat[doge_金箍]都猜到弹幕会说什么",
+          "like_count": 3711,
+          "reply_count": 24,
+          "sub_comments": 20
+        },
+        {
+          "author": "-REGG1E-",
+          "text": "后面预判弹幕这段说得太好了。。。",
+          "like_count": 4140,
+          "reply_count": 30,
+          "sub_comments": 20
+        },
+        {
+          "author": "轩子敖",
+          "text": "这个和藏狐共生的鸟是什么啊[星星眼]",
+          "like_count": 2480,
+          "reply_count": 64,
+          "sub_comments": 0
+        }
+      ],
+      "sample_sub_comments": [
+        {
+          "author": "情场小飞侠",
+          "text": "我不知道你玩不玩微博，以前张主任在微博耍的时候，就有很多次提前预判的操作了[滑稽]，经常和网友互动的。"
+        },
+        {
+          "author": "本说体育本西蒙斯",
+          "text": "回复 @情场小飞侠 :貌似在“博物君的微科普”板块里看过类似的桥段，内容都是微博的互动内容"
+        },
+        {
+          "author": "负水-",
+          "text": "像是高中做文言文翻译搞乐子的人"
+        }
+      ]
+    },
+    {
+      "action": "bilibili_creator",
+      "input": "https://space.bilibili.com/14804670/video",
+      "status": "ok",
+      "elapsed_ms": 3142,
+      "creator": {
+        "name": "无穷小亮的科普日常",
+        "fans": null,
+        "sign": "发一些科普工作中的有趣小事",
+        "face": "http://i0.hdslb.com/bfs/face/6de12181ed59518fc7beff2046fb3218d50206cc.jpg"
+      },
+      "video_count": 40,
+      "total": 468,
+      "more_available": true,
+      "sample_videos": [
+        {
+          "title_or_desc": "网络热传生物鉴定 第66期",
+          "created_at": "2026-12-06T08:00:00Z",
+          "url": "https://www.bilibili.com/video/BV1sF1rzWERJ"
+        },
+        {
+          "title_or_desc": "【限时特惠】无穷小亮的自然大探索",
+          "created_at": "2026-12-04T04:17:00Z",
+          "url": "https://www.bilibili.com/video/BV1wCknzXEu3"
+        },
+        {
+          "title_or_desc": "狐主任唠幕后：《生命奇观 2》为什么这么好看？",
+          "created_at": "2026-11-19T03:30:00Z",
+          "url": "https://www.bilibili.com/video/BV1bWst6oEsM"
+        }
+      ]
+    },
+    {
+      "action": "douyin_comments",
+      "input": "https://www.douyin.com/video/7714885639845465387",
+      "status": "ok",
+      "elapsed_ms": 7494,
+      "comment_count": 991,
+      "visible_comment_count": 5,
+      "sub_comment_count": 0,
+      "sub_comment_total": 100,
+      "login_limited": true,
+      "more_available": true,
+      "sample_comments": [
+        {
+          "author": "sunnymudtou",
+          "text": "真实，巴菲特是最纯粹的资本主义战士，20世纪最了解马克思之人",
+          "like_count": 5702,
+          "reply_count": 31,
+          "sub_comments": 0
+        },
+        {
+          "author": "可七",
+          "text": "以前对巴菲特的印象就是一个特别节俭的投资老人，看完才发现，他对资本主义的理解和执行其实相当冷酷。这个人物比财经新闻里塑造",
+          "like_count": 4080,
+          "reply_count": 49,
+          "sub_comments": 0
+        },
+        {
+          "author": "娅娅",
+          "text": "现在越来越觉得技术进步和社会进步不是一回事。AI可以提高生产效率，但如果技术成果最后只集中到少数人手里，普通人的生活未必",
+          "like_count": 123,
+          "reply_count": 8,
+          "sub_comments": 0
+        }
+      ],
+      "sample_sub_comments": []
+    },
+    {
+      "action": "douyin_creator",
+      "input": "MS4wLjABAAAAB3Qx5iT-XPUp54-wBHTac06qDEKdyWUmKhcIwTIyS5Q25jt7CBoRK-OS-N1ha4Yk",
+      "status": "ok",
+      "elapsed_ms": 5163,
+      "creator": {
+        "name": "学院派Academia",
+        "unique_id": "25340001130",
+        "follower_count": 1799361,
+        "following_count": 17,
+        "aweme_count": 117,
+        "signature": "把世界顶尖大学的知识漂洋过海带给你\n美国留学->国际智库->跨国资管/耶鲁大学研究员\n王正 Karl ‖ B站160 万粉丝 ‖ 美东北欧北京来回穿梭\n商务V + TasAyyyso3",
+        "avatar": "https://p3-pc.douyinpic.com/aweme/1080x1080/aweme-avatar/tos-cn-i-0813c001_o4XyVlH3AAAIAehugEfkkADzKtxcx5ghAACAkI.jpeg?from=2956013662"
+      },
+      "video_count": 57,
+      "total": 117,
+      "more_available": true,
+      "sample_videos": [
+        {
+          "title_or_desc": "26年重读马克思的十个理由之一：资本 资本大，还是权力大？这几乎是中文互联网的一个日经贴——但它很少",
+          "created_at": "2026-05-09T10:00:00Z",
+          "url": "https://www.douyin.com/video/7637547215577206016"
+        },
+        {
+          "title_or_desc": "我对谈了诺奖得主：人类科技树为何停滞万年，又为何突然起飞？ 很荣幸作为今年唯一一个中国采访者，与诺奖",
+          "created_at": "2025-12-26T05:24:34Z",
+          "url": "https://www.douyin.com/video/7588033243899809058"
+        },
+        {
+          "title_or_desc": "1小时详解：投行已死，资管当立，资产管理公司如何统治美国？ 本期视频为中文世界首个用1个小时完整解析",
+          "created_at": "2025-03-04T04:50:56Z",
+          "url": "https://www.douyin.com/video/7477781095736462626"
+        }
+      ]
+    }
+  ]
+}

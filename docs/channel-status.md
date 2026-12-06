@@ -36,6 +36,9 @@ export AIR_BROWSER_CMD_WEIBO_COMMENTS="bash $PWD/examples/browser_bridge/weibo_c
 export AIR_BROWSER_CMD_WEIBO_CREATOR="bash $PWD/examples/browser_bridge/weibo_creator.sh"
 export AIR_BROWSER_CMD_ZHIHU_COMMENTS="bash $PWD/examples/browser_bridge/zhihu_comments.sh"
 export AIR_BROWSER_CMD_ZHIHU_CREATOR="bash $PWD/examples/browser_bridge/zhihu_creator.sh"
+export AIR_BROWSER_CMD_BILIBILI_CREATOR="bash $PWD/examples/browser_bridge/bilibili_creator.sh"
+export AIR_BROWSER_CMD_DOUYIN_COMMENTS="bash $PWD/examples/browser_bridge/douyin_comments.sh"
+export AIR_BROWSER_CMD_DOUYIN_CREATOR="bash $PWD/examples/browser_bridge/douyin_creator.sh"
 ```
 
 - 跑测试要在**没有**上述 `AIR_BROWSER_CMD_*` 的干净 shell 里（有几个既有用例假设「只设了通用 `AIR_BROWSER_CMD`」，带着通道级变量跑会被误判）。
@@ -58,6 +61,10 @@ export AIR_BROWSER_CMD_ZHIHU_CREATOR="bash $PWD/examples/browser_bridge/zhihu_cr
 | fetch_weibo_creator | weibo_creator | `ok`（游客态浏览器桥，独立 action） | `fetch_weibo_creator('https://weibo.com/u/2803301701')` | 「人民日报」，粉丝 1.58 亿 / 关注 3096，作品 11 条（标题/时间/赞/评/转），7.5s | 2026-12-06 |
 | fetch_zhihu_comments | zhihu_comments | `ok`（**登录通道**：评论区要账号才展开） | `fetch_zhihu_comments('https://www.zhihu.com/question/605498415')` | `comment_count=131` / 可见 10 条根评论 / 二级 1 条，`login_limited=true`，6.9s | 2026-12-06 |
 | fetch_zhihu_creator | zhihu_creator | `ok`（**登录通道**：`/people/<token>/answers` 页要账号） | `fetch_zhihu_creator('https://www.zhihu.com/people/ke-yu-15-62')` | 「摘星狐狸」，回答总数 271 / 本次 40 条（标题/链接/赞/评/时间），8.5s | 2026-12-06 |
+| fetch_bilibili_comments | bilibili_comments | `ok`（纯 HTTP 公开 API，独立 action） | `fetch_bilibili_comments('https://www.bilibili.com/video/BV1sF1rzWERJ')` | `comment_count=5950` / 可见 3 条根评论 / 二级 40 条（`sub_comment_total=118`），`login_limited=true`（游客只放出 3 条根评论），3.4s | 2026-12-06 |
+| fetch_bilibili_creator | bilibili_creator | `ok`（游客态浏览器桥，独立 action；当日先撞过一次风控 `PLATFORM_BLOCKED`，重试即通） | `fetch_bilibili_creator('https://space.bilibili.com/14804670/video')` | 「无穷小亮的科普日常」，作品 40 条（标题/时间/播放/BV 链接），页面总数 468，3.1s | 2026-12-06 |
+| fetch_douyin_comments | douyin_comments | `ok`（游客态浏览器桥，独立 action） | `fetch_douyin_comments('https://www.douyin.com/video/7714885639845465387')` | `comment_count=991` / 可见 5 条根评论 / 二级 0 条（`sub_comment_total=100`，游客点「展开N条回复」不触发 reply 接口），`login_limited=true`，7.5s | 2026-12-06 |
+| fetch_douyin_creator | douyin_creator | `ok`（游客态浏览器桥，独立 action） | `fetch_douyin_creator('MS4wLjABAAAAB3Qx5iT-XPUp54-wBHTac06qDEKdyWUmKhcIwTIyS5Q25jt7CBoRK-OS-N1ha4Yk')` | 「学院派Academia」，粉丝 179.9 万 / 主页作品数 117，本次 57 条（desc/时间/点赞/评论/播放/链接），5.2s | 2026-12-06 |
 | search_xueqiu | xueqiu_search | `ok`（走浏览器兜底） | `air discover xueqiu --query "茅台" --limit 3 --json` | 3 条候选，首条「贵州茅台 SH600519」 | 2026-12-03 |
 | fetch_subtitle | ytdlp_subtitle | `ok` | `fetch_candidate(platform='youtube', url='https://www.youtube.com/watch?v=dQw4w9WgXcQ')` | `channel=ytdlp_subtitle`，字幕 1474 字（`Kind: captions / Language: en`） | 2026-12-03 |
 

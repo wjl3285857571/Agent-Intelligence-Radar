@@ -260,3 +260,195 @@ def test_registry_registers_the_two_bilibili_actions():
         assert action["platform"] == platform
         assert action["kind"] == "fetch"
         assert [channel["id"] for channel in action["channels"]] == [channel_id]
+
+
+# ------------------------------------------------------------ 抖音：输入归一
+
+_SEC_UID = "MS4wLjABAAAAB3Qx5iT-XPUp54-wBHTac06qDEKdyWUmKhcIwTIyS5Q25jt7CBoRK-OS-N1ha4Yk"
+
+
+@pytest.mark.parametrize("value", [
+    _SEC_UID,
+    f"https://www.douyin.com/user/{_SEC_UID}",
+    f"https://www.douyin.com/user/{_SEC_UID}?from_tab_name=main",
+])
+def test_douyin_creator_input_normalises(value):
+    from air.fetch import douyin
+
+    assert douyin.creator_sec_uid(value) == _SEC_UID
+
+
+def test_douyin_creator_rejects_unknown_input():
+    from air.fetch import douyin
+
+    with pytest.raises(ValueError):
+        douyin.creator_sec_uid("https://example.com/user/" + _SEC_UID)
+
+
+# ---------------------------------------------------------------- 抖音：评论
+
+def _douyin_comments_payload(**overrides):
+    payload = {
+        "kind": "comments",
+        "aweme_id": "7714885639845465387",
+        "url": "https://www.douyin.com/video/7714885639845465387",
+        "total": 991,
+        "comments": [
+            {
+                "cid": "7714900000000000001",
+                "text": "真实，巴菲特是最纯粹的资本主义战士",
+                "create_time": 1796550000,
+                "digg_count": 5693,
+                "reply_comment_total": 31,
+                "user": {"nickname": "sunnymudtou"},
+                "sub_comments": [
+                    {"cid": "7714900000000000002", "text": "回复内容",
+                     "create_time": 1796550100, "digg_count": 12,
+                     "reply_comment_total": 0, "user": {"nickname": "二级用户"}},
+                ],
+            },
+        ],
+        "has_more": True,
+        "blocked": False,
+        "login_required": False,
+        "captured": 2,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_douyin_comments_returns_roots_with_sub_comments(monkeypatch, tmp_path):
+    from air.fetch import douyin
+
+    monkeypatch.setenv("AIR_BROWSER_CMD_DOUYIN_COMMENTS",
+                       _driver(tmp_path, _douyin_comments_payload()))
+
+    result = douyin.fetch_douyin_comments(
+        "https://www.douyin.com/video/7714885639845465387", {"timeout_s": 30})
+
+    assert result["kind"] == "comments"
+    assert result["aweme_id"] == "7714885639845465387"
+    assert result["comment_count"] == 991
+    assert result["visible_comment_count"] == 1
+    root = result["comments"][0]
+    assert root["author"] == "sunnymudtou"
+    assert root["reply_count"] == 31
+    assert len(root["sub_comments"]) == 1
+    assert result["sub_comment_count"] == 1
+    # 991 总数只看到 1 条 → 如实标 login_limited，不当作「没有更多」。
+    assert result["login_limited"] is True
+    assert result["more_available"] is True
+
+
+def test_douyin_comments_reports_login_wall_as_need_credential(monkeypatch, tmp_path):
+    from air.fetch import douyin
+
+    monkeypatch.setenv("AIR_BROWSER_CMD_DOUYIN_COMMENTS", _driver(tmp_path, {
+        "error_class": "NEED_CREDENTIAL", "reason": "login_wall",
+    }))
+
+    with pytest.raises(douyin.DouyinDetailError) as excinfo:
+        douyin.fetch_douyin_comments("https://www.douyin.com/video/7714885639845465387",
+                                     {"timeout_s": 30})
+
+    assert excinfo.value.error_class == ErrorClass.NEED_CREDENTIAL.value
+
+
+def test_douyin_comments_reports_empty_result_not_fake_data(monkeypatch, tmp_path):
+    from air.fetch import douyin
+
+    monkeypatch.setenv("AIR_BROWSER_CMD_DOUYIN_COMMENTS", _driver(tmp_path, {
+        "error_class": "EMPTY_RESULT", "reason": "no_visible_comments",
+    }))
+
+    with pytest.raises(douyin.DouyinDetailError) as excinfo:
+        douyin.fetch_douyin_comments("https://www.douyin.com/video/7714885639845465387",
+                                     {"timeout_s": 30})
+
+    assert excinfo.value.error_class == ErrorClass.EMPTY_RESULT.value
+
+
+# ------------------------------------------------------------ 抖音：创作者
+
+def _douyin_creator_payload(**overrides):
+    payload = {
+        "kind": "creator",
+        "sec_uid": _SEC_UID,
+        "url": f"https://www.douyin.com/user/{_SEC_UID}",
+        "creator": {
+            "name": "学院派Academia",
+            "unique_id": "25340001130",
+            "follower_count": 1799358,
+            "following_count": 17,
+            "aweme_count": 117,
+            "signature": "把世界顶尖大学的知识漂洋过海带给你",
+            "avatar": "https://p3-pc.douyinpic.com/x.jpeg",
+        },
+        "videos": [
+            {"aweme_id": "7637547215577206016", "desc": "26年重读马克思的十个理由之一",
+             "create_time": 1796550000, "play_count": 1000, "digg_count": 598139,
+             "comment_count": 1200, "content_kind": "video",
+             "url": "https://www.douyin.com/video/7637547215577206016"},
+            {"aweme_id": "7588033243899809058", "desc": "我对谈了诺奖得主",
+             "create_time": 1796400000, "play_count": 2000, "digg_count": 123753,
+             "comment_count": 300, "content_kind": "video",
+             "url": "https://www.douyin.com/video/7588033243899809058"},
+        ],
+        "total": 117,
+        "has_more": True,
+        "blocked": False,
+        "login_required": False,
+        "captured": 2,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_douyin_creator_returns_profile_and_videos(monkeypatch, tmp_path):
+    from air.fetch import douyin
+
+    monkeypatch.setenv("AIR_BROWSER_CMD_DOUYIN_CREATOR",
+                       _driver(tmp_path, _douyin_creator_payload()))
+
+    result = douyin.fetch_douyin_creator(f"https://www.douyin.com/user/{_SEC_UID}",
+                                         {"timeout_s": 30})
+
+    assert result["kind"] == "creator"
+    assert result["sec_uid"] == _SEC_UID
+    assert result["creator"]["name"] == "学院派Academia"
+    assert result["creator"]["follower_count"] == 1799358
+    assert result["video_count"] == 2
+    assert result["videos"][0]["aweme_id"] == "7637547215577206016"
+    assert result["videos"][0]["created_at"].startswith("2026-")
+    assert result["total"] == 117
+    assert result["more_available"] is True
+
+
+def test_douyin_creator_reports_login_wall_as_need_credential(monkeypatch, tmp_path):
+    from air.fetch import douyin
+
+    monkeypatch.setenv("AIR_BROWSER_CMD_DOUYIN_CREATOR", _driver(tmp_path, {
+        "error_class": "NEED_CREDENTIAL", "reason": "login_wall",
+    }))
+
+    with pytest.raises(douyin.DouyinDetailError) as excinfo:
+        douyin.fetch_douyin_creator(_SEC_UID, {"timeout_s": 30})
+
+    assert excinfo.value.error_class == ErrorClass.NEED_CREDENTIAL.value
+
+
+# ---------------------------------------------------------------- 注册表
+
+def test_registry_registers_the_two_douyin_actions():
+    from air.registry import load_registry
+
+    actions = load_registry()["actions"]
+    expected = {
+        "fetch_douyin_comments": ("douyin", "douyin_comments"),
+        "fetch_douyin_creator": ("douyin", "douyin_creator"),
+    }
+    for action_id, (platform, channel_id) in expected.items():
+        action = actions[action_id]
+        assert action["platform"] == platform
+        assert action["kind"] == "fetch"
+        assert [channel["id"] for channel in action["channels"]] == [channel_id]
