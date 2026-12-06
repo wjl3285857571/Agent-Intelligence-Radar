@@ -515,6 +515,27 @@ actions:
       - id: reddit_comments_browser
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_REDDIT, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+  search_x_keyword_cookie:
+    platform: x
+    kind: discover
+    channels:
+      # 卡E（2026-12-06）：cookie 直连通道 —— 与 Agent Reach 的 twitter-cli
+      # 同路线：把 air cred 存在钥匙串里的 X cookie 整组拼成一个 Cookie 头，
+      # 直接 GET /i/api/graphql/<queryId>/SearchTimeline，不开浏览器、不拦截页面、
+      # 不代登、不造 cookie。凭据缺失/失效（401/403）如实报 NEED_CREDENTIAL，
+      # 不假空、不冒充浏览器通道的成功。独立动作：不挂进 search_x_topic 的链
+      # （那边浏览器拦截通道行为保持一行不改），需要时单独调用。
+      # queryId 会轮换，所以从不写死：params.query_ids / AIR_X_QUERY_IDS 提供，
+      # 没有就报 query_id_unavailable（浏览器通道跑一次能拿到当前 id）。
+      - id: x_graphql_search
+        probe: x_auth_probe
+        needs: AIR_CRED_X
+        params:
+          endpoint: "https://x.com/i/api/graphql"
+          count: 20
+          min_interval_ms: 3000
+          max_per_minute: 6
+          timeout_s: 20
   search_x_topic:
     platform: x
     kind: discover

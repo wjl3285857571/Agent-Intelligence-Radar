@@ -19,6 +19,8 @@ def test_registry_declares_phase_one_actions():
         "search_douyin", "search_xhs", "search_github",
         "fetch_podcast", "fetch_v2ex", "fetch_zhihu", "search_weibo",
         "search_x_topic", "fetch_douyin_detail", "check_x_credential",
+        # 卡E（2026-12-06）：X 关键词搜索 cookie 直连通道（独立动作）。
+        "search_x_keyword_cookie",
         "fetch_weibo", "search_zhihu", "search_xueqiu", "search_reddit",
         # 阶段 C 上半（2026-12-04）：LinkedIn / Facebook / Instagram。
         "search_linkedin", "fetch_linkedin_job", "search_facebook",
