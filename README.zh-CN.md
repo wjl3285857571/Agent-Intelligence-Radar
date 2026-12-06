@@ -104,7 +104,7 @@ air distill ./某本书.epub --prepare --insights
 | YouTube | `search_youtube`（2）、`fetch_subtitle`、`transcribe_video` | `ok` | 免登录 |
 | B 站 | `search_bilibili` | `ok` | 免登录（游客 SPI） |
 | 小红书 | `search_xhs` | `ok` | 要登录 |
-| 抖音 | `search_douyin`（2）、`fetch_douyin_detail` | `ok` | 要登录 |
+| 抖音 | `search_douyin`（2）、`fetch_douyin_detail`（2） | `ok`（取料：免登录分享页，视频 + **图文 image album** 都支持，文案进 `text`、图片组进 `media.images`；2026-12-06） | 搜索要登录；取料**免登录**（只用匿名游客标识），浏览器桥作兜底 |
 | 微博 | `search_weibo`、`fetch_weibo`（2） | `ok` | 免登录（移动端游客态；2026-12-06 复测 3/3 条） |
 | 知乎 | `search_zhihu`、`fetch_zhihu` | `ok` | 搜索要登录（游客纯 HTTP 是 400 未签名 / 403 反爬壳，2026-12-06 实测）；问题页游客可读 |
 | 雪球 | `search_xueqiu` | `ok` | 要登录 |

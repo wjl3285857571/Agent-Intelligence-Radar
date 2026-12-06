@@ -104,7 +104,7 @@ The command table below is a reference for standalone CLI mode and for developer
 | YouTube | `search_youtube` (2), `fetch_subtitle`, `transcribe_video` | `ok` | None |
 | Bilibili | `search_bilibili` | `ok` | None (visitor SPI) |
 | RedNote (Xiaohongshu) | `search_xhs` | `ok` | Login |
-| TikTok CN (Douyin) | `search_douyin` (2), `fetch_douyin_detail` | `ok` | Login |
+| TikTok CN (Douyin) | `search_douyin` (2), `fetch_douyin_detail` (2) | `ok` (fetch: guest share page, video **and** image albums — caption into `text`, image URLs into `media.images`; 2026-12-06) | Search: login. Fetch: **none** (anonymous guest cookie only); browser bridge is the fallback |
 | Weibo | `search_weibo`, `fetch_weibo` (2) | `ok` | None (mobile guest; re-checked 2026-12-06, 3/3 rows) |
 | Zhihu | `search_zhihu`, `fetch_zhihu` | `ok` | Search: login (guest plain HTTP gets HTTP 400 unsigned API / HTTP 403 anti-crawl shell, 2026-12-06). Question pages: guest |
 | Xueqiu | `search_xueqiu` | `ok` | Login |

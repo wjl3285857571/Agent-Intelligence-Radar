@@ -1,0 +1,129 @@
+{
+  "card": "t_aa08a3a6 · 卡D 抖音取料修复",
+  "date": "2026-12-06",
+  "channel": "douyin_share (primary) / douyin_detail (fallback)",
+  "commands": {
+    "note": ".venv/bin/python -m air fetch \"https://v.douyin.com/Ab7pNTnyT4w/\" --json",
+    "video": ".venv/bin/python -m air fetch \"https://v.douyin.com/GTY__5jo_jU/\" --json",
+    "doctor": ".venv/bin/python -m air doctor --action fetch_douyin_detail",
+    "unsupported": ".venv/bin/python -m air fetch \"https://www.douyin.com/user/MS4wLjABAAAAxxxx\""
+  },
+  "note_sample": {
+    "url": "https://v.douyin.com/Ab7pNTnyT4w/",
+    "final_url": "https://www.iesdouyin.com/share/note/7715339076266485897/",
+    "text_source": "share_page_desc",
+    "title": "大的来了，每天免费领取一亿token，完全免费绑定邮箱即可领取，免费的限制5并发，要高并发付费买套餐，只支持deepseek4.1 falsh模型，每个小时有200个注册名额，先到先得#ai #deepseek #大模型 #免费token",
+    "author": "大蓝圈-AI研习社",
+    "aweme_id": "7715339076266485897",
+    "content_kind": "note",
+    "complete": true,
+    "duration_ms": null,
+    "meta": {
+      "driver": "douyin_share",
+      "text_len": 119,
+      "elapsed_ms": 1069,
+      "guest_cookie": true
+    },
+    "text_head": "大的来了，每天免费领取一亿token，完全免费绑定邮箱即可领取，免费的限制5并发，要高并发付费买套餐，只支持deepseek4.1 falsh模型，每个小时有200个注册名额，先到先得#ai #deepseek #大模型 #免费token",
+    "text_len": 119,
+    "media": {
+      "video_urls": [],
+      "images_count": 3,
+      "images_head": [
+        "https://p3-sign.douyinpic.com/tos-cn-i-0813/ooieIIs89GA7xfA2AYL7C2sAAD6AyIVSQHefkI~tplv-dy-aweme-images:q75.webp?lk3s=138a59ce&x-expires=1799150400&x-signature=G3xc%2BVJ7IY20qjq1IOJdcY3GkhI%3D&from=327834062&s=PackSourceEnum_DOUYIN_REFLOW&se=false&sc=image&biz_tag=aweme_images&l=2026120620161372288857900735AA98FF"
+      ],
+      "music_urls_count": 1
+    }
+  },
+  "video_sample": {
+    "url": "https://v.douyin.com/GTY__5jo_jU/",
+    "final_url": "https://www.iesdouyin.com/share/video/7714885639845465387/",
+    "text_source": "share_page_desc",
+    "title": "昨天巴菲特去世了：带进坟墓的，还有旧美国的资本野望 2026年12月2日，巴菲特去世了。接下来全网大概又会把他包装成华尔街最后一位慈祥老爷爷，但这是对他最大的误读。",
+    "author": "学院派Academia",
+    "aweme_id": "7714885639845465387",
+    "content_kind": "video",
+    "complete": true,
+    "duration_ms": 1309185,
+    "meta": {
+      "driver": "douyin_share",
+      "text_len": 565,
+      "elapsed_ms": 1136,
+      "guest_cookie": true
+    },
+    "text_head": "昨天巴菲特去世了：带进坟墓的，还有旧美国的资本野望 2026年12月2日，巴菲特去世了。接下来全网大概又会把他包装成华尔街最后一位慈祥老爷爷，但这是对他最大的误读。\n巴菲特从来不温和。他是一个久经考验的资本主义战士——他曾公开承认“富人正在打赢阶级战争”，并把原教旨资本主义的铁律在资本和个人层面都执行到了极致，是人类历史上最后一个古典资本家。\n看懂了他的这个本质，我们才能读懂他那句“永远不要做空美",
+    "text_len": 565,
+    "media": {
+      "video_urls": [
+        "https://aweme.snssdk.com/aweme/v1/play/?line=0&logo_name=aweme_diversion_search&ratio=720p&video_id=v0300fg10000dc8cbmfog65k04q6mma0"
+      ],
+      "images_count": 0,
+      "images_head": [],
+      "music_urls_count": 0
+    }
+  },
+  "unsupported_sample": {
+    "stderr": "INPUT_ERROR: All channels failed for fetch_douyin_detail: 2 errors (attempts: douyin_share=INPUT_ERROR; douyin_detail=INPUT_ERROR) — unsupported_douyin_url",
+    "shell_text_returned": false
+  },
+  "doctor": {
+    "douyin_share": {
+      "status": "ok",
+      "latency_ms": 771.86,
+      "detail": "video 文案 565 字，图片 0 张"
+    },
+    "douyin_detail": {
+      "status": "failed",
+      "error_class": "NEED_CONFIG",
+      "detail": "本 shell 未导出 AIR_BROWSER_CMD_DOUYIN_DETAIL（预期，非回归）"
+    }
+  },
+  "requests": {
+    "planned": 3,
+    "actual": 26,
+    "breakdown": {
+      "curl_short_link_shape": 2,
+      "design_probe_register_plus_2_gets": 3,
+      "note_runs_4x": 12,
+      "video_runs_2x": 6,
+      "guest_cookie_check": 1,
+      "doctor": 2,
+      "unsupported_shapes": 0
+    }
+  },
+  "artifacts": [
+    "runs/douyin-fix-20261206/note-fetch.json",
+    "runs/douyin-fix-20261206/video-fetch.json"
+  ],
+  "adapter_evaluation": {
+    "everything_distill": {
+      "file_claimed": "douyin_fetch.py",
+      "found": false,
+      "note": "grep -rl douyin_fetch /Users/<user>/Projects/everything-distill 零命中；实际实现是 ed/ingest/cn_platforms.py（短链 302 + iesdouyin 分享页 + 游客标识 + yt-dlp 兜底），只覆盖视频"
+    },
+    "dtk": {
+      "found": false,
+      "note": "本机无此源，无法评估（mdfind -name dtk 只命中一个 vitest 文件名）"
+    },
+    "decision": "复用 everything-distill 的分享页思路，在 air/fetch/douyin.py 新写 fetch_douyin_share（统一形状 + 图文支持）；游客标识注册逻辑复用 everything_distill.ingest.cn_platforms.douyin_guest_cookie"
+  },
+  "tests": {
+    "baseline": "1365 passed, 1 skipped",
+    "final": "1383 passed, 1 skipped in 126.16s",
+    "new_cases": {
+      "tests/air/test_douyin_share.py": 16,
+      "tests/air/test_douyin_guard.py": 2
+    },
+    "command": ".venv/bin/python -m pytest tests/ -q"
+  },
+  "prepare_run": {
+    "command": ".venv/bin/python -m air distill \"https://v.douyin.com/Ab7pNTnyT4w/\" --prepare --json",
+    "fetch_channel": "douyin_share",
+    "content_chars": 119,
+    "chunks": 1,
+    "truncated_for_distill": false,
+    "model_calls": 0,
+    "artifact": "runs/douyin-fix-20261206/note-prepare.json",
+    "note": "title=untitled（抖音 title 未回填，既有行为）"
+  }
+}

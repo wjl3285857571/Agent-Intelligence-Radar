@@ -211,7 +211,8 @@ PY
 | check_x_credential | x_credential_probe | `needs_credential`（opt-in `--probe-credentials`） |
 | search_douyin | douyin_ego | `ok`（阶段 B，见下文） |
 | search_douyin | douyin_browser | `ok`（阶段 B，见下文） |
-| fetch_douyin_detail | douyin_detail | `ok`（阶段 B，见下文） |
+| fetch_douyin_detail | douyin_share | `ok`（免登录分享页，2026-12-06 卡D，见 §P） |
+| fetch_douyin_detail | douyin_detail | `ok`（浏览器桥兜底，阶段 B，见下文 / §P） |
 | search_xhs | xhs_browser | `ok`（阶段 B，见下文） |
 | search_reddit | reddit_search | `ok`（2026-12-06 端到端真验，见 §M） |
 | search_x_topic | x_topic_ego | `ok`（阶段 B，见下文） |
@@ -285,7 +286,8 @@ douyin：已登录（信号：self_link, im_entry）；检测于 2026-12-03T15:4
 | search_xhs | xhs_browser | `ok` | `air search "咖啡" --sources xiaohongshu --no-summary --top 5 --json` | `discovered_channel=xhs_browser`，5 条笔记（首条「减重医生眼中的咖啡！」） | 2026-12-03 |
 | search_douyin | douyin_ego | `ok` | `air search "咖啡" --sources douyin --no-summary --top 5 --json` | `discovered_channel=douyin_ego`，5 条（首条「你的冰美式🧊」@Er.L，`quality_dropped.missing_field=3`） | 2026-12-03 |
 | search_douyin | douyin_browser | `ok` | `_browser_search(抖音搜索 URL, {'command_env':'AIR_BROWSER_CMD_DOUYIN_BROWSER'})` | 20 条结果（首条「喜欢这杯压纹分段树叶」@椿树，`https://www.douyin.com/video/7598817938942435434`） | 2026-12-03 |
-| fetch_douyin_detail | douyin_detail | `ok` | `air fetch https://www.douyin.com/video/7653838658773128315 --json` | 描述正文 27 字（`text_source=detail_description`）+ 3 条视频直链，`complete=True` | 2026-12-03 |
+| fetch_douyin_detail | douyin_share | `ok` | `air fetch https://v.douyin.com/GTY__5jo_jU/ --json` | `content_kind=video`，文案 565 字（`text_source=share_page_desc`）+ 1 条播放直链，1.14s；图文样本 `Ab7pNTnyT4w` → `content_kind=note`，文案 119 字 + 3 张图（见 §P） | 2026-12-06 |
+| fetch_douyin_detail | douyin_detail | `ok` | `air fetch https://www.douyin.com/video/7653838658773128315 --json` | 描述正文 27 字（`text_source=detail_description`）+ 3 条视频直链，`complete=True`（现为兜底通道） | 2026-12-03 |
 
 探针（`air/registry.yaml`）：
 
@@ -395,13 +397,26 @@ print(len(rows), rows[0])"
 所以拿到 0 条（`diag.anchor_candidates=0`）。现已改为按作品 id 组 URL，并跳过混在结果里的用户卡
 （短 id / 带「粉丝：」）。老锚点路径保留为兜底。
 
-### fetch_douyin_detail / douyin_detail
+### fetch_douyin_detail / douyin_share（免登录，2026-12-06 卡D 新增，见 §P）
+
+```bash
+air fetch https://v.douyin.com/GTY__5jo_jU/ --json      # 视频
+air fetch https://v.douyin.com/Ab7pNTnyT4w/ --json      # 图文（image album）
+```
+
+输出（视频）：`content_kind=video`、`text_source=share_page_desc`、文案 565 字、`media.video_urls` 1 条（`playwm`→`play` 去水印）、
+`complete=true`，1.14s；输出（图文）：`content_kind=note`、文案 119 字、`media.images` 3 张（每张一个 URL）、
+`media.video_urls` 为空（图文帖的 `video` 字段是配乐，归 `music_urls`）。
+
+### fetch_douyin_detail / douyin_detail（浏览器桥，兜底）
 
 ```bash
 air fetch https://www.douyin.com/video/7653838658773128315 --json
 ```
 
 输出：`text_source=detail_description`，描述正文 27 字，`media.video_urls` 3 条，`complete=true`。
+2026-12-06 起该通道排在 `douyin_share` 之后，只在分享页被风控（蜘蛛壳）时接手；图文帖同样支持
+（`media.images` 从详情响应里的 `images[]` 取）。
 
 ## B.5 已知限制（本段新增）
 
@@ -2310,3 +2325,86 @@ errors: []
   主动探针，见 D.2）。本卡没有登录、没有碰密码、没有构造 cookie，登录态是桥空间本来就有的。
 - 未验证「游客态浏览器 + DOM 读取」能否读到知乎搜索页结果：要验它得用一个不带登录态的干净浏览器空间，
   本机没有这条通道；`/api/v4/me` 的 200 已经说明当前空间不是游客，所以不做这个方向的结论。
+
+## P. 抖音取料修复（卡D，2026-12-06）
+
+### P.1 修的是什么
+
+**真 bug（2026-12-06 实测事故）**：`kind_for_input` 只认 `douyin.com/video/<id>`，图文 `/note/<id>` 与短链
+`v.douyin.com/<code>` 匹配不上 → 路由落空 → `air distill <抖音链接>` 掉进 `read_web`/`generic_http` →
+抓到 JS 空壳 `Please wait...` → 蒸馏只回 14 字，还当成成功。
+
+修完的三件事：
+
+1. **图文（image album）支持**：`kind_for_input` 认 `/note/<id>` 与 `v.douyin.com/<code>`；短链先跟随 302
+   解析成 `iesdouyin.com/share/(video|note)/<id>` 再判形态；详情桥与分享页通道都把图片组放进 `media.images`，
+   文案进 `text`，并用 `content_kind` 标 `video` / `note`。
+2. **报错口径**：抖音链接在任何路径下都**不允许**落到 `generic_http`/`read_web`。`fetch_candidate` 的通用兜底
+   分支对抖音域名直接抛 `INPUT_ERROR`（`douyin_url_requires_detail_channel`）；`FETCH_ROUTES` 的抖音路由
+   按域名兜（`is_douyin_url`），不支持的抖音页面（用户主页等）在通道里报 `INPUT_ERROR: unsupported_douyin_url`。
+   分享页风控壳 → `UPSTREAM_BROKEN: share_page_shell`；作品被删/私密 → `EMPTY_RESULT: share_page_no_item`；
+   图文无文案只有图 → `EMPTY_RESULT: empty_caption_image_only`（本通道不做 OCR）。
+3. **免登录取料通道**：新增 `douyin_share`，排在 `douyin_detail` 之前。
+
+### P.2 图文怎么进既有分块/成文流程
+
+`air distill`/`air pipeline` 只吃 `text`：图文帖的**文案**（`desc`）就是正文，走原有
+`split_for_distill` 分块 → ed 蒸馏 → 成文，链路一个字没改。**图片组不进蒸馏**（不做 OCR、不做图像理解），
+只随 `media.images` 落到 fetch 结果 / manifest 里供人查看。所以：
+
+- 文案够长的图文帖（如本次样本 119 字）蒸出来就是这份文案的蒸馏版；
+- 文案为空、只有图片的帖子 → `EMPTY_RESULT: empty_caption_image_only`，如实报错而不是给一份空蒸馏。
+
+### P.3 免登录路线评估（旧 everything-distill vs dtk）
+
+**旧 everything-distill**：仓库里**没有** `douyin_fetch.py`（`grep -rl douyin_fetch /Users/<user>/Projects/everything-distill`
+零命中，`find -iname "*douyin*"` 也只有 `ed/ingest/cn_platforms.py` 等）。实际存在的是
+`ed/ingest/cn_platforms.py`：`douyin_video_id()`（短链 302）+ `douyin_parse_share_page()`（`iesdouyin.com/share/video/<id>`
+的 `window._ROUTER_DATA`）+ 游客标识（`everything_distill.ingest.cn_platforms` 里向字节注册接口匿名领取，24h 缓存）+
+`douyin_download_audio()`（curl 下 mp4 → ffmpeg 抽音，风控时回退 yt-dlp）。**只覆盖视频，只有 desc + 视频直链，无图文。**
+
+**dtk**：本机**无此源，无法评估**（`/Users/<user>/Projects` 无 dtk 目录，`mdfind -name dtk` 只命中一个 vitest 文件名）。
+
+**结论：选旧 everything-distill 这条路线，并行进 AIR 自己的通道，不引 dtk。** 理由：
+
+- 它是本机唯一实测可用的免登录路线（本次两条样本 1.0s 左右出数，无登录、无验证码）；
+- 分享页的 `_ROUTER_DATA` **同时覆盖视频与图文**（`item_list[0].images[]`），比旧实现只取视频更全，
+  所以 AIR 侧没有直接 import `cn_platforms`，而是在 `air/fetch/douyin.py` 重写了一个返回统一形状
+  （`text` + `media.images` + `content_kind`）的 `fetch_douyin_share`，复用同一套「游客标识 + 分享页」思路；
+- 代价：多一次游客标识的匿名 POST（24h 缓存，实测 1 次/进程），分享页会被风控（蜘蛛壳）——
+  此时链序自动落到 `douyin_detail` 浏览器桥，不假装成功。
+
+### P.4 两条回归样本（真实实跑）
+
+```bash
+.venv/bin/python -m air fetch "https://v.douyin.com/Ab7pNTnyT4w/" --json   # 图文
+.venv/bin/python -m air fetch "https://v.douyin.com/GTY__5jo_jU/" --json   # 视频
+```
+
+| 样本 | 结果 |
+|---|---|
+| 图文 `Ab7pNTnyT4w` | `content_kind=note`，短链 → `share/note/7715339076266485897`，文案 119 字，`media.images` 3 张，`media.video_urls` 0，`media.music_urls` 1，227 赞 / 34 评论 / 173 收藏，1.07s，`driver=douyin_share` |
+| 视频 `GTY__5jo_jU` | `content_kind=video`，短链 → `share/video/7714885639845465387`，文案 565 字，`media.video_urls` 1 条（`playwm`→`play`），10.29 万赞 / 989 评论，1.14s，`driver=douyin_share` |
+
+原始输出：`runs/douyin-fix-20261206/note-fetch.json`、`runs/douyin-fix-20261206/video-fetch.json`。
+
+`air doctor --action fetch_douyin_detail`：`douyin_share ok 771.86ms（video 文案 565 字）`；
+`douyin_detail failed NEED_CONFIG`（本 shell 没导出浏览器桥变量，符合预期，非回归）。
+
+### P.5 请求记账（本卡）
+
+计划：图文 1 + 视频 1 + doctor 1 ≈ 3 条（不含短链 302 与游客标识注册）。
+
+实际：**26 条** —— 2 条 curl 短链 302 形状探测（设计前）+ 3 条早期探针脚本（1 次游客标识注册 POST + 2 次分享页 GET）
++ 4 次图文实跑 × 3 条（首跑 / 配乐归位后重取 / 改用 ed 的游客标识后复跑 / `air distill --prepare`）
++ 2 次视频实跑 × 3 条 + 1 条游客标识单测 + 2 条 doctor；不支持的抖音页面在解析前就报错，0 条网络请求。
+每跑一次 CLI 是独立进程，游客标识缓存不跨进程，所以每次 3 条（短链 302 + 注册 POST + 分享页）。
+
+### P.6 已知限制
+
+- **不做 OCR / 图像理解**：图文帖只有文案进蒸馏，图片只记录 URL。
+- **分享页依赖游客标识**：注册接口若变更或限流，`douyin_share` 会以 `UPSTREAM_BROKEN: share_page_shell`
+  暴露，然后落到浏览器桥（需要桥配置）。
+- **短链解析是独立请求**：抓一条短链共 2 次 HTTP（302 + 分享页），比直链多 1 条。
+- 图文帖的 `video` 字段是配乐轨，已归到 `music_urls`，不再冒充视频直链；但配乐 URL 形如
+  `aweme.snssdk.com/aweme/v1/play/?video_id=<mp3>`，仍可能被当成播放地址，下游若要用需自行判 `content_kind`。
