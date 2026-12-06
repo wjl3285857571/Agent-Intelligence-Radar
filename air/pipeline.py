@@ -40,7 +40,7 @@ from .fetch.arxiv import fetch_arxiv_paper, kind_for_arxiv
 from .fetch.bluesky import fetch_bluesky_post, kind_for_bluesky
 from .fetch.browser import browser_fetch
 from .fetch.douban import fetch_douban_subject, kind_for_douban, search_douban
-from .fetch.douyin import fetch_douyin_detail, kind_for_input as kind_for_douyin
+from .fetch.douyin import fetch_douyin_detail, fetch_douyin_share, is_douyin_url
 from .fetch.kuaishou import fetch_kuaishou_detail, kind_for_input as kind_for_kuaishou
 from .fetch.tieba import fetch_tieba_post, kind_for_input as kind_for_tieba
 from .fetch.reddit import (fetch_reddit_post, fetch_reddit_post_json,
@@ -383,6 +383,19 @@ def _reddit_channels(url, timeout_override=None, mirror=None):
     }
 
 
+def _douyin_channels(url, timeout_override=None, mirror=None):
+    """``fetch_douyin_detail`` chain: 免登录分享页先，浏览器详情桥兜底。
+
+    ``douyin_share`` 只发两个 HTTP（短链 302 + 分享页），不需要登录态，视频与
+    图文（image album）都覆盖；``douyin_detail`` 借浏览器标签页读页面自发请求，
+    作为分享页被风控时的兜底。两条通道返回同一形状，链序失败自动下一条。
+    """
+    return {
+        "douyin_share": lambda params: fetch_douyin_share(url, params),
+        "douyin_detail": lambda params: fetch_douyin_detail(url, params),
+    }
+
+
 def _single_channel(channel_id, fetch):
     # ``mirror`` is accepted (and ignored) so every route builder shares the
     # same signature the CLI calls with. ``max_pages`` (only meaningful for the
@@ -407,8 +420,11 @@ FETCH_ROUTES = (
      "callables": _single_channel("xiaoyuzhou_http", fetch_podcast), "raw_value": True},
     {"kind": "weibo", "matches": kind_for_weibo, "action": "fetch_weibo",
      "callables": _weibo_channels, "raw_value": True},
-    {"kind": "douyin", "matches": kind_for_douyin, "action": "fetch_douyin_detail",
-     "callables": _single_channel("douyin_detail", fetch_douyin_detail), "raw_value": True},
+    # 抖音：路由按域名兜（kind 只认 video/note/短链，其它抖音页面在通道里
+    # 报 INPUT_ERROR）。绝不能落到末尾的 x 路由或通用网页阅读 —— 详情页是
+    # JS 渲染，纯 HTTP 只会拿回 "Please wait..." 空壳。
+    {"kind": "douyin", "matches": is_douyin_url, "action": "fetch_douyin_detail",
+     "callables": _douyin_channels, "raw_value": True},
     {"kind": "kuaishou", "matches": kind_for_kuaishou, "action": "fetch_kuaishou_detail",
      "callables": _single_channel("kuaishou_detail", fetch_kuaishou_detail), "raw_value": True},
     {"kind": "tieba", "matches": kind_for_tieba, "action": "fetch_tieba_post",
@@ -472,9 +488,7 @@ def fetch_candidate(candidate, *, health=None):
         outcome.value = {"text": parsed["text"], "complete": True}
         title_override = parsed["title"]
     elif candidate.platform == "douyin":
-        outcome = run_chain("fetch_douyin_detail", {
-            "douyin_detail": lambda params: fetch_douyin_detail(candidate.url, params),
-        }, health=health)
+        outcome = run_chain("fetch_douyin_detail", _douyin_channels(candidate.url), health=health)
     elif candidate.platform == "weibo":
         # 微博正文走详情通道：列表 JSON 的长文是截断的，详情页的
         # /statuses/show|extend 才有全文；桥不可用时退到纯 HTTP 兜底。

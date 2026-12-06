@@ -70,7 +70,7 @@ def test_registry_declares_platform_fetch_for_the_measured_platforms():
     for platform in ("x", "youtube", "xiaoyuzhou", "bilibili", "rss", "douyin"):
         assert platform in section, platform
         assert section[platform]["evidence"]
-    assert section["douyin"]["channel"] == "douyin_detail"
+    assert section["douyin"]["channel"] == "douyin_share"
 
 
 def test_registry_rejects_a_non_boolean_fetchable_flag(tmp_path):

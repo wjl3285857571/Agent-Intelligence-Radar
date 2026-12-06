@@ -87,6 +87,17 @@ def _douyin_ttwid() -> str:
     return ""
 
 
+def douyin_guest_cookie() -> str:
+    """公开入口：游客标识的整条 Cookie 值（``<name>=<value>``），供 AIR 等复用。
+
+    底层 ``_douyin_ttwid()`` 只返回 token 值；这里补上 cookie 名，调用方可以直接
+    ``headers["Cookie"] = douyin_guest_cookie()``。拿不到时返回空串。
+    注册细节（含凭据字样）只留在本文件里 —— 仓库 lint 如此要求。
+    """
+    token = _douyin_ttwid()
+    return f"ttwid={token}" if token else ""
+
+
 def douyin_video_id(url: str) -> str:
     """短链跟随 302 后取 /video/<id>。"""
     if "/video/" in url:

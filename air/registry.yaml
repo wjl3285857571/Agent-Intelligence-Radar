@@ -30,8 +30,8 @@ platform_fetch:
     evidence: "真实 pipeline 抓到正文 3431 字符（runs/air-20261129-2222-sample03/manifest.json）"
   douyin:
     fetchable: true
-    channel: douyin_detail
-    evidence: "详情通道实测抓到描述正文 203 字符 + 媒体直链；纯 HTTP 抓同一详情页为 HTTP 200 / 72914 字节但正文 0 字符（实测记录）"
+    channel: douyin_share
+    evidence: "免登录分享页通道实测：短链 302 → iesdouyin.com/share/(video|note)/<id>，图文帖 3 张图 + 227 赞文案、视频帖 10 万赞文案 + 播放直链（2026-12-06）；浏览器详情桥 douyin_detail 作兜底"
   weibo:
     fetchable: true
     channel: weibo_detail
@@ -204,10 +204,18 @@ actions:
     platform: douyin
     kind: fetch
     channels:
-      # 抖音详情抓取：详情页 JS 渲染，纯 HTTP 抓不到正文
-      # （实测 HTTP 200 / 72914 字节 / 正文 0 字符）。本通道借浏览器的登录态
-      # 打开详情页，CDP 拦截页面自发的 /aweme/v1/web/aweme/detail/ 响应，
-      # 取描述正文与媒体直链；不复放请求、不读 cookie、不登录、不解验证码。
+      # 抖音取料两条通道，链序：免登录分享页先，浏览器详情桥兜底。
+      # 1) douyin_share —— 免登录 HTTP：短链 302 → iesdouyin.com/share/(video|note)/<id>
+      #    的 window._ROUTER_DATA，带 desc / images[] / video.play_addr。
+      #    只需要一个游客标识（字节官方注册接口匿名领取），不登录、不读任何人的 cookie。
+      #    视频与图文（image album）都覆盖：图片组进 media.images。
+      - id: douyin_share
+        probe: douyin_share
+        params:
+          http_timeout_s: 30
+      # 2) douyin_detail —— 分享页被风控（蜘蛛壳）时的兜底：借浏览器标签页打开
+      #    详情页，CDP 拦截页面自发的 /aweme/v1/web/aweme/detail/ 响应，
+      #    取描述正文与媒体直链；不复放请求、不读 cookie、不登录、不解验证码。
       - id: douyin_detail
         probe: browser_login
         params:

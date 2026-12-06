@@ -868,8 +868,29 @@ def liepin_job(timeout, channel):
     raise ProbeError(str(last or "猎聘搜索没有可用职位"), getattr(last, "error_class", "EMPTY_RESULT"))
 
 
+def douyin_share(timeout, channel):
+    """fetch_douyin_detail / douyin_share: 免登录分享页真抓一条（游客标识）。
+
+    一次真实抓取：短链 302（若给的是短链）+ 分享页 HTTP。不需要登录态、不读
+    任何人的 cookie。默认样本是 2026-12-06 实跑过的公开视频。
+    """
+    from .fetch.douyin import DouyinDetailError, fetch_douyin_share
+
+    url = os.environ.get("AIR_PROBE_DOUYIN_URL",
+                         "https://www.douyin.com/video/7714885639845465387")
+    params = dict(channel.get("params", {}))
+    params["http_timeout_s"] = min(float(params.get("http_timeout_s", 30)), timeout or 30)
+    try:
+        result = fetch_douyin_share(url, params)
+    except DouyinDetailError as exc:
+        raise ProbeError(f"抖音分享页取料失败：{exc.reason}", exc.error_class) from exc
+    return True, (f"{result['content_kind']} 文案 {len(result['text'])} 字，"
+                  f"图片 {len(result['media']['images'])} 张")
+
+
 PROBES = {
     "x_status": x_status,
+    "douyin_share": douyin_share,
     "generic_http": generic_http,
     "github_rate_limit": github_rate_limit,
     "v2ex_hot": v2ex_hot,

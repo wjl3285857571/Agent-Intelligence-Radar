@@ -58,10 +58,12 @@ def test_registry_declares_the_douyin_detail_fetch_action():
     action = registry["actions"]["fetch_douyin_detail"]
     assert action["kind"] == "fetch"
     assert action["platform"] == "douyin"
-    assert [channel["id"] for channel in action["channels"]] == ["douyin_detail"]
-    params = action["channels"][0]["params"]
-    assert params["command_env"] == "AIR_BROWSER_CMD_DOUYIN_DETAIL"
-    assert params["transcribe"] is False
+    # 链序：免登录分享页先，浏览器详情桥兜底（2026-12-06 卡D 改动）。
+    assert [channel["id"] for channel in action["channels"]] == ["douyin_share", "douyin_detail"]
+    detail_params = action["channels"][1]["params"]
+    assert detail_params["command_env"] == "AIR_BROWSER_CMD_DOUYIN_DETAIL"
+    assert detail_params["transcribe"] is False
+    assert action["channels"][0]["probe"] == "douyin_share"
 
 
 def test_douyin_detail_is_now_a_fetchable_platform_in_the_registry():
@@ -249,7 +251,8 @@ def test_pipeline_fetches_douyin_candidates_through_the_detail_action(monkeypatc
     result = pipeline.fetch_candidate(candidate)
 
     assert seen["action"] == "fetch_douyin_detail"
-    assert seen["channels"] == ["douyin_detail"]
+    # 两条通道都交给注册表链：免登录分享页先，浏览器详情桥兜底。
+    assert seen["channels"] == ["douyin_share", "douyin_detail"]
     assert result["text"] == "描述正文"
     assert result["channel"] == "douyin_detail"
 
@@ -275,6 +278,11 @@ def test_pipeline_archives_fetched_text_source(monkeypatch, tmp_path, source_fie
     monkeypatch.setenv("AIR_HEALTH_PATH", str(tmp_path / "health.json"))
     monkeypatch.setattr(pipeline, "_discover", lambda **kw: pipeline._url_direct_candidates(
         "douyin", kw["query"], VIDEO_URL))
+    # 分享页通道先跑；这里让它失败（离线、不触网），把断言落回详情通道。
+    def share_unavailable(url, params):
+        raise pipeline.PipelineError("share_page_shell", "UPSTREAM_BROKEN")
+
+    monkeypatch.setattr(pipeline, "fetch_douyin_share", share_unavailable)
     monkeypatch.setattr(pipeline, "fetch_douyin_detail", lambda url, params: {
         "text": "待蒸馏正文", "complete": True, **source_fields})
     monkeypatch.setattr(pipeline, "_distill", lambda text, **kw: f"# 标题\n\n{text}")

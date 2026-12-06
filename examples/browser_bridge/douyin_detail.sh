@@ -2,11 +2,13 @@
 # AIR Douyin detail bridge: network-response interception through
 # the logged-in douyin.com tab in Ego Lite (channel `douyin_detail`).
 #
-#   argv[1]  video URL (https://www.douyin.com/video/<aweme_id>) — the ONLY
+#   argv[1]  item URL — https://www.douyin.com/video/<aweme_id> (video) or
+#            https://www.douyin.com/note/<aweme_id> (image album); the ONLY
 #            real navigation.
 #   stdout   one JSON line:
 #     {"text":"<描述正文>","title":"...","author":"...","duration_ms":...,
-#      "statistics":{...},"media":{"video_urls":[...],"music_urls":[...]},
+#      "content_kind":"video|note","statistics":{...},
+#      "media":{"video_urls":[...],"music_urls":[...],"images":[...]},
 #      "aweme_id":"...","final_url":"...","login_required":false,
 #      "blocked":false,"truncated":false,"complete":true,"captured":N}
 #   or     {"error_class":"...","reason":"..."}
@@ -29,7 +31,7 @@ air_guard_url "$URL" \
   '{"error_class":"INPUT_ERROR","reason":"missing_url"}' \
   '{"error_class":"INPUT_ERROR","reason":"unsupported_detail_url"}' || exit 2
 case "$URL" in
-  https://www.douyin.com/video/*) ;;
+  https://www.douyin.com/video/*|https://www.douyin.com/note/*) ;;
   *)
     echo '{"error_class":"INPUT_ERROR","reason":"unsupported_detail_url"}'
     exit 2
@@ -127,16 +129,26 @@ try {
     const video = info.video || {};
     const play = video.play_addr || video.playAddr || video.download_addr || {};
     const music = info.music || {};
+    // 图文帖（image album）：images[] 每项带 url_list；视频帖这个数组为空。
+    // 每张图只取第一个可下载 URL，顺序即页面里的图片顺序。
+    const images = (Array.isArray(info.images) ? info.images : [])
+      .map((im) => {
+        const list = (im && (im.url_list || im.urlList)) || [];
+        return list.find((u) => typeof u === "string" && /^https?:\/\//.test(u)) || "";
+      })
+      .filter(Boolean);
     console.log("__AIR_JSON__" + JSON.stringify({
       text: desc,
       title: String(info.desc || info.title || "").split("\\n")[0].slice(0, 200),
       author: String((info.author && info.author.nickname) || ""),
       aweme_id: String(info.aweme_id || ""),
+      content_kind: images.length ? "note" : "video",
       duration_ms: video.duration || null,
       statistics: info.statistics || null,
       media: {
         video_urls: (play.url_list || []).slice(0, 3),
         music_urls: (music.play_url && music.play_url.url_list || []).slice(0, 2),
+        images: images,
       },
       final_url: state.final_url,
       login_required: state.login_required,
