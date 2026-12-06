@@ -1,0 +1,90 @@
+{
+  "card": "t_50148d1d",
+  "date": "2026-12-06",
+  "env": {
+    "bridge": "AIR_BRIDGE_BIN not used; AIR_BROWSER_CMD_<CHANNEL>=bash examples/browser_bridge/*.sh"
+  },
+  "runs": {
+    "weibo_comments": {
+      "ok": true,
+      "elapsed_ms": 11823,
+      "comment_count": 1527,
+      "visible_comment_count": 20,
+      "sub_comment_count": 11,
+      "login_limited": true,
+      "sample_root": {
+        "author": "安德碗里面",
+        "text": "姐，你的宝宝来了@玩车豆豆",
+        "likes": 0,
+        "created_at": "2026-12-06T00:20:49Z",
+        "subs": [
+          "",
+          "回复@玩车豆豆:钻粉宝宝值得信赖"
+        ]
+      }
+    },
+    "weibo_creator": {
+      "ok": true,
+      "elapsed_ms": 7508,
+      "uid": "2803301701",
+      "creator": {
+        "name": "人民日报",
+        "followers": 158000000,
+        "following": 3096,
+        "verified": "《人民日报》法人微博",
+        "description": "人民日报法人微博。参与、沟通、记录时代。",
+        "avatar": "https://tvax4.sinaimg.cn/crop.0.0.1018.1018.180/0033ImPzly8h8vgemh8kxj60sa0sadgw02.jpg?KID=imgbed,tva&Expires=1796571459&ssig=GjYCsGthnr"
+      },
+      "post_count": 11,
+      "total": null,
+      "sample_post": {
+        "id": "5373029918180492",
+        "created_at": "2026-12-05T23:33:41Z",
+        "likes": 9186,
+        "comments": 2329,
+        "url": "https://m.weibo.cn/status/5373029918180492"
+      },
+      "sample_text": "【#一组壁纸看中餐的文化内涵#】#中餐有自己的朴素道理# 于味，五味调和，各守分寸；于丰，各美其美，百味共生；于美，食不"
+    },
+    "zhihu_comments": {
+      "ok": true,
+      "elapsed_ms": 6875,
+      "question_title": "如何看待国产大模型的现状？",
+      "answer_id": "3428846297",
+      "comment_count": 131,
+      "visible_comment_count": 10,
+      "sub_comment_count": 1,
+      "login_limited": true,
+      "sample_root": {
+        "author": "南柯长梦",
+        "content": "这纯属虚空锁敌吧？国内所有的AI企业，截至目前为止，我没见企业宣传的时候使用过“遥遥领先”这一词语。很明显，各大企业心里",
+        "likes": 22,
+        "reply_count": 7,
+        "created_at": "2024-04-15T01:13:12Z"
+      }
+    },
+    "zhihu_creator": {
+      "ok": true,
+      "elapsed_ms": 8463,
+      "token": "ke-yu-15-62",
+      "creator": {
+        "name": "摘星狐狸",
+        "headline": "​",
+        "answer_count": 271,
+        "articles_count": 10,
+        "follower_count": null
+      },
+      "item_count": 40,
+      "total": 271,
+      "sample_item": {
+        "id": "2038309707404801344",
+        "title": "短剧会取代长剧的地位吗?",
+        "vote": 32,
+        "comment_count": 4,
+        "created_at": "2026-05-14T09:28:24Z",
+        "url": "https://www.zhihu.com/question/2501562100/answer/2038309707404801344"
+      }
+    }
+  },
+  "finished_at": "2026-12-06T12:38:15.389319Z"
+}

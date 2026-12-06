@@ -32,6 +32,10 @@ export AIR_BROWSER_CMD_ZHIHU_SEARCH="bash $PWD/examples/browser_bridge/account_s
 export AIR_BROWSER_CMD_XUEQIU_SEARCH="bash $PWD/examples/browser_bridge/account_search.sh"
 export AIR_BROWSER_CMD_WEIBO_GUEST="bash $PWD/examples/browser_bridge/weibo_guest.sh"
 export AIR_BROWSER_CMD_WEIBO_DETAIL="bash $PWD/examples/browser_bridge/weibo_detail.sh"
+export AIR_BROWSER_CMD_WEIBO_COMMENTS="bash $PWD/examples/browser_bridge/weibo_comments.sh"
+export AIR_BROWSER_CMD_WEIBO_CREATOR="bash $PWD/examples/browser_bridge/weibo_creator.sh"
+export AIR_BROWSER_CMD_ZHIHU_COMMENTS="bash $PWD/examples/browser_bridge/zhihu_comments.sh"
+export AIR_BROWSER_CMD_ZHIHU_CREATOR="bash $PWD/examples/browser_bridge/zhihu_creator.sh"
 ```
 
 - 跑测试要在**没有**上述 `AIR_BROWSER_CMD_*` 的干净 shell 里（有几个既有用例假设「只设了通用 `AIR_BROWSER_CMD`」，带着通道级变量跑会被误判）。
@@ -50,6 +54,10 @@ export AIR_BROWSER_CMD_WEIBO_DETAIL="bash $PWD/examples/browser_bridge/weibo_det
 | search_weibo | weibo_guest | `ok`（走浏览器兜底，游客态） | `air search "咖啡" --sources weibo --no-summary --top 3` | `discovered_channel=weibo_guest`，3 条候选（首条「姐姐早起赶飞机✈️那就请3个宝宝喝咖啡吧！！」） | 2026-12-06 |
 | fetch_weibo | weibo_detail | `ok`（走浏览器兜底） | `air fetch https://m.weibo.cn/status/5372071463881017 --json` | `kind=status`，标题「【美政府呼吁升级加密系统以防AI破解】」，作者「鸟叔操盘」，正文 342 字；复跑 3/3 成功 | 2026-12-03 |
 | fetch_weibo | weibo_http | `ok`（走浏览器兜底 → weibo_detail） | `fetch_weibo_http('https://m.weibo.cn/status/5372071463881017', {})` | 纯 HTTP 游客读撞 Sina 访客墙（见附 A），`NEED_CREDENTIAL`；同一条微博由 weibo_detail 取到全文 | 2026-12-03 |
+| fetch_weibo_comments | weibo_comments | `ok`（游客态浏览器桥，独立 action） | `fetch_weibo_comments('https://m.weibo.cn/status/5373041662234645')` | `comment_count=1527` / 可见 20 条根评论 / 二级 11 条，`login_limited=true`（只看到第一页），11.8s | 2026-12-06 |
+| fetch_weibo_creator | weibo_creator | `ok`（游客态浏览器桥，独立 action） | `fetch_weibo_creator('https://weibo.com/u/2803301701')` | 「人民日报」，粉丝 1.58 亿 / 关注 3096，作品 11 条（标题/时间/赞/评/转），7.5s | 2026-12-06 |
+| fetch_zhihu_comments | zhihu_comments | `ok`（**登录通道**：评论区要账号才展开） | `fetch_zhihu_comments('https://www.zhihu.com/question/605498415')` | `comment_count=131` / 可见 10 条根评论 / 二级 1 条，`login_limited=true`，6.9s | 2026-12-06 |
+| fetch_zhihu_creator | zhihu_creator | `ok`（**登录通道**：`/people/<token>/answers` 页要账号） | `fetch_zhihu_creator('https://www.zhihu.com/people/ke-yu-15-62')` | 「摘星狐狸」，回答总数 271 / 本次 40 条（标题/链接/赞/评/时间），8.5s | 2026-12-06 |
 | search_xueqiu | xueqiu_search | `ok`（走浏览器兜底） | `air discover xueqiu --query "茅台" --limit 3 --json` | 3 条候选，首条「贵州茅台 SH600519」 | 2026-12-03 |
 | fetch_subtitle | ytdlp_subtitle | `ok` | `fetch_candidate(platform='youtube', url='https://www.youtube.com/watch?v=dQw4w9WgXcQ')` | `channel=ytdlp_subtitle`，字幕 1474 字（`Kind: captions / Language: en`） | 2026-12-03 |
 
