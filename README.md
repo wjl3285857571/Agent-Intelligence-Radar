@@ -96,7 +96,7 @@ The command table below is a reference for standalone CLI mode and for developer
 
 ## Channels
 
-62 registered channels across 27 platforms, all measured (other platforms on 2026-12-04, Kuaishou on 2026-12-06): **54 `ok`, 6 `needs_credential`, 2 `rate_limited` (Semantic Scholar anonymous pool, stage F.4), 0 `no_probe`, 0 `upstream_broken`**. The 54 `ok` rows include the 31 browser channels measured with the bridge environment from `docs/channel-status.md` §E.7 / §G / §H / §I / §J; in a bare shell those report `NEED_CONFIG`. Every claim below maps to a row in [`docs/channel-status.md`](docs/channel-status.md) (stages E, F, G, H, I and J, with the command and output summary for each).
+65 registered channels across 28 platforms, all measured (other platforms on 2026-12-04, Kuaishou and Tieba on 2026-12-06): **57 `ok`, 6 `needs_credential`, 2 `rate_limited` (Semantic Scholar anonymous pool, stage F.4), 0 `no_probe`, 0 `upstream_broken`**. The 57 `ok` rows include the 33 browser channels measured with the bridge environment from `docs/channel-status.md` §E.7 / §G / §H / §I / §J / §L; in a bare shell those report `NEED_CONFIG`. Every claim below maps to a row in [`docs/channel-status.md`](docs/channel-status.md) (stages E, F, G, H, I, J and L, with the command and output summary for each).
 
 | Platform | Actions | Status | Login |
 |---|---|---|---|
@@ -127,6 +127,7 @@ The command table below is a reference for standalone CLI mode and for developer
 | Xianyu (Goofish) | `search_xianyu`, `fetch_xianyu_item` | `ok` (logged in; search cards carry raw price / wanted count / seller block, item pages give title / price / description / seller labels) | **Login required** (guest search page renders nothing, item page shows a network error) → `air login xianyu` |
 | Maimai | `search_maimai` (gossip search), `fetch_maimai_post` (single gossip post) | `ok` (logged in; search cards carry anonymized author / preview / likes / comments, post pages give author / time / circle / topics / body) | **Login required** (guests get 302 to `/platform/login`) → `air login maimai` |
 | Kuaishou | `search_kuaishou`, `search_kuaishou_hot`, `fetch_kuaishou_detail`, `fetch_kuaishou_comments`, `fetch_kuaishou_creator` | hot list / detail / root comments `ok`; keyword search and creator works list `needs_credential` | Guest-reachable: the 精选/热榜 page (`/brilliant`), video detail pages and root comments. **Login required** for keyword search and a creator's works list (a guest page issues no request) → `air login kuaishou`; sub-comments are not loaded for guests, reported as `sub_comments_available=false` |
+| Tieba (Baidu) | `search_tieba`, `fetch_tieba_post`, `fetch_tieba_comments` | `ok` (guest: search 5/5 rows with title / author / reply count; post 125-char body + 2 images; 13 root floors + 19 sub-floors) | None for search (mobile guest JSON `/mo/q/search/thread`). Post pages are HTTP 403 `百度安全验证` over plain HTTP, so detail / comments read the page's own `/c/f/pb/page_pc` in a guest browser; a busy thread is partly collapsed for guests (`login_limited=true` with `comment_count` vs `visible_post_num`), reported instead of pretending the thread has that many replies |
 
 Four channels are `needs_credential`: three are missing a config key (listed below), the fourth is the Liepin job-detail login wall in the table above.
 

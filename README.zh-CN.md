@@ -96,7 +96,7 @@ air distill ./某本书.epub --prepare --insights
 
 ## 支持的通道
 
-27 个平台、62 条注册通道，全部实测过（其余平台 2026-12-04，快手 2026-12-06）：**54 条 `ok`、6 条 `needs_credential`、2 条 `rate_limited`（Semantic Scholar 匿名池，见阶段 F.4）、`no_probe` 为 0、`upstream_broken` 为 0**。54 条 `ok` 里包含 31 条浏览器通道按 [`docs/channel-status.md`](docs/channel-status.md) §E.7 / §G / §H / §I / §J 的桥变量测得；裸 shell 下它们会报 `NEED_CONFIG`。下表每一行都能在该文件（阶段 E / F / G / H / I / J）找到对应的实测记录——命令、输出摘要、日期都在。
+28 个平台、65 条注册通道，全部实测过（其余平台 2026-12-04，快手 / 贴吧 2026-12-06）：**57 条 `ok`、6 条 `needs_credential`、2 条 `rate_limited`（Semantic Scholar 匿名池，见阶段 F.4）、`no_probe` 为 0、`upstream_broken` 为 0**。57 条 `ok` 里包含 33 条浏览器通道按 [`docs/channel-status.md`](docs/channel-status.md) §E.7 / §G / §H / §I / §J / §L 的桥变量测得；裸 shell 下它们会报 `NEED_CONFIG`。下表每一行都能在该文件（阶段 E / F / G / H / I / J / L）找到对应的实测记录——命令、输出摘要、日期都在。
 
 | 平台 | 动作 | 结论 | 是否要登录 |
 |---|---|---|---|
@@ -127,6 +127,7 @@ air distill ./某本书.epub --prepare --insights
 | 闲鱼 | `search_xianyu`、`fetch_xianyu_item` | `ok`（登录态；搜索卡带原样价格 / 想要人数 / 卖家块，详情页给标题 / 价格 / 描述 / 卖家标签） | **要登录**（游客态搜索页不渲染结果、详情页「网络不见了」）→ `air login xianyu` |
 | 脉脉 | `search_maimai`（职言搜索）、`fetch_maimai_post`（单条职言） | `ok`（登录态；搜索卡给脱敏作者 / 预览 / 赞 / 评论，详情页给作者 / 时间 / 圈子 / 话题 / 正文） | **要登录**（游客态任意 web 页 302 到 `/platform/login`）→ `air login maimai` |
 | 快手 | `search_kuaishou`、`search_kuaishou_hot`、`fetch_kuaishou_detail`、`fetch_kuaishou_comments`、`fetch_kuaishou_creator` | 热榜 / 详情 / 评论（根级）`ok`；搜索与创作者作品列表 `needs_credential` | 热榜（`/brilliant`）、详情、根级评论免登录；**搜索页与创作者作品列表要登录**（游客态不发请求）→ `air login kuaishou`；二级评论游客态拿不到（页面展开回复不发请求），如实标 `sub_comments_available=false` |
+| 百度贴吧 | `search_tieba`、`fetch_tieba_post`、`fetch_tieba_comments` | `ok`（游客：搜索 5/5 条带标题 / 作者 / 回复数；帖子正文 125 字 + 2 张图；13 条根楼层 + 19 条楼中楼） | 搜索免登录（移动端游客 JSON `/mo/q/search/thread`）。帖子页直连是 HTTP 403「百度安全验证」，所以详情 / 评论由游客态浏览器读页面自己发的 `/c/f/pb/page_pc`；热帖对游客只展开一部分（`login_limited=true`，同时给 `comment_count` 与 `visible_post_num`），如实标出而不是假装帖子只有这么多回复 |
 
 4 条 `needs_credential` 里，3 条是缺配置键的通道（第 4 条是猎聘职位详情的登录墙，见上表），每条都写明配置键：
 

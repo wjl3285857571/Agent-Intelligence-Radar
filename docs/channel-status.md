@@ -7,6 +7,7 @@
 > **阶段 F 追加（v0.3.0 卡 3-A，见文末）**：新增 4 个公开 API 平台 ×「搜索 + 读取」= 8 条通道，总数 49 条；其中 6 条 `ok`、2 条 `rate_limited`（Semantic Scholar 匿名池），`no_probe` 仍为 0。
 > **阶段 G 追加（v0.3.0 卡 3-B，见文末）**：新增豆瓣 + 猎聘 ×「搜索 + 读取」= 4 条通道（游客态浏览器桥），总数 53 条；其中 3 条 `ok`（豆瓣两条 + 猎聘搜索）、1 条 `needs_credential`（猎聘职位详情：游客配额用完后进登录墙），`no_probe` 仍为 0。
 > **阶段 H / I 追加（v0.3.0 定稿，见文末）**：新增闲鱼 + 脉脉 ×「搜索 + 读取」= 4 条通道（登录态浏览器桥），总计 **26 个平台 / 57 条注册通道**（51 `ok` / 4 `needs_credential` / 2 `rate_limited` / 0 `upstream_broken`），`no_probe` 仍为 0。
+> **阶段 J / L 追加（2026-12-06，见文末）**：新增快手 5 条（热榜 / 详情 / 根级评论 `ok`，搜索与创作者作品列表 `needs_credential`）+ 百度贴吧 3 条（搜索走游客 JSON，详情 / 评论走游客态浏览器桥，全部 `ok`），总计 **28 个平台 / 65 条注册通道**（57 `ok` / 6 `needs_credential` / 2 `rate_limited` / 0 `upstream_broken`），`no_probe` 仍为 0。
 > 下面 A / B / D / C 各段是当时的原始记录，只追加不改写；文末阶段 E 是 v0.2.0 的总账。
 
 ## 结论口径（2026-12-03 确立）
@@ -1893,3 +1894,107 @@ AIR_KUAISHOU_MODE=detail bash examples/browser_bridge/kuaishou.sh \
 - 评论：根级 + 二级结构、游客态 `sub_comments_available=false`、无 payload → `EMPTY_RESULT`；
 - 创作者：头部解析（昵称 / 快手号 / 简介 / 粉丝数 151万 → 1510000）、作品列表被墙 →
   `NEED_CREDENTIAL` 且 reason 带头部昵称、有作品时正常返回、视频 URL 拒收。
+
+---
+
+# 阶段 L（2026-12-06）：百度贴吧（搜索走游客 JSON，详情/评论走浏览器桥）
+
+> 三条通道：`search_tieba` / `fetch_tieba_post` / `fetch_tieba_comments`。
+> 搜索打移动端游客 JSON `/mo/q/search/thread`；详情与评论共用桥脚本
+> `examples/browser_bridge/tieba.sh`（模式由 `AIR_TIEBA_MODE` 选），只读页面
+> 自己发的 `/c/f/pb/page_pc` 响应：不重建、不签名、不重放请求、不读 cookie、
+> 不代登、不解验证码。
+> 阶段 K 已被 `supadata_transcript` / `groq_asr` 补真探针占用，本阶段顺延为 L。
+
+## L.1 游客态实机可达性（2026-12-06 实测）
+
+| 入口 | 直连 HTTP | 游客浏览器 | 依据 |
+|---|---|---|---|
+| `/mo/q/search/thread?word=手机&pn=0` | **HTTP 200 + 真实 JSON** | — | `data.post_list[]` 19 条，每条有 `tid / pid / title / content / post_num / user` |
+| `/p/<tid>` | **HTTP 403** `<title>百度安全验证</title>` | **可达**：标题 / 首楼 / 楼层 / 楼中楼 | 页面自身发 `/c/f/pb/page_pc`（82316 字节 JSON） |
+| `/c/f/pb/page_pc?tid=…`（直连） | HTTP 200 但 `error_code=110001 未知错误`（要 `sign`） | — | 不签名，改读页面自己的响应 |
+| `/mo/q/m?kz=<tid>`、`/f?kw=…`、`/p/comment`、`/p/totalComment` | 全部 HTTP 403 百度安全验证 | — | 风控墙覆盖这些路径 |
+| 热帖全量楼层 | — | **只展开一部分**：DOM 写「登录后查看全部评论内容」 | 实测该帖 `reply_num=38` vs 页面给 14 楼 |
+
+## L.2 三条通道结论
+
+| 通道 | 结论 | 说明 |
+|---|---|---|
+| `search_tieba` | `ok` | 游客可达，实测 5/5 条带标题 / 作者 / 时间 / 链接 / 回复数 / 点赞数；1 次 HTTP 请求，1.14 s |
+| `fetch_tieba_post` | `ok` | 标题「求三千元左右手机推荐」/ 作者「混饭吃v个22」/ 吧「手机(id=153)」/ 首楼正文 125 字 + 2 张图片直链 / `reply_count=38` / `floor_count=14`；`login_limited=true` |
+| `fetch_tieba_comments` | `ok` | 13 条根楼层 + 19 条楼中楼；`comment_count=38`（`thread.reply_num`）与 `visible_post_num=14` 两个数都给；`sub_comments_available=true`（页面 payload 里带了楼中楼），`login_limited=true`（游客只看得到一部分） |
+
+## L.3 实跑命令与原始输出
+
+环境（桥 = 本机 Ego Lite）：
+
+```bash
+export AIR_BRIDGE_BIN=ego-browser
+export AIR_BROWSER_CMD_TIEBA="bash $PWD/examples/browser_bridge/tieba.sh"
+```
+
+搜索（`air discover tieba`，1 次真实 HTTP 请求）：
+
+```
+$ .venv/bin/python -m air discover tieba --query 手机 --limit 5
+标题                    | 平台    | 作者        | 时间                   | 链接
+出一下全服最大，这只116紫的全女求单金羊 | tieba | 喜欢小回忆     | 2026-12-05T15:43:26Z | https://tieba.baidu.com/p/11261023001
+[12-06]求助☆买手机被套路      | tieba | 骰子老大无悔    | 2026-12-05T18:37:48Z | https://tieba.baidu.com/p/11261458681
+长期接手机号代绑              | tieba | 零loving   | 2026-12-05T15:38:04Z | https://tieba.baidu.com/p/11261011783
+不小心误操作服了手机版了          | tieba | 阿鲁卡多🌈     | 2026-12-05T17:27:46Z | https://tieba.baidu.com/p/11261287667
+红米手机买哪一款好，大家给点意见。     | tieba | 大胖子只做保安日结 | 2026-12-05T14:46:49Z | https://tieba.baidu.com/p/11260903353
+dropped: {}
+```
+
+详情（`air fetch`，走 FETCH_ROUTES 的 tieba 路由）：
+
+```
+$ .venv/bin/python -m air fetch 'https://tieba.baidu.com/p/11253648576' --json
+channel: None tid: 11253648576
+title: 求三千元左右手机推荐 | author: 混饭吃v个22 | forum: {'id': 153, 'name': '手机'}
+text_len: 125 | images: 2 | reply_count: 38 | login_limited: True
+```
+
+详情 / 评论的完整结构化结果（Python 层，原始 JSON 落在
+`docs/evidence/tieba-runs-20261206.json`）：
+
+```
+search    OK tieba_search count=5 dropped={} http=1 elapsed=1.14s
+post      OK title=求三千元左右手机推荐 text=125字 images=2 reply_count=38 visible_post_num=14 floor_count=14 login_limited=true elapsed=14.23s
+comments  OK comment_count=38 root_comments=13 sub_comment_count=19 sub_comments_available=true login_limited=true elapsed=17.09s
+```
+
+单通道直跑桥（绕过 Python 层，验证桥自身契约）：
+
+```bash
+AIR_TIEBA_MODE=post bash examples/browser_bridge/tieba.sh \
+  'https://tieba.baidu.com/p/11253648576'
+# → {"pages":[{...page_pc...}],"captured":1,"state":{"final_url":"https://tieba.baidu.com/p/11253648576",
+#    "doc_title":"求三千元左右手机推荐-百度贴吧","body_len":1317,"login_wall":true,"risk":false},
+#    "blocked":false,"login_required":false,"complete":true,"truncated":false}
+```
+
+doctor（三条通道）：
+
+```
+$ for a in search_tieba fetch_tieba_post fetch_tieba_comments; do .venv/bin/python -m air doctor --action $a; done
+search_tieba | tieba_search | ok | | 888.14 | tieba mobile search JSON returned 19 posts
+fetch_tieba_post | tieba_post | ok | | 0.85 | 桥已配置（AIR_BROWSER_CMD_TIEBA → tieba.sh）…
+fetch_tieba_comments | tieba_comments | ok | | 0.88 | 桥已配置（AIR_BROWSER_CMD_TIEBA → tieba.sh）…
+```
+
+## L.4 离线契约测试
+
+`tests/air/test_tieba_discover.py`（11 条）+ `tests/air/test_tieba_fetch.py`（13 条），
+全部离线（HTTP 层 / 桥命令用假实现顶替）：
+
+- 注册表：三条 action 的 `platform` / `kind` / 通道 id / 探针，`platform_fetch.tieba = fetchable`；
+- URL 判定：`/p/<tid>` → `post`（带 `?pn=1` 也认），`/f?kw=` 与非数字 tid 不认；
+- 搜索：URL 构造（`word` + `pn`）、字段与 metrics、去重、`limit`、空结果 → `EMPTY_RESULT`、
+  `no=210009` → `UPSTREAM_BROKEN`、403 风控页与 200 HTML 风控页 → `PLATFORM_BLOCKED`、
+  空关键词不发请求；
+- 详情：标题 / 正文 / 图片 / 作者 / 吧 / 回复数与楼层数、`login_limited` 判定、
+  空正文 → `EMPTY_RESULT`、风控 → `PLATFORM_BLOCKED`、登录墙 → `NEED_CREDENTIAL`、非帖子 URL → `INPUT_ERROR`；
+- 评论：根楼层 + 楼中楼（表情块写成 `[表情名]`）、`sub_comments_available` 两种取值、
+  无楼层 → `EMPTY_RESULT`、登录墙后什么都没有 → `NEED_CREDENTIAL`、多页合并去重；
+- 内容块：文本 / 表情 / 图片的拼装规则。

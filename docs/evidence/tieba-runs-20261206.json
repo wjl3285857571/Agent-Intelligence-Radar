@@ -1,0 +1,256 @@
+{
+  "collected_at": "2026-12-06T10:36:48.330846+00:00",
+  "post_url": "https://tieba.baidu.com/p/11253648576",
+  "query": "手机",
+  "search": {
+    "channel": "tieba_search",
+    "count": 5,
+    "dropped": {},
+    "elapsed_s": 1.14,
+    "rows": [
+      {
+        "title": "女生一定要一直上班吗",
+        "url": "https://tieba.baidu.com/p/11260892289",
+        "author": "读完第七页序",
+        "published_at": "2026-12-05T14:41:42Z",
+        "metrics": {
+          "reply_count": 109,
+          "like_count": 81,
+          "share_count": 2,
+          "view_count": 0
+        }
+      },
+      {
+        "title": "2026值得入手手机有哪些~，现在买",
+        "url": "https://tieba.baidu.com/p/11220043213",
+        "author": "月下独阑珊",
+        "published_at": "2026-11-22T13:01:42Z",
+        "metrics": {
+          "reply_count": 92,
+          "like_count": 48,
+          "share_count": 4,
+          "view_count": 0
+        }
+      },
+      {
+        "title": "求助！！！怎么用电脑玩网易版我的世界手机账号",
+        "url": "https://tieba.baidu.com/p/11072318570",
+        "author": "煤炭猫",
+        "published_at": "2026-10-02T14:42:58Z",
+        "metrics": {
+          "reply_count": 22,
+          "like_count": 3,
+          "share_count": 0,
+          "view_count": 0
+        }
+      },
+      {
+        "title": "手机，手机，手机",
+        "url": "https://tieba.baidu.com/p/10067439080",
+        "author": "小y4509",
+        "published_at": "2025-09-24T04:36:37Z",
+        "metrics": {
+          "reply_count": 57,
+          "like_count": 42,
+          "share_count": 0,
+          "view_count": 0
+        }
+      },
+      {
+        "title": "[12-06]求助☆买手机被套路",
+        "url": "https://tieba.baidu.com/p/11261458681",
+        "author": "骰子老大无悔",
+        "published_at": "2026-12-05T18:37:48Z",
+        "metrics": {
+          "reply_count": 7,
+          "like_count": 1,
+          "share_count": 0,
+          "view_count": 0
+        }
+      }
+    ],
+    "http_requests": {
+      "total": 1,
+      "by_host": {
+        "tieba.baidu.com": 1
+      }
+    }
+  },
+  "post": {
+    "url": "https://tieba.baidu.com/p/11253648576",
+    "final_url": "https://tieba.baidu.com/p/11253648576",
+    "tid": "11253648576",
+    "title": "求三千元左右手机推荐",
+    "text": "我妈荣耀50Pro五年了，后置摄像坏了都舍不得换。\n最近想给她换个手机预算在三千左右，必要可以加几百，256G的就够，要求屏幕好点的，我妹玩我妈手机的伤害小点，然后拍照好点，能用久点的，感谢各位大佬\n现在看了magic9超能版这个怎样？荣耀700呢？",
+    "text_source": "first_floor",
+    "images": [
+      "https://tiebapic.baidu.com/forum/pic/item/2a1c8701a18b87d6ac8e3216410828381e30fde8.jpg?tbpicau=2026-12-17-05_0df5bd2743c9aa18aa76c545fcf2b5b5",
+      "https://tiebapic.baidu.com/forum/pic/item/12d4b31c8701a18b0d278b46d82f07082938fee8.jpg?tbpicau=2026-12-17-05_f98cc9bebac0296fcb4b0d92e38b81e3"
+    ],
+    "author": "混饭吃v个22",
+    "author_id": "4409081948",
+    "forum": {
+      "id": 153,
+      "name": "手机"
+    },
+    "reply_count": 38,
+    "visible_post_num": 14,
+    "floor_count": 14,
+    "created_at": "2026-12-03T06:52:43Z",
+    "login_limited": true,
+    "complete": true,
+    "meta": {
+      "driver": "bash",
+      "text_len": 125,
+      "elapsed_ms": 14231.43,
+      "captured": 1,
+      "body_len": 1317
+    },
+    "elapsed_s": 14.23
+  },
+  "comments": {
+    "url": "https://tieba.baidu.com/p/11253648576",
+    "final_url": "https://tieba.baidu.com/p/11253648576",
+    "tid": "11253648576",
+    "title": "求三千元左右手机推荐",
+    "comment_count": 38,
+    "comments": 13,
+    "sub_comment_count": 19,
+    "sub_comments_available": true,
+    "login_limited": true,
+    "complete": true,
+    "meta": {
+      "driver": "bash",
+      "elapsed_ms": 17089.49,
+      "captured": 1,
+      "root_comments": 13
+    },
+    "elapsed_s": 17.09,
+    "comments_sample": [
+      {
+        "comment_id": "154208801740",
+        "author_id": "6318248981",
+        "author": "橙子很随便",
+        "content": "超能版是游戏机",
+        "images": [],
+        "floor": 0,
+        "published_at": "2026-12-03T07:36:49Z",
+        "like_count": 1,
+        "sub_comments": [
+          {
+            "comment_id": "154208820494",
+            "author_id": "4409081948",
+            "author": "混饭吃v个22",
+            "content": "好的谢谢\n[吐舌]",
+            "images": [],
+            "floor": 0,
+            "published_at": "2026-12-03T07:42:44Z",
+            "like_count": 0,
+            "sub_comments": []
+          }
+        ]
+      },
+      {
+        "comment_id": "154208918319",
+        "author_id": "7066796042",
+        "author": "贵叔_",
+        "content": "荣耀500 Pro是数字系列的巅峰，最好买这个",
+        "images": [],
+        "floor": 0,
+        "published_at": "2026-12-03T08:13:06Z",
+        "like_count": 1,
+        "sub_comments": [
+          {
+            "comment_id": "154209020823",
+            "author_id": "4409081948",
+            "author": "混饭吃v个22",
+            "content": "找不到500pro新机了",
+            "images": [],
+            "floor": 0,
+            "published_at": "2026-12-03T08:44:27Z",
+            "like_count": 0,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "154209028590",
+            "author_id": "7066796042",
+            "author": "贵叔_",
+            "content": "回复 \n :那就看看magic 8 Pro AIR，那个非常棒，很轻，而且性价比高。",
+            "images": [],
+            "floor": 0,
+            "published_at": "2026-12-03T08:46:50Z",
+            "like_count": 0,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "154210242452",
+            "author_id": "1471270432",
+            "author": "梦里寻她终是梦",
+            "content": "回复 \n :不合适，电池不够大，只能亮屏5-6个小时",
+            "images": [],
+            "floor": 0,
+            "published_at": "2026-12-03T15:04:18Z",
+            "like_count": 0,
+            "sub_comments": []
+          }
+        ]
+      },
+      {
+        "comment_id": "154208676801",
+        "author_id": "6524382970",
+        "author": "个性开放网友",
+        "content": "可以换荣耀的X50gt芯片比原来的好，还耐摔1000多",
+        "images": [],
+        "floor": 0,
+        "published_at": "2026-12-03T06:56:43Z",
+        "like_count": 0,
+        "sub_comments": [
+          {
+            "comment_id": "154208690944",
+            "author_id": "4409081948",
+            "author": "混饭吃v个22",
+            "content": "想换个新款点的\n[吐舌]",
+            "images": [],
+            "floor": 0,
+            "published_at": "2026-12-03T07:01:14Z",
+            "like_count": 0,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "154208717288",
+            "author_id": "4504284690",
+            "author": "",
+            "content": "荣耀WIN RT2",
+            "images": [],
+            "floor": 0,
+            "published_at": "2026-12-03T07:09:37Z",
+            "like_count": 0,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "154212449674",
+            "author_id": "516346383",
+            "author": "i师承GSD",
+            "content": "回复 \n :\n[黑线]",
+            "images": [],
+            "floor": 0,
+            "published_at": "2026-12-04T07:19:29Z",
+            "like_count": 0,
+            "sub_comments": []
+          },
+          {
+            "comment_id": "154212543140",
+            "author_id": "4504284690",
+            "author": "",
+            "content": "回复 \n :😨",
+            "images": [],
+            "floor": 0,
+            "published_at": "2026-12-04T07:47:55Z",
+            "like_count": 0,
+            "sub_comments": []
+          }
+        ]
+      }
+    ]
+  }
+}

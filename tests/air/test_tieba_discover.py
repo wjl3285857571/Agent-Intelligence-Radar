@@ -2,7 +2,7 @@
 
 全部离线：HTTP 层用 ``_get_payload`` 注入顶替，不发任何真实请求。
 真实样本实跑记录见 ``docs/evidence/tieba-runs-20261206.json`` 与
-``docs/channel-status.md`` §K。
+``docs/channel-status.md`` §L。
 """
 
 import pytest
