@@ -12,9 +12,11 @@ def _run(*args):
 
 
 def _worktree_files():
-    result = _run("git", "ls-files", "--cached", "--others", "--exclude-standard")
+    # -z：NUL 分隔且不转义中文/特殊文件名；否则 git ls-files 会把中文名
+    # 八进制转义加引号，git grep -- <带引号名> 找不到文件而静默跳过。
+    result = _run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     assert result.returncode == 0, result.stderr
-    return result.stdout.splitlines()
+    return [p for p in result.stdout.split("\0") if p]
 
 
 def test_gitgrep_finds_no_credential_material_in_air_files():
