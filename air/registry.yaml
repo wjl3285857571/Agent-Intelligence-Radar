@@ -225,6 +225,33 @@ actions:
           # transcribe=true 时把媒体直链交给既有音频转写链（everything_distill.ingest.video.transcribe，
           # Groq 云端腿）；默认 false，只用详情页描述正文，避免额外下载与转写开销。
           transcribe: false
+  # ---------------------------------------------------------------------
+  # 卡C-2（2026-12-06）：B站「评论（含二级）」与「创作者主页」两件，独立于
+  # search_bilibili / 通用 fetch，只做加法。
+  # 实测：评论走公开 API —— /x/v2/reply?type=1&oid=<aid>&pn=1 游客 HTTP 200，
+  # data.page.count 是平台总数（实测 5863），data.replies[] 只有 3 条根评论
+  # （游客只放出一小部分，如实标 login_limited）；二级回复用
+  # /x/v2/reply/reply?root=<rpid> 取，游客可读。
+  # 创作者作品列表 /x/space/wbi/arc/search 游客态被风控（HTTP 412 /
+  # code -352 风控校验失败），所以走浏览器桥读页面自己发的响应；撞风控时
+  # 如实报 PLATFORM_BLOCKED，不拿空列表冒充「没有作品」。
+  # ---------------------------------------------------------------------
+  fetch_bilibili_comments:
+    platform: bilibili
+    kind: fetch
+    channels:
+      # 纯 HTTP 通道；探针 bilibili_spi 验的是同一个 API 主机的可达性
+      # （visitor cookie 领取接口），不是评论接口本身。
+      - id: bilibili_comments
+        probe: bilibili_spi
+        params: {min_interval_ms: 1000, timeout_s: 20}
+  fetch_bilibili_creator:
+    platform: bilibili
+    kind: fetch
+    channels:
+      - id: bilibili_creator
+        probe: bridge_command
+        params: {command_env: AIR_BROWSER_CMD_BILIBILI_CREATOR, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, timeout_s: 90}
   search_xhs:
     platform: xiaohongshu
     kind: discover
