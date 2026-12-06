@@ -3,6 +3,32 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.3.1] — 2026-12-07
+
+**Theme: close the coverage gap against MediaCrawler / Agent Reach.** Every capability those tools carried that A.I.R lacked is now filled in — two whole platforms (Kuaishou, Tieba), the missing V2EX node browser, Reddit post + comments, and the "comments (incl. replies) + creator home" pair on the five platforms that already existed. Nothing new is a black box: what cannot be fetched without a login says so, what a data-center IP cannot reach is written down with the upstream response attached.
+
+Verified on 2026-12-07 (macOS, Python 3.12, browser bridge configured, residential egress for Reddit): `pytest` → **1478 passed**; registry → **67 actions / 83 channels**. Guest-first Kuaishou / Tieba search, V2EX nodes and Reddit (via the browser channel) all returned real samples.
+
+### Added
+
+- **Two new platforms, guest-first.** Kuaishou — `search_kuaishou`, `search_kuaishou_hot`, `fetch_kuaishou_detail`, `fetch_kuaishou_comments`, `fetch_kuaishou_creator` (guest-first browser bridge; search / creator / 2nd-level comments are login-walled and report `NEED_CREDENTIAL` honestly). Baidu Tieba — `search_tieba` (guest mobile JSON, 1 HTTP request), `fetch_tieba_post`, `fetch_tieba_comments` (browser bridge reads the page's own `page_pc`; direct `/p/<tid>` is blocked by Baidu's security check).
+- **V2EX node browsing** `fetch_v2ex_node`: node info + topic list over the official public API, `v2ex_direct → v2ex_proxy` fallback. The existing hot-list and topic+replies channels are unchanged.
+- **Reddit post + comments** `fetch_reddit_post`, `fetch_reddit_comments`: a browser channel that reads `shreddit-post` / `shreddit-comment` from the DOM, plus a JSON route gated on `AIR_REDDIT_PROXY`. Reddit's `.json` endpoint rejects non-browser request fingerprints even on a residential IP, so the browser channel is the working path; a data-center egress is blocked outright.
+- **"Comments (incl. replies) + creator home" as standalone actions** on 微博 / 知乎 / B站 / 抖音 / 小红书 — 10 new actions, each usable on its own, separate from detail. Guest-inaccessible levels are marked `login_limited` with both the total and the visible count rather than a fake empty list.
+- **Douyin image albums + guest share channel.** `/note/<id>` and `v.douyin.com/...` short links are now recognized; `douyin_share` returns video and image-album forms uniformly (caption into `text`, image group into `media.images`, video url in `media.video_urls`). Image captions flow into the existing chunk/distill path.
+- **X keyword search over a stored cookie** `search_x_keyword_cookie` (channel `x_graphql_search`): direct SearchTimeline GraphQL from the `air.cred` X cookie. Implemented and covered by offline tests; the stored cookie is currently rejected upstream (X now requires `x-client-transaction-id` request signing), so it reports `NEED_CREDENTIAL`. The robust X search path stays `search_x_topic` (browser interception of the page's own SearchTimeline).
+- **Search scope.** Tieba and Reddit are wired into `air search --sources all`; the comments / creator pair is deliberately excluded from `all` and stays an explicit per-action call.
+
+### Fixed
+
+- **Douyin links no longer fall back to `generic_http`.** An unsupported / unrecognized Douyin URL now raises an explicit error instead of fetching the JS shell and returning "Please wait..." as if it were content (the 14-character incident). Any Douyin URL that has no usable channel errors clearly.
+- **Credential-scan test now covers non-ASCII filenames.** `git ls-files` octal-quotes Chinese filenames and `git grep -- <quoted>` silently skipped them, so credential-looking strings in Chinese-named docs were never scanned; the scan now uses `-z` NUL-separated paths.
+
+### Changed
+
+- `--sources all` grows Tieba + Reddit.
+- Registry: **67 actions / 83 channels**.
+
 ## [0.2.0] — 2026-12-04
 
 **Theme: every channel reaches a conclusion.** This release is not "everything works" — it is "nothing is a black box". All 41 registered channels now carry a conclusion, and all but the two credential-gated ones carry a real probe (`supadata_transcript` / `groq_asr` are gated on `needs:` instead, so they report `needs_credential` and never `no_probe`). What cannot be delivered is written down with the upstream response attached.
