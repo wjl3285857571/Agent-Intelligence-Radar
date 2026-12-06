@@ -559,6 +559,13 @@ def fetch_candidate(candidate, *, health=None):
         }, health=health)
         title_override = outcome.value.get("title")
     else:
+        # 抖音没有「通用网页阅读」这条路：详情页是 JS 渲染，纯 HTTP 抓回来的是
+        # "Please wait..." 空壳（2026-12-06 实测事故：蒸馏只拿到 14 字）。
+        # 走到这里说明路由没接住（例如别的平台参数配了抖音链接），明确报错。
+        if is_douyin_url(candidate.url):
+            raise PipelineError("douyin_url_requires_detail_channel: "
+                                "抖音链接只能走 douyin_share / douyin_detail，"
+                                "通用网页阅读拿不到正文", "INPUT_ERROR")
         outcome = run_chain("read_web", {"generic_http": lambda params: _read_web(candidate.url, params)},
                             health=health)
     result = _result_text(outcome.value, candidate.url)
