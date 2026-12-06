@@ -103,7 +103,7 @@ air distill ./某本书.epub --prepare --insights
 | X | `fetch_x_post`（5 通道）、`search_x_timeline`、`search_x_topic` | `ok` | 单帖免登录（公开 syndication）；时间线 / 话题搜索要登录 |
 | YouTube | `search_youtube`（2）、`fetch_subtitle`、`transcribe_video` | `ok` | 免登录 |
 | B 站 | `search_bilibili` | `ok` | 免登录（游客 SPI） |
-| 小红书 | `search_xhs` | `ok` | 要登录 |
+| 小红书 | `search_xhs`、`fetch_xhs_comments`、`fetch_xhs_creator` | `ok`（评论：470 条总数 / 可见 10 条根评论 + 18 条二级；创作者：118 条笔记，2026-12-06） | **三条都要登录**——搜索、笔记评论、创作者主页都只对登录态浏览器放行。桥只读页面自己发出的 `/api/sns/web/v2/comment/page` + `/comment/sub/page` 与 `/api/sns/web/v1/user_posted` 响应（不重放、不签名、不读 cookie）；首页评论只覆盖一部分时同时给 `comment_count`（笔记自己的计数）与 `visible_comment_count`，并标 `login_limited=true`。会话失效报 `NEED_CREDENTIAL`，不返回空列表 |
 | 抖音 | `search_douyin`（2）、`fetch_douyin_detail`（2） | `ok`（取料：免登录分享页，视频 + **图文 image album** 都支持，文案进 `text`、图片组进 `media.images`；2026-12-06） | 搜索要登录；取料**免登录**（只用匿名游客标识），浏览器桥作兜底 |
 | 微博 | `search_weibo`、`fetch_weibo`（2） | `ok` | 免登录（移动端游客态；2026-12-06 复测 3/3 条） |
 | 知乎 | `search_zhihu`、`fetch_zhihu` | `ok` | 搜索要登录（游客纯 HTTP 是 400 未签名 / 403 反爬壳，2026-12-06 实测）；问题页游客可读 |

@@ -39,6 +39,8 @@ export AIR_BROWSER_CMD_ZHIHU_CREATOR="bash $PWD/examples/browser_bridge/zhihu_cr
 export AIR_BROWSER_CMD_BILIBILI_CREATOR="bash $PWD/examples/browser_bridge/bilibili_creator.sh"
 export AIR_BROWSER_CMD_DOUYIN_COMMENTS="bash $PWD/examples/browser_bridge/douyin_comments.sh"
 export AIR_BROWSER_CMD_DOUYIN_CREATOR="bash $PWD/examples/browser_bridge/douyin_creator.sh"
+export AIR_BROWSER_CMD_XHS_COMMENTS="bash $PWD/examples/browser_bridge/xhs_comments.sh"
+export AIR_BROWSER_CMD_XHS_CREATOR="bash $PWD/examples/browser_bridge/xhs_creator.sh"
 ```
 
 - 跑测试要在**没有**上述 `AIR_BROWSER_CMD_*` 的干净 shell 里（有几个既有用例假设「只设了通用 `AIR_BROWSER_CMD`」，带着通道级变量跑会被误判）。
@@ -65,6 +67,8 @@ export AIR_BROWSER_CMD_DOUYIN_CREATOR="bash $PWD/examples/browser_bridge/douyin_
 | fetch_bilibili_creator | bilibili_creator | `ok`（游客态浏览器桥，独立 action；当日先撞过一次风控 `PLATFORM_BLOCKED`，重试即通） | `fetch_bilibili_creator('https://space.bilibili.com/14804670/video')` | 「无穷小亮的科普日常」，作品 40 条（标题/时间/播放/BV 链接），页面总数 468，3.1s | 2026-12-06 |
 | fetch_douyin_comments | douyin_comments | `ok`（游客态浏览器桥，独立 action） | `fetch_douyin_comments('https://www.douyin.com/video/7714885639845465387')` | `comment_count=991` / 可见 5 条根评论 / 二级 0 条（`sub_comment_total=100`，游客点「展开N条回复」不触发 reply 接口），`login_limited=true`，7.5s | 2026-12-06 |
 | fetch_douyin_creator | douyin_creator | `ok`（游客态浏览器桥，独立 action） | `fetch_douyin_creator('MS4wLjABAAAAB3Qx5iT-XPUp54-wBHTac06qDEKdyWUmKhcIwTIyS5Q25jt7CBoRK-OS-N1ha4Yk')` | 「学院派Academia」，粉丝 179.9 万 / 主页作品数 117，本次 57 条（desc/时间/点赞/评论/播放/链接），5.2s | 2026-12-06 |
+| fetch_xhs_comments | xhs_comments | `ok`（登录态浏览器桥，独立 action） | `fetch_xhs_comments('https://www.xiaohongshu.com/explore/6adcd708000000002c01502c?xsec_token=…&xsec_source=pc_user')` | `comment_count=470`（笔记自己的 `interactInfo.commentCount`）/ 可见 10 条根评论 / 二级 18 条（`sub_comment_total=43`，靠页面自己的「展开N条回复」触发 sub/page），`login_limited=true`（首页只加载一页），9.9s | 2026-12-06 |
+| fetch_xhs_creator | xhs_creator | `ok`（登录态浏览器桥，独立 action） | `fetch_xhs_creator('5a98c0ece8ac2b0c4e3b363c')` | 「毒科技数码」，小红书号 63090142606 / 粉丝 2,566 / 获赞与收藏 11,932，作品 118 条（标题/类型/点赞/时间/带 `xsec_token` 的笔记链接），`more_available=false`（3 轮滚动把 4 批 `user_posted` 全部读完），10.9s | 2026-12-06 |
 | search_xueqiu | xueqiu_search | `ok`（走浏览器兜底） | `air discover xueqiu --query "茅台" --limit 3 --json` | 3 条候选，首条「贵州茅台 SH600519」 | 2026-12-03 |
 | fetch_subtitle | ytdlp_subtitle | `ok` | `fetch_candidate(platform='youtube', url='https://www.youtube.com/watch?v=dQw4w9WgXcQ')` | `channel=ytdlp_subtitle`，字幕 1474 字（`Kind: captions / Language: en`） | 2026-12-03 |
 
@@ -954,6 +958,8 @@ $ air fetch https://www.zhipin.com/job_detail/350c272b89bca8721HJz3Nm1ElFX.html 
 | `search_douyin` | `douyin_browser` | `browser_login` | ok | 2026-12-03 | 登录态浏览器（关键字搜索页） |
 | `fetch_douyin_detail` | `douyin_detail` | `browser_login` | ok | 2026-12-03 | 登录态浏览器（详情页） |
 | `search_xhs` | `xhs_browser` | `browser_login` | ok | 2026-12-03 | 登录态浏览器 |
+| `fetch_xhs_comments` | `xhs_comments` | `bridge_command` | ok | 2026-12-06 | 登录态浏览器桥（读页面自发 `comment/page` + `comment/sub/page`） |
+| `fetch_xhs_creator` | `xhs_creator` | `bridge_command` | ok | 2026-12-06 | 登录态浏览器桥（读页面自发 `user_posted` + `userPageData`） |
 | `search_weibo` | `weibo_guest` | `bridge_command` | ok | 2026-12-03 | 移动端游客态（桥） |
 | `search_github` | `github_rest` | `github_rate_limit` | ok | 2026-12-03 | 匿名 REST 配额 |
 | `fetch_podcast` | `xiaoyuzhou_http` | `xiaoyuzhou_episode` | ok | 2026-12-03 | SSR 页面内嵌 episode payload |
@@ -983,7 +989,7 @@ $ air fetch https://www.zhipin.com/job_detail/350c272b89bca8721HJz3Nm1ElFX.html 
 | 1 | X | `fetch_x_post`（5 通道）/ `search_x_timeline` / `search_x_topic` / `check_x_credential` | ok / ok / ok / needs_credential | 单帖免登录；时间线与话题搜索要登录 |
 | 2 | YouTube | `search_youtube`（2 通道）/ `fetch_subtitle` / `transcribe_video` | ok | 免登录 |
 | 3 | Bilibili | `search_bilibili` | ok | 免登录（游客 SPI） |
-| 4 | 小红书 Xiaohongshu | `search_xhs` | ok | 要登录 |
+| 4 | 小红书 Xiaohongshu | `search_xhs` / `fetch_xhs_comments` / `fetch_xhs_creator` | ok | 要登录（评论、创作者主页同样是登录态；会话失效报 `NEED_CREDENTIAL`） |
 | 5 | 抖音 Douyin | `search_douyin`（2 通道）/ `fetch_douyin_detail` | ok | 要登录 |
 | 6 | 微博 Weibo | `search_weibo` / `fetch_weibo`（2 通道） | ok | 免登录（移动端游客态） |
 | 7 | 知乎 Zhihu | `search_zhihu` / `fetch_zhihu` | ok | 搜索要登录；问题页游客可读 |

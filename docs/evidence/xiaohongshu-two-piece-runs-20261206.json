@@ -1,0 +1,143 @@
+{
+ "date": "2026-12-06",
+ "bridge": "ego-browser (AIR_BRIDGE_BIN)",
+ "identity": "logged-in session (comments/profile pages only answer a logged-in browser; run succeeded without any login step)",
+ "requests": {
+  "planned": 2,
+  "actual_product_path": 6,
+  "breakdown": "本次 2 轮 × 2 个 action = 4 次；上一轮（尝试 1，未提交即中断）2 次。无额外探路请求"
+ },
+ "fetch_xhs_comments": {
+  "ok": true,
+  "elapsed_ms": 9944,
+  "sample_url": "https://www.xiaohongshu.com/explore/6adcd708000000002c01502c?xsec_token=<redacted>&xsec_source=pc_user",
+  "summary": {
+   "note_id": "6adcd708000000002c01502c",
+   "comment_count": 470,
+   "visible_comment_count": 10,
+   "sub_comment_count": 18,
+   "sub_comment_total": 43,
+   "more_available": true,
+   "login_limited": true,
+   "captured": 3
+  },
+  "roots_with_subs": 8,
+  "first_comment": {
+   "id": "6ae01c80000000000f02eb83",
+   "author": "恐龙的忧郁热带",
+   "author_id": "64280f810000000012011376",
+   "text": "就现在这个长度漂亮的不得了啊……",
+   "like_count": 1261,
+   "ip_location": "安徽",
+   "created_at": "2026-10-27T03:37:37Z",
+   "reply_count": 6,
+   "sub_comments": [
+    {
+     "id": "6ae01c93000000001300adfe",
+     "author": "恐龙的忧郁热带",
+     "author_id": "64280f810000000012011376",
+     "text": "美女你这个号后面还发自拍吗",
+     "like_count": 432,
+     "ip_location": "安徽",
+     "created_at": "2026-10-27T03:37:56Z",
+     "reply_count": null,
+     "sub_comments": []
+    },
+    {
+     "id": "6ae02c73000000001300bc94",
+     "author": "食草羊",
+     "author_id": "6153ed2c000000001f03c89a",
+     "text": "会的哦[飞吻R]",
+     "like_count": 3,
+     "ip_location": "四川",
+     "created_at": "2026-10-27T04:45:39Z",
+     "reply_count": null,
+     "sub_comments": []
+    },
+    {
+     "id": "6ae035930000000002010033",
+     "author": "恐龙的忧郁热带",
+     "author_id": "64280f810000000012011376",
+     "text": "已关注！！！",
+     "like_count": 2,
+     "ip_location": "安徽",
+     "created_at": "2026-10-27T05:24:36Z",
+     "reply_count": null,
+     "sub_comments": []
+    },
+    {
+     "id": "6ae0b7090000000012032b6c",
+     "author": "仙僵",
+     "author_id": "5eb6b4000000000001007ae8",
+     "text": "这个才是真正想说的[doge]",
+     "like_count": 1,
+     "ip_location": "四川",
+     "created_at": "2026-10-27T14:36:57Z",
+     "reply_count": null,
+     "sub_comments": []
+    },
+    {
+     "id": "6ae0bf220000000013008ef4",
+     "author": "恐龙的忧郁热带",
+     "author_id": "64280f810000000012011376",
+     "text": "被你发现了[生气R]",
+     "like_count": 0,
+     "ip_location": "安徽",
+     "created_at": "2026-10-27T15:11:30Z",
+     "reply_count": null,
+     "sub_comments": []
+    },
+    {
+     "id": "6ae13eb5000000000f02eb85",
+     "author": "隐星",
+     "author_id": "64d1cd38000000000b0099d5",
+     "text": "+1",
+     "like_count": 0,
+     "ip_location": "安徽",
+     "created_at": "2026-10-28T00:15:50Z",
+     "reply_count": null,
+     "sub_comments": []
+    }
+   ]
+  }
+ },
+ "fetch_xhs_creator": {
+  "ok": true,
+  "elapsed_ms": 10618,
+  "sample_input": "5a98c0ece8ac2b0c4e3b363c",
+  "summary": {
+   "user_id": "5a98c0ece8ac2b0c4e3b363c",
+   "note_count": 118,
+   "total": null,
+   "more_available": false,
+   "captured": 3
+  },
+  "creator": {
+   "name": "毒科技数码",
+   "red_id": "63090142606",
+   "desc": "卖了十年手机的博主\n支持回收 支持面交\n有不懂的可以来问我\n希望你换手机的时候第一个想到我",
+   "ip_location": "辽宁",
+   "follows": 66,
+   "fans": 2566,
+   "interaction": 11932
+  },
+  "first_note": {
+   "id": "6a68dc4e000000000f009afc",
+   "title": "有锁机卡贴机毒科技数码",
+   "type": "video",
+   "liked_count": 10,
+   "created_at": "2026-07-28T16:43:58Z",
+   "url": "https://www.xiaohongshu.com/explore/6a68dc4e000000000f009afc?xsec_token=<redacted>&xsec_source=pc_user"
+  },
+  "note_titles_sample": [
+   "有锁机卡贴机毒科技数码",
+   "17PM现在只要六千多 买17还是等18",
+   "孩子买手机家长不放心",
+   "买17Pro Max之前他专门来当面问了这些问题",
+   "美版iPhone真香！给老婆再买一台！",
+   "美版17ProMax使用体验分享",
+   "免费帮客户修手机我错了吗",
+   "美版iPhone信号真的有问题吗"
+  ]
+ }
+}
