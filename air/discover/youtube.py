@@ -3,9 +3,11 @@
 import json
 import shutil
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 
 from ..common import normalize_datetime, note_http_request, require_query_and_limit, watch_tail
 from ..fetchability import platform_fetchability
@@ -14,8 +16,18 @@ from ..quality import canonicalize_url, filter_candidates
 from ..registry import run_chain
 
 
+def _ytdlp_executable():
+    found = shutil.which("yt-dlp")
+    if found:
+        return found
+    homebrew = Path("/opt/homebrew/bin/yt-dlp")
+    if sys.platform == "darwin" and homebrew.exists():
+        return str(homebrew)
+    raise FileNotFoundError("yt-dlp not found in PATH")
+
+
 def _run_ytdlp(query, limit, timeout=60):
-    executable = shutil.which("yt-dlp") or "/opt/homebrew/bin/yt-dlp"
+    executable = _ytdlp_executable()
     result = subprocess.run(
         [executable, f"ytsearch{limit}:{query}", "--flat-playlist", "--dump-json", "--no-warnings"],
         capture_output=True, text=True, timeout=timeout, check=True,
@@ -34,7 +46,7 @@ def _run_ytdlp(query, limit, timeout=60):
 
 
 def _run_ytdlp_details(url, timeout=30):
-    executable = shutil.which("yt-dlp") or "/opt/homebrew/bin/yt-dlp"
+    executable = _ytdlp_executable()
     result = subprocess.run(
         [executable, url, "--dump-json", "--no-warnings"],
         capture_output=True, text=True, timeout=timeout, check=True,

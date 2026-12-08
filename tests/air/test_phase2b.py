@@ -198,3 +198,12 @@ def test_youtube_with_dates_updates_final_candidates_and_keeps_failures(monkeypa
     assert "second" in warnings[0]
     assert dropped == {}
     assert channel == "ytdlp_search"
+
+
+def test_ytdlp_executable_does_not_fallback_to_homebrew_on_non_macos(monkeypatch):
+    from air.discover import youtube
+
+    monkeypatch.setattr(youtube.shutil, "which", lambda name: None)
+    monkeypatch.setattr(youtube.sys, "platform", "linux")
+    with pytest.raises(FileNotFoundError, match="yt-dlp not found in PATH"):
+        youtube._ytdlp_executable()
