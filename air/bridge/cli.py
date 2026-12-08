@@ -41,9 +41,15 @@ def execute(source, *, mode=None, profile=None, cdp_url=None, channel=None,
         from . import cdp
         return cdp.run_js(source, cdp_url=implementation["cdp_url"], timeout=timeout)
     from . import playwright
-    return playwright.run_js(
-        source, profile=implementation["profile"], channel=implementation["channel"],
-        headless=_headless(), timeout=timeout)
+    kwargs = {
+        "profile": implementation["profile"],
+        "channel": implementation["channel"],
+        "headless": _headless(),
+        "timeout": timeout,
+    }
+    if implementation.get("ignore_https_errors"):
+        kwargs["ignore_https_errors"] = True
+    return playwright.run_js(source, **kwargs)
 
 
 def as_bridge_error(exc):

@@ -178,7 +178,10 @@ def login_with_profile(target, args):
     print(f"用 AIR 专属浏览器打开：{target}")
     print(f"profile：{profile}（登录态留在这里，之后长期复用）")
     print("在浏览器里完成登录后，关掉那个浏览器窗口即可。")
-    final_url = launch_login(target, profile=str(profile), channel=resolved.get("channel"))
+    launch_kwargs = {"profile": str(profile), "channel": resolved.get("channel")}
+    if resolved.get("ignore_https_errors"):
+        launch_kwargs["ignore_https_errors"] = True
+    final_url = launch_login(target, **launch_kwargs)
     print(f"已关闭。登录态保存在 {profile}。")
     if final_url and final_url != target:
         print(f"（浏览器最后停在 {final_url}）")

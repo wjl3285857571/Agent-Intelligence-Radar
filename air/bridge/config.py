@@ -29,6 +29,7 @@ MODE_ENV = "AIR_BROWSER_MODE"
 PROFILE_ENV = "AIR_BROWSER_PROFILE"
 CDP_URL_ENV = "AIR_BROWSER_CDP_URL"
 CHANNEL_ENV = "AIR_BROWSER_CHANNEL"
+IGNORE_HTTPS_ERRORS_ENV = "AIR_BROWSER_IGNORE_HTTPS_ERRORS"
 BRIDGE_CMD_ENV = "AIR_BRIDGE_CMD"
 BRIDGE_BIN_ENV = "AIR_BRIDGE_BIN"
 
@@ -60,6 +61,30 @@ def _value(key):
         raise NeedConfigError(
             f"{_config_hint()}的 {key} 必须是字符串，现在是 {type(value).__name__}。")
     return value.strip() or None
+
+
+def _bool_value(key):
+    """``[browser].<key>`` 的布尔值；缺失返回 ``None``，类型不对抛 NEED_CONFIG。"""
+    value = _section().get(key)
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        raise NeedConfigError(
+            f"{_config_hint()}的 {key} 必须是布尔值（true / false），现在是 {type(value).__name__}。")
+    return value
+
+
+def _bool_env(name):
+    raw = _env(name)
+    if raw is None:
+        return None
+    lowered = raw.lower()
+    if lowered in {"1", "true", "yes", "on"}:
+        return True
+    if lowered in {"0", "false", "no", "off"}:
+        return False
+    raise NeedConfigError(
+        f"环境变量 {name} = {raw!r} 不是合法布尔值；可选 true / false / 1 / 0。")
 
 
 def _env(name):
@@ -116,9 +141,15 @@ def resolve_implementation():
     profile = _env(PROFILE_ENV) or _value("profile") or DEFAULT_PROFILE
     cdp_url = _env(CDP_URL_ENV) or _value("cdp_url") or DEFAULT_CDP_URL
     channel = _env(CHANNEL_ENV) or _value("channel")
+    env_ignore = _bool_env(IGNORE_HTTPS_ERRORS_ENV)
+    cfg_ignore = _bool_value("ignore_https_errors")
+    ignore_https_errors = (
+        env_ignore if env_ignore is not None else bool(cfg_ignore)
+    )
     return {
         "mode": mode,
         "profile": str(Path(profile).expanduser()),
         "cdp_url": cdp_url,
         "channel": channel,
+        "ignore_https_errors": ignore_https_errors,
     }

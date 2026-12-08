@@ -157,3 +157,30 @@ def test_a_non_string_browser_value_is_need_config(tmp_path, monkeypatch):
     with pytest.raises(NeedConfigError) as caught:
         config.resolve_implementation()
     assert "profile" in str(caught.value)
+
+
+def test_ignore_https_errors_defaults_false_and_supports_config_and_env(tmp_path, monkeypatch):
+    assert config.resolve_implementation()["ignore_https_errors"] is False
+
+    _write_config(tmp_path, monkeypatch, '[browser]\nignore_https_errors = true\n')
+    assert config.resolve_implementation()["ignore_https_errors"] is True
+
+    monkeypatch.setenv("AIR_BROWSER_IGNORE_HTTPS_ERRORS", "0")
+    assert config.resolve_implementation()["ignore_https_errors"] is False
+
+    monkeypatch.setenv("AIR_BROWSER_IGNORE_HTTPS_ERRORS", "true")
+    assert config.resolve_implementation()["ignore_https_errors"] is True
+
+
+def test_invalid_ignore_https_errors_raises_need_config(tmp_path, monkeypatch):
+    _write_config(tmp_path, monkeypatch, '[browser]\nignore_https_errors = "yes"\n')
+    with pytest.raises(NeedConfigError) as caught:
+        config.resolve_implementation()
+    assert "ignore_https_errors" in str(caught.value)
+
+    _write_config(tmp_path, monkeypatch, '[browser]\nignore_https_errors = false\n')
+    monkeypatch.setenv("AIR_BROWSER_IGNORE_HTTPS_ERRORS", "maybe")
+    with pytest.raises(NeedConfigError) as caught:
+        config.resolve_implementation()
+    assert "AIR_BROWSER_IGNORE_HTTPS_ERRORS" in str(caught.value)
+

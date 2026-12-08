@@ -148,13 +148,21 @@ async def drive(context, js, *, take_first_page=True):
     return runtime.result_payload(session.messages, value)
 
 
-async def _run(js, profile, headless, channel):
+def _launch_args(ignore_https_errors=False):
+    args = ["--no-first-run", "--no-default-browser-check"]
+    if ignore_https_errors:
+        args.append("--ignore-certificate-errors")
+    return args
+
+
+async def _run(js, profile, headless, channel, ignore_https_errors=False):
     async_playwright = load_async_api()
     async with async_playwright() as pw:
         try:
             context = await pw.chromium.launch_persistent_context(
                 str(profile), headless=headless, channel=channel or None,
-                args=["--no-first-run", "--no-default-browser-check"])
+                ignore_https_errors=bool(ignore_https_errors),
+                args=_launch_args(ignore_https_errors))
         except Exception as exc:
             raise _launch_error(exc) from exc
         try:
@@ -163,18 +171,21 @@ async def _run(js, profile, headless, channel):
             await context.close()
 
 
-def run_js(js, *, profile, headless=True, channel=None, timeout=300.0):
+def run_js(js, *, profile, headless=True, channel=None, timeout=300.0,
+           ignore_https_errors=False):
     """在持久化 profile 里跑一段 JS，返回单行 JSON 的 payload（dict）。"""
     try:
         return asyncio.run(asyncio.wait_for(
-            _run(js, profile, headless, channel), timeout))
+            _run(js, profile, headless, channel, ignore_https_errors=ignore_https_errors),
+            timeout))
     except asyncio.TimeoutError as exc:
         raise BridgeError(
             "TIMEOUT", "bridge_timeout",
             f"浏览器桥超过 {timeout:g}s 没结束（页面太慢或脚本卡住了）。") from exc
 
 
-def launch_login(url, *, profile, channel=None, wait_for=None, timeout_s=0.0):
+def launch_login(url, *, profile, channel=None, wait_for=None, timeout_s=0.0,
+                 ignore_https_errors=False):
     """有头浏览器打开登录页，等用户自己登录；profile 留在磁盘上长期复用。
 
     ``wait_for(page)`` 是可选的就地判据（返回 True 即认为登录完成），最多等
@@ -188,7 +199,8 @@ def launch_login(url, *, profile, channel=None, wait_for=None, timeout_s=0.0):
         try:
             context = pw.chromium.launch_persistent_context(
                 str(profile), headless=False, channel=channel or None,
-                args=["--no-first-run", "--no-default-browser-check"])
+                ignore_https_errors=bool(ignore_https_errors),
+                args=_launch_args(ignore_https_errors))
         except Exception as exc:
             raise _launch_error(exc) from exc
         try:

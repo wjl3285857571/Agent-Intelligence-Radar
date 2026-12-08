@@ -176,6 +176,23 @@ def test_execute_dispatches_to_playwright_by_default(monkeypatch, tmp_path):
     assert calls and calls[0][0] == "playwright"
     assert calls[0][1] == "return 1;"
     assert calls[0][2]["profile"].endswith("/.air/browser-profile")
+    assert "ignore_https_errors" not in calls[0][2]
+
+
+def test_execute_forwards_opt_in_ignore_https_errors(monkeypatch, tmp_path):
+    calls = []
+    from air.bridge import playwright
+
+    monkeypatch.setenv("AIR_BROWSER_IGNORE_HTTPS_ERRORS", "1")
+    monkeypatch.setattr(
+        playwright, "run_js",
+        lambda source, **kwargs: calls.append(kwargs) or {"ok": True})
+
+    cli.execute("return 1;")
+
+    assert calls and calls[0]["ignore_https_errors"] is True
+    assert "--ignore-certificate-errors" not in playwright._launch_args(False)
+    assert "--ignore-certificate-errors" in playwright._launch_args(True)
 
 
 def test_execute_dispatches_to_cdp_when_configured(monkeypatch, tmp_path):
