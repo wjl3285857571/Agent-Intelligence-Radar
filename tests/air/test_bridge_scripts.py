@@ -224,13 +224,18 @@ def test_air_extract_json_takes_the_last_marked_line_only():
     assert _common(script, "").stdout == ""
 
 
+def _stat_mode_cmd(target):
+    return f"stat -f %Lp {target}" if sys.platform == "darwin" else f"stat -c %a {target}"
+
+
 def test_air_input_write_is_verbatim_private_and_rejects_control_characters(tmp_path):
+    stat_file = _stat_mode_cmd('"$d/url"')
     script = (
         '. "$1/bridge_common.sh"; '
         'd=$(air_input_dir) || exit 1; '
         'air_input_write "$d" url "$2" || exit 3; '
         'cat "$d/url"; echo; '
-        'printf %s "$(stat -f %Lp "$d/url")"; echo; '
+        f'printf %s "$({stat_file})"; echo; '
         'rm -rf "$d"'
     )
     hostile = 'https://x.com/a"b&c|d`$(id)`'
@@ -247,9 +252,10 @@ def test_air_input_write_is_verbatim_private_and_rejects_control_characters(tmp_
 
 
 def test_air_input_dir_is_private_and_matches_the_spliced_charset():
+    stat_dir = _stat_mode_cmd('"$d"')
     script = (
         '. "$1/bridge_common.sh"; d=$(air_input_dir) || exit 1; '
-        'printf %s "$d"; echo; stat -f %Lp "$d"; rm -rf "$d"'
+        f'printf %s "$d"; echo; {stat_dir}; rm -rf "$d"'
     )
     path, mode = _common(script).stdout.splitlines()
     assert re.fullmatch(r"/tmp/air_bridge\.[A-Za-z0-9]+", path), path
