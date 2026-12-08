@@ -326,3 +326,60 @@ def test_x_probe_cooldowns_for_repeated_invalid_and_rate_limit(tmp_path):
         record = json.loads(path.read_text())["x_auth_probe"]
         assert record["status"] == state
         assert datetime.fromisoformat(record["cooldown_until"]) == base + delta + cooldown
+
+
+def test_keychain_backend_handles_missing_security_cli(monkeypatch):
+    def missing_security(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "security")
+
+    monkeypatch.setattr("air.credentials.subprocess.run", missing_security)
+    store = KeychainBackend()
+    assert store.get("x") is None
+    assert store.list() == []
+    assert store.list("x") == []
+    assert store.delete("x") is False
+
+
+def test_doctor_reports_missing_credential_when_security_cli_is_absent(monkeypatch, tmp_path):
+    from air import adapters
+    from air.doctor import doctor
+    from air.health import HealthStore
+
+    registry_path = tmp_path / "registry.yaml"
+    registry_path.write_text(
+        "version: 1\n"
+        "defaults:\n"
+        "  failure_window_hours: 24\n"
+        "  max_consecutive_failures: 2\n"
+        "  cooldown_hours: 6\n"
+        "actions:\n"
+        "  check_x_credential:\n"
+        "    platform: x\n"
+        "    kind: fetch\n"
+        "    channels:\n"
+        "      - {id: x_auth, probe: x_auth_probe, needs: air.cred.x}\n"
+        "  public_action:\n"
+        "    platform: hn\n"
+        "    kind: discover\n"
+        "    channels:\n"
+        "      - {id: hn_api, probe: hn_probe}\n",
+        encoding="utf-8",
+    )
+
+    def missing_security(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "security")
+
+    monkeypatch.setenv("AIR_REGISTRY_PATH", str(registry_path))
+    monkeypatch.setattr("air.credentials.subprocess.run", missing_security)
+    monkeypatch.setattr("air.registry.get_credential_store", lambda: KeychainBackend())
+    monkeypatch.setattr(adapters, "PROBES", {
+        "x_auth_probe": lambda timeout, channel: (True, "ok"),
+        "hn_probe": lambda timeout, channel: (True, "hn ok"),
+    })
+
+    rows = doctor(health=HealthStore(tmp_path / "health.json"))
+    by_action = {row["action"]: row for row in rows}
+    assert by_action["check_x_credential"]["status"] == "missing_credential"
+    assert by_action["check_x_credential"]["error_class"] == "NEED_CREDENTIAL"
+    assert by_action["public_action"]["status"] == "ok"
+

@@ -138,7 +138,12 @@ class KeychainBackend(CredentialStore):
 
     def get(self, platform: str, label: str | None = None) -> dict | None:
         service = _service(platform, label)
-        result = self._run(["find-generic-password", "-s", service, "-w"])
+        try:
+            result = self._run(["find-generic-password", "-s", service, "-w"])
+        except OSError:
+            # security CLI missing (non-macOS): treat as "no stored credential"
+            # instead of crashing the caller (e.g. air doctor on Linux).
+            return None
         if result.returncode != 0 and label is None:
             names = [row["name"] for row in self.list(platform)]
             if len(names) == 1:
@@ -164,13 +169,19 @@ class KeychainBackend(CredentialStore):
 
     def delete(self, platform: str, label: str | None = None) -> bool:
         service = _service(platform, label)
-        result = self._run(["delete-generic-password", "-s", service])
+        try:
+            result = self._run(["delete-generic-password", "-s", service])
+        except OSError:
+            return False
         return result.returncode == 0
 
     def list(self, platform: str | None = None) -> list[dict]:
         # Parsing only service attributes avoids invoking security with -g and
         # never prints the dump. Purge subsequently deletes exact service names.
-        result = self._run(["dump-keychain"])
+        try:
+            result = self._run(["dump-keychain"])
+        except OSError:
+            return []
         if result.returncode != 0:
             return []
         prefix = _service(platform) if platform else _SERVICE_PREFIX
