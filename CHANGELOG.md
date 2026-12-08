@@ -3,6 +3,24 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.3.2] — 2026-12-08
+
+**Theme: Linux/non-macOS compatibility & sandboxed bridge ergonomics.** Verified on 2026-12-08: `pytest` → **1484 passed**.
+
+### Added
+
+- **Opt-in `[browser].ignore_https_errors` / `AIR_BROWSER_IGNORE_HTTPS_ERRORS`** (default `false`) for Playwright bridge sessions running behind sandbox or corporate MITM proxies with custom CAs.
+
+### Fixed
+
+- **`air doctor` no longer crashes on Linux/Windows** when the macOS `security` CLI is absent: `KeychainBackend.get/list/delete` now treat a missing keychain binary as "no stored credential" (`NEED_CREDENTIAL`) instead of aborting the whole health report.
+- **YouTube `yt-dlp` lookup on non-macOS** no longer falls back to `/opt/homebrew/bin/yt-dlp` when `yt-dlp` is absent from `PATH`; it raises a clear `FileNotFoundError` so the chain falls back to Invidious cleanly.
+- **Portable `stat` flags in `tests/air/test_bridge_scripts.py`** (`-f %Lp` on macOS, `-c %a` on Linux) so the full test suite passes cleanly on GNU/Linux.
+
+### Changed
+
+- **Reddit documentation & registry wording** updated to reflect Reddit's policy shutdown of anonymous `.json` / public RSS endpoints rather than attributing HTTP 403 solely to IP blocking.
+
 ## [0.3.1] — 2026-12-07
 
 **Theme: close the coverage gap against MediaCrawler / Agent Reach.** Every capability those tools carried that A.I.R lacked is now filled in — two whole platforms (Kuaishou, Tieba), the missing V2EX node browser, Reddit post + comments, and the "comments (incl. replies) + creator home" pair on the five platforms that already existed. Nothing new is a black box: what cannot be fetched without a login says so, what a data-center IP cannot reach is written down with the upstream response attached.
