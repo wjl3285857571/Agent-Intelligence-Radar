@@ -489,7 +489,7 @@ actions:
         params: {command_env: AIR_BROWSER_CMD_REDDIT_SEARCH, min_interval_ms: 5000, timeout_s: 60}
   # ---------------------------------------------------------------------
   # 阶段 L（2026-12-06）：Reddit 帖子详情 / 评论（含二级）。
-  # 实测：直连 https://www.reddit.com<path>.json 是 HTTP 403（IP 被拦，返回拦截页），
+  # 实测：直连 https://www.reddit.com<path>.json 返回 HTTP 403（Reddit 官方已关停匿名 .json / RSS 访问），
   # 所以 JSON 路线只在配了 AIR_REDDIT_PROXY 时可用（见 README「Reddit」一节）；
   # 没配时 JSON 通道报 NEED_CONFIG，链式路由落到游客态浏览器桥。桥只读页面渲染出的
   # shreddit-post / shreddit-comment，不读 cookie、不代登、不解验证码、不重放请求。

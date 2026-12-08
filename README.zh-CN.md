@@ -108,7 +108,7 @@ air distill ./某本书.epub --prepare --insights
 | 微博 | `search_weibo`、`fetch_weibo`（2） | `ok` | 免登录（移动端游客态；2026-12-06 复测 3/3 条） |
 | 知乎 | `search_zhihu`、`fetch_zhihu` | `ok` | 搜索要登录（游客纯 HTTP 是 400 未签名 / 403 反爬壳，2026-12-06 实测）；问题页游客可读 |
 | 雪球 | `search_xueqiu` | `ok` | 要登录 |
-| Reddit | `search_reddit`、`fetch_reddit_post`、`fetch_reddit_comments` | `ok`（游客：搜索 5/5 条；帖子正文 662 字 + 1 张图 + 分数 / 评论总数；可见 100 条评论 = 53 根 + 47 楼中楼，`comment_count=195`） | 游客态浏览器路线免登录。本机直连 `reddit.com/*.json` 是 **HTTP 403**（IP 被拦的拦截页，`r.jina.ai` 同样被拦），所以 JSON 通道要配 `AIR_REDDIT_PROXY` 才走（见下）；不配就落到游客态浏览器桥，读页面渲染出的 `shreddit-post` / `shreddit-comment`。热帖对游客只渲染一部分（`login_limited=true`，同时给 `visible_comment_count` 与 `comment_count`），如实标出而不是假装没有更多回复 |
+| Reddit | `search_reddit`、`fetch_reddit_post`、`fetch_reddit_comments` | `ok`（游客：搜索 5/5 条；帖子正文 662 字 + 1 张图 + 分数 / 评论总数；可见 100 条评论 = 53 根 + 47 楼中楼，`comment_count=195`） | 游客态浏览器路线免登录。直连 `reddit.com/*.json` 返回 **HTTP 403**（Reddit 官方政策已关停匿名 `.json` 与公开 RSS 访问，`r.jina.ai` 同样被拦），所以 JSON 通道要配 `AIR_REDDIT_PROXY` 才走（见下）；不配就落到游客态浏览器桥，读页面渲染出的 `shreddit-post` / `shreddit-comment`。热帖对游客只渲染一部分（`login_limited=true`，同时给 `visible_comment_count` 与 `comment_count`），如实标出而不是假装没有更多回复 |
 | GitHub | `search_github` | `ok` | 免登录（匿名配额） |
 | V2EX | `fetch_v2ex`（2）、`fetch_v2ex_node`（2） | `ok`（节点浏览：官方公开 API 拿到节点信息 + 节点 `python` 下 10 条主题） | 免登录 |
 | 小宇宙 | `fetch_podcast` | `ok`（翻页不支持） | 免登录 |

@@ -156,7 +156,7 @@ def _get_json(url, proxy, timeout):
         request.set_proxy(host, "http")
     text = http_json(
         request, timeout, error_factory=RedditError,
-        http_error=lambda code: ("reddit_blocked: HTTP 403（IP 被拦或代理未生效）",
+        http_error=lambda code: ("reddit_blocked: HTTP 403（Reddit 匿名 .json 已关停或代理未生效）",
                                  ErrorClass.PLATFORM_BLOCKED.value) if code == 403 else None,
         http_message="reddit request failed with HTTP {code}",
         generic_message="reddit request failed: {exc}",
