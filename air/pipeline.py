@@ -36,7 +36,7 @@ from .discover.site_search import discover_douyin, discover_weibo, discover_xhs
 from .discover.tieba import search_tieba
 from .discover.x_topic import discover_x_topic
 from .discover.youtube import discover_youtube
-from .errors import classify
+from .errors import ErrorClass, classify
 from .fetchability import annotate, is_demoted, platform_fetchability
 from .fetch.arxiv import fetch_arxiv_paper, kind_for_arxiv
 from .fetch.bluesky import fetch_bluesky_post, kind_for_bluesky
@@ -299,7 +299,7 @@ def _fetch_subtitle(url, params):
         text = "\n".join(line for line in lines if line)
         if not text:
             raise PipelineError("no_content", "EMPTY_RESULT")
-        return {"url": url, "text": text, "complete": True}
+        return {"url": url, "text": text, "complete": True, "text_source": "subtitle"}
 
 
 def _fetch_subtitle_invidious(url, params):
@@ -312,7 +312,71 @@ def _fetch_subtitle_invidious(url, params):
     text = result.get("text", "")
     if not text.strip():
         raise PipelineError("no_content", "EMPTY_RESULT")
-    return {"url": url, "text": text, "complete": True}
+    return {"url": url, "text": text, "complete": True, "text_source": "subtitle-invidious"}
+
+
+_VIDEO_ERROR_CLASSES = {
+    "missing_key": "NEED_CREDENTIAL",
+    "needs_login": "NEED_CREDENTIAL",
+    "missing_tool": "NEED_CONFIG",
+    "ip_blocked": "PLATFORM_BLOCKED",
+    "geo_blocked": "PLATFORM_BLOCKED",
+    "paywalled": "PLATFORM_BLOCKED",
+    "no_subs_no_audio": "EMPTY_RESULT",
+    "network": "TIMEOUT",
+    "unsupported": "INPUT_ERROR",
+}
+
+
+def is_youtube_url(url):
+    """复用 everything_distill PLATFORM_HINTS 口径识别 YouTube 链接。"""
+    from everything_distill.ingest.video import platform_of
+
+    return platform_of(str(url or "")) == "YouTube"
+
+
+def is_bilibili_url(url):
+    """复用 everything_distill PLATFORM_HINTS 口径识别 B 站视频链接（排除空间主页）。"""
+    from everything_distill.ingest.video import platform_of
+
+    raw = str(url or "")
+    host = (urlsplit(raw).hostname or "").lower()
+    if host == "space.bilibili.com":
+        return False
+    return platform_of(raw) == "B站"
+
+
+def _fetch_video_transcript(url, params):
+    """复用 everything_distill.ingest.video.to_transcript（字幕→ASR 一体化）。"""
+    from everything_distill.ingest.video import to_transcript
+
+    prefer = params.get("prefer", "auto")
+    timeout = int(params.get("timeout_s", 300))
+    result = to_transcript(url, prefer=prefer, timeout=timeout)
+    if not result.get("ok"):
+        reason_code = str(result.get("reason_code") or "")
+        reason = str(result.get("reason") or result.get("detail") or "video_transcript_failed")
+        detail = str(result.get("detail") or "")
+        msg = f"{reason_code}: {reason}" if reason_code else reason
+        if detail and detail not in msg:
+            msg = f"{msg} ({detail[:200]})"
+        raise PipelineError(msg, _VIDEO_ERROR_CLASSES.get(reason_code, "UPSTREAM_BROKEN"))
+    text = result.get("text", "")
+    if not str(text).strip():
+        raise PipelineError("no_content", "EMPTY_RESULT")
+    via = str(result.get("via") or "transcript")
+    asr_model = str(result.get("asr_model") or "")
+    text_source = f"{via}/{asr_model}" if via == "asr" and asr_model else via
+    payload = {
+        "url": url,
+        "text": text,
+        "complete": True,
+        "text_source": text_source,
+        "via": via,
+    }
+    if result.get("title"):
+        payload["title"] = result["title"]
+    return payload
 
 
 def _result_text(value, url):
@@ -471,6 +535,10 @@ FETCH_ROUTES = (
      "callables": _single_channel("xianyu_item_browser", fetch_xianyu_item), "raw_value": True},
     {"kind": "maimai", "matches": kind_for_maimai, "action": "fetch_maimai_post",
      "callables": _single_channel("maimai_post_browser", fetch_maimai_post), "raw_value": True},
+    {"kind": "bilibili", "matches": is_bilibili_url, "action": "fetch_video",
+     "callables": _single_channel("ed_transcript", _fetch_video_transcript), "raw_value": True},
+    {"kind": "youtube", "matches": is_youtube_url, "action": "fetch_video",
+     "callables": _single_channel("ed_transcript", _fetch_video_transcript), "raw_value": True},
     {"kind": "x", "matches": lambda url: True, "action": "fetch_x_post",
      "callables": _mirror_channels, "raw_value": False},
 )
@@ -483,10 +551,27 @@ def fetch_candidate(candidate, *, health=None):
         outcome = run_chain("fetch_x_post", _mirror_channels(candidate.url), health=health,
                             channel_ids=["x_browser"] if candidate.needs_browser else None)
     elif candidate.platform == "youtube":
-        outcome = run_chain("fetch_subtitle", {
-            "ytdlp_subtitle": lambda params: _fetch_subtitle(candidate.url, params),
-            "invidious_subtitle": lambda params: _fetch_subtitle_invidious(candidate.url, params),
+        try:
+            outcome = run_chain("fetch_subtitle", {
+                "ytdlp_subtitle": lambda params: _fetch_subtitle(candidate.url, params),
+                "invidious_subtitle": lambda params: _fetch_subtitle_invidious(candidate.url, params),
+            }, health=health)
+        except Exception as exc:
+            if classify(exc).error_class != ErrorClass.EMPTY_RESULT:
+                raise
+            # 字幕链全军覆没且确认无字幕（EMPTY_RESULT）时，落 ed to_transcript 的 ASR 兜底。
+            outcome = run_chain("fetch_video", {
+                "ed_transcript": lambda params: _fetch_video_transcript(
+                    candidate.url, {**params, "prefer": "audio"}),
+            }, health=health)
+        if isinstance(outcome.value, dict) and outcome.value.get("title"):
+            title_override = outcome.value["title"]
+    elif candidate.platform == "bilibili":
+        outcome = run_chain("fetch_video", {
+            "ed_transcript": lambda params: _fetch_video_transcript(candidate.url, params),
         }, health=health)
+        if isinstance(outcome.value, dict) and outcome.value.get("title"):
+            title_override = outcome.value["title"]
     elif candidate.platform == "xiaoyuzhou":
         outcome = run_chain("fetch_podcast", {
             "xiaoyuzhou_http": lambda params: fetch_podcast(candidate.url, params),
@@ -579,9 +664,9 @@ def fetch_candidate(candidate, *, health=None):
                             health=health)
     result = _result_text(outcome.value, candidate.url)
     # 正文来源标注：抖音（asr/描述）与微博（详情响应/DOM/HTTP 兜底）都带。
-    if candidate.platform in {"douyin", "weibo", "linkedin", "facebook", "instagram", "boss",
-                              "hackernews", "arxiv", "semanticscholar", "bluesky",
-                              "douban", "liepin", "xianyu", "maimai"} \
+    if candidate.platform in {"bilibili", "youtube", "douyin", "weibo", "linkedin", "facebook",
+                              "instagram", "boss", "hackernews", "arxiv", "semanticscholar",
+                              "bluesky", "douban", "liepin", "xianyu", "maimai"} \
             and isinstance(outcome.value, dict) and outcome.value.get("text_source"):
         result["text_source"] = outcome.value["text_source"]
     if isinstance(outcome.value, dict) and isinstance(outcome.value.get("diagnostics"), dict):

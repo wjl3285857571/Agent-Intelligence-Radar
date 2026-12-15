@@ -89,12 +89,15 @@ def load_target(target):
             "", None, None, platform_fetchability(platform), "direct",
             datetime.now(timezone.utc).isoformat(), "", needs_browser=False)
         fetched = fetch_candidate(candidate)
-        return {"kind": "url", "url": target,
-                "title": fetched.get("title") or candidate.title,
-                "text": fetched["text"], "channel": fetched["channel"],
-                "complete": bool(fetched.get("complete", True)),
-                "fetched_at": fetched.get("fetched_at")
-                or datetime.now(timezone.utc).isoformat()}
+        loaded = {"kind": "url", "url": target,
+                  "title": fetched.get("title") or candidate.title,
+                  "text": fetched["text"], "channel": fetched["channel"],
+                  "complete": bool(fetched.get("complete", True)),
+                  "fetched_at": fetched.get("fetched_at")
+                  or datetime.now(timezone.utc).isoformat()}
+        if fetched.get("text_source"):
+            loaded["text_source"] = fetched["text_source"]
+        return loaded
     path = Path(str(target)).expanduser()
     if not path.is_file():
         raise ValueError(f"file not found: {target}")
@@ -164,6 +167,7 @@ def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEP
         "truncated_for_distill": provenance["truncated_for_distill"],
         "title_source": "target_title" if title_state["patched"] else "ed_generated",
         "title_patched": title_state["patched"],
+        **({"text_source": source["text_source"]} if source.get("text_source") else {}),
         **chunk_provenance,
     }
     distilled_path = archive_item(run_dir, f"{slug}{DISTILL_ARTIFACT_SUFFIX}.md",
@@ -246,6 +250,7 @@ def prepare_distill(target, *, insights=False, depth=DEFAULT_DISTILL_DEPTH,
         "distill_depth": depth,
         "complete": source["complete"],
         "pipeline_version": PIPELINE_VERSION,
+        **({"text_source": source["text_source"]} if source.get("text_source") else {}),
         "content_chars": len(source["text"]),
         "distill_input_chars": sum(len(c) for c in chunks),
         "truncated_for_distill": bool(dropped),

@@ -22,8 +22,8 @@ platform_fetch:
     evidence: "真实 pipeline 抓到正文 1305 字符（实测记录）"
   bilibili:
     fetchable: true
-    channel: generic_http
-    evidence: "真实 pipeline 抓到正文 49254 字符（runs/air-20261129-2209-sample05/manifest.json）"
+    channel: ed_transcript
+    evidence: "复用 everything_distill.ingest.video.to_transcript（字幕→ASR 一体化）抓取视频逐字稿（v0.4.0 接线修复）"
   rss:
     fetchable: true
     channel: generic_http
@@ -138,6 +138,11 @@ actions:
       - {id: groq_asr, probe: groq_models, needs: GROQ_API_KEY}
       - {id: local_asr, probe: ytdlp_version}
       - {id: invidious_audio, probe: invidious_instances}
+  fetch_video:
+    platform: video
+    kind: fetch
+    channels:
+      - {id: ed_transcript, probe: ytdlp_version}
   read_web:
     platform: web
     kind: fetch
