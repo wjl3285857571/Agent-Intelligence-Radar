@@ -186,8 +186,18 @@ def _candidate():
 # ---------------------------------------------------------------- 第三条
 
 def test_removed_source_map_symbol_is_gone_from_repo():
-    """S4 删除的平台恒等映射表全仓归零（air/ 里不许加回来）。"""
-    hits = subprocess.run(
-        ["grep", "-rn", REMOVED_SOURCE_MAP, "--include=*.py", "."],
-        cwd=REPO_ROOT, capture_output=True, text=True, check=False)
-    assert hits.stdout.strip() == "", hits.stdout
+    """S4 删除的平台恒等映射表全仓归零（air/ 里不许加回来；排除 .venv）。"""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--", "*.py"],
+        cwd=REPO_ROOT, capture_output=True, check=True,
+    )
+    paths = [p for p in listed.stdout.decode("utf-8", errors="replace").split("\0") if p]
+    hits = []
+    for rel in paths:
+        file_path = REPO_ROOT / rel
+        if not file_path.is_file():
+            continue
+        for lineno, line in enumerate(file_path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if REMOVED_SOURCE_MAP in line:
+                hits.append(f"{rel}:{lineno}:{line}")
+    assert hits == [], "\n".join(hits)

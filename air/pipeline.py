@@ -272,8 +272,19 @@ def _read_web(url, params):
     return {"url": url, "text": html.unescape(text), "complete": True}
 
 
+def _find_ytdlp():
+    """定位 yt-dlp：PATH 优先，其次当前 Python 解释器同目录，绝不硬编码 /opt/homebrew。"""
+    found = shutil.which("yt-dlp")
+    if found:
+        return found
+    sibling = Path(sys.executable).resolve().parent / "yt-dlp"
+    if sibling.is_file():
+        return str(sibling)
+    raise FileNotFoundError("yt-dlp is not installed (not found in PATH or beside sys.executable)")
+
+
 def _fetch_subtitle(url, params):
-    executable = shutil.which("yt-dlp") or "/opt/homebrew/bin/yt-dlp"
+    executable = _find_ytdlp()
     with tempfile.TemporaryDirectory(prefix="air-subtitle-") as directory:
         # ``--sub-langs`` asks for three language tracks; YouTube can answer one
         # of them with HTTP 429 while the others land fine, and yt-dlp then

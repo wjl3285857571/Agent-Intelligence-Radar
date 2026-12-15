@@ -143,3 +143,40 @@ def test_video_error_class_mapping(monkeypatch):
     with pytest.raises(pipeline.PipelineError) as exc_info:
         pipeline._fetch_video_transcript("https://www.bilibili.com/video/BV1xx411c7mD/", {})
     assert exc_info.value.error_class == "NEED_CREDENTIAL"
+
+
+def test_find_ytdlp_never_falls_back_to_homebrew(monkeypatch, tmp_path):
+    """B4：PATH 与 sys.executable 同目录均无 yt-dlp 时直接报 FileNotFoundError，不落 /opt/homebrew。"""
+    import shutil
+    import sys
+    from air import adapters
+
+    fake_python = tmp_path / "python"
+    fake_python.write_text("", encoding="utf-8")
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(sys, "executable", str(fake_python))
+    monkeypatch.setattr(sys, "platform", "linux")
+
+    with pytest.raises(FileNotFoundError):
+        pipeline._fetch_subtitle("https://www.youtube.com/watch?v=dQw4w9WgXcQ", {})
+    with pytest.raises(FileNotFoundError):
+        adapters.ytdlp_search(5, {})
+    with pytest.raises(FileNotFoundError):
+        adapters.ytdlp_subtitle(5, {})
+
+
+def test_find_ytdlp_finds_sibling_beside_sys_executable(monkeypatch, tmp_path):
+    """B4：PATH 无 yt-dlp 但 sys.executable 同目录存在 yt-dlp 时应命中。"""
+    import shutil
+    import sys
+    from air import adapters
+
+    fake_python = tmp_path / "python"
+    fake_python.write_text("", encoding="utf-8")
+    fake_ytdlp = tmp_path / "yt-dlp"
+    fake_ytdlp.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(sys, "executable", str(fake_python))
+
+    assert pipeline._find_ytdlp() == str(fake_ytdlp)
+    assert adapters._find_ytdlp() == str(fake_ytdlp)

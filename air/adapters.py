@@ -53,13 +53,25 @@ def invidious_instances(timeout, channel):
     return True, f"instance API returned {len(payload) if isinstance(payload, dict) else 'data'}"
 
 
-def ytdlp_version(timeout, channel):
+def _find_ytdlp():
+    """定位 yt-dlp：PATH 优先，其次 sys.executable 同目录，缺失报 FileNotFoundError。"""
     import shutil
+    import sys
+    from pathlib import Path
+
+    found = shutil.which("yt-dlp")
+    if found:
+        return found
+    sibling = Path(sys.executable).resolve().parent / "yt-dlp"
+    if sibling.is_file():
+        return str(sibling)
+    raise FileNotFoundError("yt-dlp is not installed (not found in PATH or beside sys.executable)")
+
+
+def ytdlp_version(timeout, channel):
     import subprocess
 
-    executable = shutil.which("yt-dlp")
-    if not executable:
-        raise FileNotFoundError("yt-dlp is not installed")
+    executable = _find_ytdlp()
     result = subprocess.run([executable, "--version"], capture_output=True, text=True,
                             timeout=timeout, check=True)
     return True, f"yt-dlp {result.stdout.strip()}"
@@ -67,9 +79,8 @@ def ytdlp_version(timeout, channel):
 
 def ytdlp_search(timeout, channel):
     import json
-    import shutil
     import subprocess
-    executable = shutil.which("yt-dlp") or "/opt/homebrew/bin/yt-dlp"
+    executable = _find_ytdlp()
     result = subprocess.run(
         [executable, "ytsearch1:test", "--flat-playlist", "--dump-json", "--no-warnings"],
         capture_output=True, text=True, timeout=timeout, check=True,
@@ -397,10 +408,9 @@ def supadata_transcript(timeout, channel):
 
 def ytdlp_subtitle(timeout, channel):
     """fetch_subtitle / ytdlp_subtitle: yt-dlp lists the video's subtitles."""
-    import shutil
     import subprocess
 
-    executable = shutil.which("yt-dlp") or "/opt/homebrew/bin/yt-dlp"
+    executable = _find_ytdlp()
     url = os.environ.get("AIR_PROBE_YTDLP_URL",
                          "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
     result = subprocess.run(
