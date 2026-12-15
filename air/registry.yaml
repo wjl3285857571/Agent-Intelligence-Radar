@@ -319,6 +319,18 @@ actions:
     platform: weibo
     kind: discover
     channels:
+      # 微博游客 HTTP 通道（v0.4.0，crawl4weibo 路线）：无头 Playwright 以
+      # domcontentloaded 打开 m.weibo.cn 铸访客 cookie（仅存内存 TTL 缓存），
+      # 直连 m.weibo.cn/api/container/getIndex 搜索；-100 自动重铸一次、432 映射
+      # RATE_LIMITED。全程免登录；失败自动落下方浏览器桥兜底。
+      - id: weibo_visitor_http
+        probe: weibo_visitor
+        params:
+          min_interval_ms: 1500
+          max_pages: 1
+          timeout_s: 20
+          mint_timeout_s: 30
+          cookie_ttl_seconds: 1800
       # 微博游客态通道：拦截优先、DOM 兜底，全程不登录不读 cookie；
       # PC 搜索端实测为 SSO 登录墙，只有 m.weibo.cn 移动端游客态可达。
       - id: weibo_guest

@@ -29,15 +29,14 @@ def _driver(tmp_path, output, exit_code=0):
 def test_registry_adds_weibo_guest_channel_and_keeps_siblings():
     registry = load_registry()
     spec = registry["actions"]["search_weibo"]
-    assert spec == {
-        "platform": "weibo",
-        "kind": "discover",
-        "channels": [
-            {"id": "weibo_guest", "probe": "bridge_command",
-             "params": {"command_env": "AIR_BROWSER_CMD_WEIBO_GUEST",
-                        "fallback_command_env": "AIR_BROWSER_CMD",
-                        "min_interval_ms": 5000, "max_pages": 2}},
-        ],
+    assert spec["platform"] == "weibo"
+    assert spec["kind"] == "discover"
+    assert [c["id"] for c in spec["channels"]] == ["weibo_visitor_http", "weibo_guest"]
+    assert spec["channels"][1] == {
+        "id": "weibo_guest", "probe": "bridge_command",
+        "params": {"command_env": "AIR_BROWSER_CMD_WEIBO_GUEST",
+                   "fallback_command_env": "AIR_BROWSER_CMD",
+                   "min_interval_ms": 5000, "max_pages": 2},
     }
     # Sibling discover actions added earlier keep their exact shape.
     assert [c["id"] for c in registry["actions"]["search_xhs"]["channels"]] == ["xhs_browser"]
@@ -61,7 +60,17 @@ def test_max_pages_is_clamped_to_bridge_range(raw, expected):
     assert _max_pages({"max_pages": raw}) == expected
 
 
+def _disable_visitor(monkeypatch):
+    from air.discover import weibo_visitor
+
+    def _skip(query, params=None):
+        raise weibo_visitor.WeiboVisitorError(ErrorClass.NEED_CONFIG, "visitor disabled in bridge test")
+
+    monkeypatch.setattr(weibo_visitor, "search_weibo_visitor", _skip)
+
+
 def test_guest_channel_forwards_clamped_max_pages_env(monkeypatch, tmp_path):
+    _disable_visitor(monkeypatch)
     env_file = tmp_path / "env_seen.txt"
     driver = tmp_path / "env_driver.py"
     driver.write_text(
@@ -85,6 +94,7 @@ def test_guest_channel_forwards_clamped_max_pages_env(monkeypatch, tmp_path):
 
 
 def test_guest_channel_without_login_wall_maps_to_need_credential(monkeypatch, tmp_path):
+    _disable_visitor(monkeypatch)
     driver = _driver(tmp_path, json.dumps(
         {"results": [], "login_required": True, "complete": True}))
     monkeypatch.setenv("AIR_BROWSER_CMD", shlex.join([sys.executable, str(driver)]))
@@ -93,10 +103,11 @@ def test_guest_channel_without_login_wall_maps_to_need_credential(monkeypatch, t
     with pytest.raises(AllChannelsFailed) as caught:
         discover_weibo("关键词", 5, health=HealthStore(tmp_path / "health.json"))
     assert caught.value.error_class == ErrorClass.NEED_CREDENTIAL.value
-    assert caught.value.attempts[0].channel_id == "weibo_guest"
+    assert caught.value.attempts[-1].channel_id == "weibo_guest"
 
 
 def test_guest_channel_risk_control_maps_to_platform_blocked(monkeypatch, tmp_path):
+    _disable_visitor(monkeypatch)
     driver = _driver(tmp_path, json.dumps(
         {"results": [], "blocked": True, "complete": True}))
     monkeypatch.setenv("AIR_BROWSER_CMD", shlex.join([sys.executable, str(driver)]))
@@ -108,6 +119,7 @@ def test_guest_channel_risk_control_maps_to_platform_blocked(monkeypatch, tmp_pa
 
 
 def test_guest_channel_zero_cards_maps_to_empty_result(monkeypatch, tmp_path):
+    _disable_visitor(monkeypatch)
     # The bridge captured the search JSON but it parsed no mblog card and the
     # DOM fallback found nothing: a legitimate empty result page.
     driver = _driver(tmp_path, json.dumps({"results": [], "complete": True}))
@@ -120,6 +132,7 @@ def test_guest_channel_zero_cards_maps_to_empty_result(monkeypatch, tmp_path):
 
 
 def test_bridge_zero_capture_error_maps_to_upstream_broken(monkeypatch, tmp_path):
+    _disable_visitor(monkeypatch)
     # The bridge reports a page load with zero captured search responses
     # (e.g. a CDN edge error) as UPSTREAM_BROKEN, not as an empty result.
     driver = _driver(tmp_path, json.dumps(
@@ -130,10 +143,11 @@ def test_bridge_zero_capture_error_maps_to_upstream_broken(monkeypatch, tmp_path
     with pytest.raises(AllChannelsFailed) as caught:
         discover_weibo("关键词", 5, health=HealthStore(tmp_path / "health.json"))
     assert caught.value.error_class == ErrorClass.UPSTREAM_BROKEN.value
-    assert caught.value.attempts[0].channel_id == "weibo_guest"
+    assert caught.value.attempts[-1].channel_id == "weibo_guest"
 
 
 def test_guest_channel_missing_complete_is_rejected(monkeypatch, tmp_path):
+    _disable_visitor(monkeypatch)
     driver = _driver(tmp_path, json.dumps(
         {"results": [{"title": "片段", "url": "https://m.weibo.cn/status/1"}]}))
     monkeypatch.setenv("AIR_BROWSER_CMD", shlex.join([sys.executable, str(driver)]))
@@ -142,10 +156,11 @@ def test_guest_channel_missing_complete_is_rejected(monkeypatch, tmp_path):
     with pytest.raises(AllChannelsFailed) as caught:
         discover_weibo("关键词", 5, health=HealthStore(tmp_path / "health.json"))
     assert caught.value.error_class == ErrorClass.UPSTREAM_BROKEN.value
-    assert caught.value.attempts[0].detail == "truncated_text"
+    assert caught.value.attempts[-1].detail == "truncated_text"
 
 
 def test_guest_channel_without_bridge_is_need_config(monkeypatch, tmp_path):
+    _disable_visitor(monkeypatch)
     monkeypatch.delenv("AIR_BROWSER_CMD", raising=False)
     from air.registry import AllChannelsFailed
     from air.discover.site_search import discover_weibo
@@ -153,4 +168,4 @@ def test_guest_channel_without_bridge_is_need_config(monkeypatch, tmp_path):
         discover_weibo("关键词", 5, health=HealthStore(tmp_path / "health.json"))
     # 没配桥 = 缺配置，不是通道坏了；detail 点名变量名。
     assert caught.value.error_class == ErrorClass.NEED_CONFIG.value
-    assert "AIR_BROWSER_CMD" in caught.value.attempts[0].detail
+    assert "AIR_BROWSER_CMD" in caught.value.attempts[-1].detail

@@ -70,9 +70,14 @@ def _session_search(url, params):
 
 
 def weibo_callables(query):
-    """Chain callables for ``search_weibo``: the guest Ego session channel
-    (interception-first, DOM fallback inside the bridge)."""
+    """Chain callables for ``search_weibo``:
+    1. ``weibo_visitor_http`` — crawl4weibo 游客路线（Playwright domcontentloaded 铸 cookie + m.weibo.cn JSON）；
+    2. ``weibo_guest`` — 浏览器桥兜底（拦截优先、DOM 兜底）。
+    """
+    from .weibo_visitor import WEIBO_VISITOR_CHANNEL, search_weibo_visitor
+
     url = _search_url(query)
     return {
+        WEIBO_VISITOR_CHANNEL: lambda params: search_weibo_visitor(query, params),
         WEIBO_GUEST_CHANNEL: lambda params: _session_search(url, params),
     }

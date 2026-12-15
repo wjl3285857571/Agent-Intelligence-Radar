@@ -991,6 +991,22 @@ def reddit_arctic_shift(timeout, channel):
     return True, f"Arctic Shift archive API returned {len(rows)} post (historical/non-realtime)"
 
 
+def weibo_visitor(timeout, channel):
+    """微博游客搜索通道探针（检查 Playwright 可用性并校验 m.weibo.cn 游客搜索）。"""
+    from .discover.weibo_visitor import WeiboVisitorError, search_weibo_visitor
+
+    params = dict(channel.get("params", {}))
+    params["timeout_s"] = min(float(params.get("timeout_s", 20)), timeout or 10)
+    params["mint_timeout_s"] = min(float(params.get("mint_timeout_s", 30)), max(timeout or 10, 10))
+    params["max_pages"] = 1
+    params["min_interval_ms"] = 0
+    try:
+        rows = search_weibo_visitor("AI", params)
+    except WeiboVisitorError as exc:
+        raise ProbeError(str(exc), exc.error_class) from exc
+    return True, f"weibo visitor search returned {len(rows)} posts (guest route)"
+
+
 PROBES = {
     "x_status": x_status,
     "douyin_share": douyin_share,
@@ -1033,4 +1049,5 @@ PROBES = {
     "liepin_job": liepin_job,
     "distill_model_exists": distill_model_exists,
     "reddit_arctic_shift": reddit_arctic_shift,
+    "weibo_visitor": weibo_visitor,
 }
