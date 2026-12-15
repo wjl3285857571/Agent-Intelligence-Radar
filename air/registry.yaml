@@ -192,6 +192,13 @@ actions:
       - id: x_credential_probe
         probe: x_auth_probe
         needs: AIR_CRED_X
+  check_distill_model:
+    platform: distill
+    kind: fetch
+    channels:
+      # 校验已配置的蒸馏/归纳模型在目标网关上真实存在；宿主零配置模式直接 ok。
+      - id: distill_model_probe
+        probe: distill_model_exists
   search_douyin:
     platform: douyin
     kind: discover

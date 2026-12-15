@@ -888,6 +888,89 @@ def douyin_share(timeout, channel):
                   f"图片 {len(result['media']['images'])} 张")
 
 
+def distill_model_exists(timeout, channel):
+    """校验已配置的蒸馏/归纳模型在目标网关的 /models 列表里真实存在。
+
+    宿主零配置模式（既未设 AIR_DISTILL_MODEL 也没写 [distill].model）直接返回 ok；
+    一旦配置了模型但在网关上不存在，报 NEED_CONFIG 并指向配置文件入口，不再拖到运行时 404。
+    """
+    from .config import (
+        DISTILL_MODEL_ENV,
+        NeedConfigError,
+        _config_value,
+        config_path,
+        resolve_distill_base_url,
+    )
+    from .pipeline import is_loopback_base_url
+
+    raw_env = (os.environ.get(DISTILL_MODEL_ENV) or "").strip()
+    try:
+        configured_model = raw_env or _config_value("model")
+        base_url = resolve_distill_base_url()
+    except NeedConfigError as exc:
+        raise ProbeError(str(exc), "NEED_CONFIG") from exc
+
+    if not configured_model:
+        return True, "host mode: no external distill model configured"
+
+    api_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    if not api_key and not is_loopback_base_url(base_url):
+        raise ProbeError(
+            f"OPENAI_API_KEY is required to verify model '{configured_model}' on {base_url}",
+            "NEED_CREDENTIAL",
+        )
+
+    models_url = f"{str(base_url).rstrip('/')}/models"
+    headers = {"User-Agent": "AIR-doctor/1.0", "Accept": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    request = urllib.request.Request(models_url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise ProbeError(
+                f"gateway auth failed (HTTP {exc.code}) for {models_url}",
+                "NEED_CREDENTIAL",
+            ) from exc
+        raise ProbeError(
+            f"gateway /models failed (HTTP {exc.code}) for {models_url}",
+            "UPSTREAM_BROKEN",
+        ) from exc
+    except TimeoutError as exc:
+        raise ProbeError(f"gateway /models timed out after {timeout}s", "TIMEOUT") from exc
+    except Exception as exc:
+        if "timed out" in str(exc).lower():
+            raise ProbeError(f"gateway /models timed out after {timeout}s", "TIMEOUT") from exc
+        raise ProbeError(f"gateway /models request failed: {exc}", "UPSTREAM_BROKEN") from exc
+
+    model_ids = []
+    if isinstance(payload, dict):
+        items = payload.get("data")
+        if not isinstance(items, list):
+            items = payload.get("models")
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict):
+                    mid = item.get("id") or item.get("name")
+                    if isinstance(mid, str) and mid.strip():
+                        model_ids.append(mid.strip())
+                elif isinstance(item, str) and item.strip():
+                    model_ids.append(item.strip())
+
+    if configured_model in model_ids:
+        return True, f"model '{configured_model}' exists on {base_url} ({len(model_ids)} models)"
+
+    sample = ", ".join(model_ids[:5]) if model_ids else "none"
+    raise ProbeError(
+        f"configured model '{configured_model}' not found on {base_url} "
+        f"(available sample: {sample}); update [distill].model in {config_path()} "
+        f"or {DISTILL_MODEL_ENV}",
+        "NEED_CONFIG",
+    )
+
+
 PROBES = {
     "x_status": x_status,
     "douyin_share": douyin_share,
@@ -928,4 +1011,5 @@ PROBES = {
     "douban_subject": douban_subject,
     "liepin_search": liepin_search,
     "liepin_job": liepin_job,
+    "distill_model_exists": distill_model_exists,
 }
