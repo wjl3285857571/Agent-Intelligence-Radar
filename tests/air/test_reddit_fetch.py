@@ -361,7 +361,7 @@ def test_registry_registers_both_reddit_fetch_actions():
     assert [c["id"] for c in actions["fetch_reddit_post"]["channels"]] == [
         "reddit_post_json", "reddit_post_browser"]
     assert [c["id"] for c in actions["fetch_reddit_comments"]["channels"]] == [
-        "reddit_comments_json", "reddit_comments_browser"]
+        "reddit_comments_json", "reddit_comments_arctic_shift", "reddit_comments_browser"]
     assert actions["fetch_reddit_post"]["kind"] == "fetch"
 
 

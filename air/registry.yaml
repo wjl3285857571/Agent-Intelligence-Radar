@@ -490,6 +490,17 @@ actions:
     platform: reddit
     kind: discover
     channels:
+      # Reddit Arctic Shift 历史归档通道（v0.4.0）：免登录、免代理，定位为
+      # 「历史/归档检索（非实时）」；需在查询中指定版块（如 r/LLMDevs agent）或
+      # 配 AIR_REDDIT_SUBREDDIT。未指定版块（INPUT_ERROR）或超活跃版块 422 超时
+      # （TIMEOUT）时自动落到下方的浏览器桥通道。
+      - id: reddit_arctic_shift
+        probe: reddit_arctic_shift
+        params:
+          base_url: "https://arctic-shift.photon-reddit.com"
+          min_interval_ms: 1500
+          timeout_s: 15
+          default_after_days: 7
       # Reddit 搜索（匿名 .json 实测 2026-12-02 HTTP 403，拿到的不是结果）。
       # 2026-12-06 端到端真验：游客态桥读搜索页自身渲染，5/5 条真实结果
       # （见 docs/evidence/reddit-runs-20261206.json）。所以这条通道实际不依赖
@@ -524,6 +535,13 @@ actions:
       - id: reddit_comments_json
         probe: reddit_proxy
         params: {proxy_env: AIR_REDDIT_PROXY, min_interval_ms: 3000, timeout_s: 30, max_comments: 200}
+      # Arctic Shift 历史归档评论树（v0.4.0）：免代理免登录，定位「历史归档、非实时」。
+      - id: reddit_comments_arctic_shift
+        probe: reddit_arctic_shift
+        params:
+          base_url: "https://arctic-shift.photon-reddit.com"
+          min_interval_ms: 1500
+          timeout_s: 15
       - id: reddit_comments_browser
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_REDDIT, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}

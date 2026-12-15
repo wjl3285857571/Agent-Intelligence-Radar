@@ -971,6 +971,26 @@ def distill_model_exists(timeout, channel):
     )
 
 
+def reddit_arctic_shift(timeout, channel):
+    """Arctic Shift 历史归档 API 存活探针（免凭据、免代理，非实时）。"""
+    base = str(channel.get("params", {}).get("base_url")
+               or "https://arctic-shift.photon-reddit.com").rstrip("/")
+    url = f"{base}/api/posts/search?subreddit=LLMDevs&limit=1&sort=desc"
+    try:
+        raw = _request(url, timeout)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 422:
+            raise ProbeError("Arctic Shift archive probe timed out (HTTP 422)", "TIMEOUT") from exc
+        if exc.code == 429:
+            raise ProbeError("Arctic Shift archive probe rate limited (HTTP 429)", "RATE_LIMITED") from exc
+        raise ProbeError(f"Arctic Shift archive probe HTTP {exc.code}", "UPSTREAM_BROKEN") from exc
+    payload = json.loads(raw.decode("utf-8", errors="replace"))
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or not rows:
+        raise ProbeError("Arctic Shift archive probe returned no posts", "EMPTY_RESULT")
+    return True, f"Arctic Shift archive API returned {len(rows)} post (historical/non-realtime)"
+
+
 PROBES = {
     "x_status": x_status,
     "douyin_share": douyin_share,
@@ -1012,4 +1032,5 @@ PROBES = {
     "liepin_search": liepin_search,
     "liepin_job": liepin_job,
     "distill_model_exists": distill_model_exists,
+    "reddit_arctic_shift": reddit_arctic_shift,
 }

@@ -186,7 +186,7 @@ def search_account(spec, query, params=None):
     return rows
 
 
-def _candidate(row, spec, query):
+def _candidate(row, spec, query, source_channel=None):
     url = str(row.get("url") or "").strip()
     metrics = row.get("metrics")
     return Candidate(
@@ -198,10 +198,20 @@ def _candidate(row, spec, query):
         published_at=normalize_datetime(row.get("published_at"), "auto"),
         metrics=metrics if isinstance(metrics, dict) and metrics else None,
         fetchability=platform_fetchability(spec.platform),
-        source_channel=spec.channel,
+        source_channel=source_channel or spec.channel,
         discovered_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         query=query,
     )
+
+
+def _search_callables(spec, query):
+    mapping = {
+        spec.channel: lambda params: search_account(spec, query, params),
+    }
+    if spec.platform == "reddit":
+        from .reddit_arctic_shift import CHANNEL_SEARCH, search_reddit_arctic_shift
+        mapping[CHANNEL_SEARCH] = lambda params: search_reddit_arctic_shift(query, params)
+    return mapping
 
 
 def discover_account_search(platform, query, limit=5, *, health=None,
@@ -215,9 +225,7 @@ def discover_account_search(platform, query, limit=5, *, health=None,
     require_query_and_limit(query, limit, required="query must be non-empty",
                             strip=True, limit_first=True)
     try:
-        outcome = run_chain(spec.action, {
-            spec.channel: lambda params: search_account(spec, query, params),
-        }, health=health)
+        outcome = run_chain(spec.action, _search_callables(spec, query), health=health)
     except AllChannelsFailed as exc:
         # 未登录 / 没配置桥的 detail（缺什么 / 在哪登录 / 该设哪个变量）挂在 attempt
         # 上，而 AllChannelsFailed 的消息只有「N errors」。这里原样把它抛出来，
@@ -229,10 +237,14 @@ def discover_account_search(platform, query, limit=5, *, health=None,
             fallback = config_detail(spec)
         else:
             raise
-        detail = next((attempt.detail for attempt in exc.attempts
-                       if attempt.detail and not attempt.ok), "")
+        # 取最后一个失败的 attempt（即决定最终 error_class 的通道）的 detail，
+        # 避免前面非决定性通道（如 Arctic Shift 的 INPUT_ERROR）把后面浏览器桥的指引盖掉。
+        failed_details = [attempt.detail for attempt in exc.attempts
+                          if attempt.detail and not attempt.ok]
+        detail = failed_details[-1] if failed_details else ""
         raise AccountSearchError(exc.error_class, detail or fallback) from exc
-    candidates = [_candidate(row, spec, query) for row in outcome.value]
+    candidates = [_candidate(row, spec, query, source_channel=outcome.used_channel)
+                  for row in outcome.value]
     kept, dropped = filter_candidates(candidates)
     final = watch_tail(watermark_store, source_id, kept, limit, watch=watch)
     return final, dropped, outcome.used_channel
