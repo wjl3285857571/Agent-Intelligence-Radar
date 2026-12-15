@@ -31,7 +31,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   - Added `bilibili` and `youtube` routes to `FETCH_ROUTES` (reusing `everything_distill.ingest.video.PLATFORM_HINTS` / `platform_of`, excluding `space.bilibili.com`) backed by `fetch_video` (`ed_transcript` → `to_transcript` subtitle-to-ASR pipeline).
   - `air distill <video_url>` and `air fetch <video_url>` no longer fall through to `generic_http` or the trailing `x` fallback.
   - `fetch_candidate` now handles `bilibili` via `ed_transcript`, chains YouTube `fetch_subtitle` `EMPTY_RESULT` failures into `ed_transcript` (`prefer="audio"` ASR fallback), and propagates `text_source` into `distill` provenance and `manifest.json`.
-  - Live end-to-end verified (2026-12-16): Bilibili `air fetch` & `air distill --prepare` (`ed_transcript`, `text_source="asr/whisper-large-v3-turbo"`), and YouTube `air distill --prepare` (`invidious_subtitle`, `text_source="subtitle-invidious"`).
+  - Live end-to-end verified (2026-12-16): Bilibili `air fetch` & `air distill --prepare` (`ed_transcript`, `text_source="asr/whisper-large-v3-turbo"`), and YouTube captioned `air distill --prepare` (`invidious_subtitle`, `text_source="subtitle-invidious"`); YouTube captionless → ASR chain was verified to enter `fetch_video/ed_transcript` live, while actual audio download was blocked by YouTube bot-check on the test egress (covered by offline contract tests in `tests/air/test_v4_video_wiring.py`).
+- **Removed hardcoded `/opt/homebrew/bin/yt-dlp` fallback (B4)**: `_fetch_subtitle`, `ytdlp_search`, and `ytdlp_subtitle` now resolve `yt-dlp` via `shutil.which("yt-dlp")` or beside `sys.executable`, raising `FileNotFoundError` when absent.
+- **Excluded `.venv` from repo-wide symbol scan test (C2)**: `tests/air/test_fix3_tails.py::test_removed_source_map_symbol_is_gone_from_repo` now scans tracked `*.py` files via `git ls-files` instead of grepping `.venv`.
 
 ### Documentation
 

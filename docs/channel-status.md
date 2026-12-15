@@ -2644,7 +2644,7 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 ### S.2 视频链接直达蒸馏接线与 `air doctor` 模型校验
 
 - **视频链接接线**：`FETCH_ROUTES` 补齐 `bilibili` / `youtube` 路由（复用 `everything_distill.ingest.video.PLATFORM_HINTS` 口径，排除 `space.bilibili.com`），接入 `fetch_video`（`ed_transcript` → `to_transcript` 字幕→ASR 一体化）；YouTube 字幕链返回 `EMPTY_RESULT` 时自动串联 ASR 兜底，并在 `manifest.json` 溯源中如实写出 `fetch_channel` 与 `text_source`。
-  - 实测：B 站短视频 `air fetch` 与 `air distill --prepare` 走 `ed_transcript`（`text_source="asr/whisper-large-v3-turbo"`）；YouTube 链接 `air distill --prepare` 走 `invidious_subtitle`（`text_source="subtitle-invidious"`），均不再落入 `generic_http` 或末尾 `x` 兜底。
+  - 实测：B 站短视频 `air fetch` 与 `air distill --prepare` 走 `ed_transcript`（`text_source="asr/whisper-large-v3-turbo"`）；YouTube 有字幕样本 `air distill --prepare` 走 `invidious_subtitle`（`text_source="subtitle-invidious"`）；YouTube 无字幕样本实测已正确串联进入 `fetch_video / ed_transcript`（`prefer="audio"`），但因当前出口 IP 触发 YouTube 对 `yt-dlp` 的 bot 检测且 Invidious 音频流未返回，真实音频转写未过（诚实标注未完成真样本转写，串联与 `asr/...` 溯源落盘由离线契约测试 `test_v4_video_wiring.py` 钉住）。均不再落入 `generic_http` 或末尾 `x` 兜底。
 - **`air doctor` 模型校验（`check_distill_model`）**：宿主零配置模式报 `ok`；配置了外部 `[distill].model` / `AIR_DISTILL_MODEL` 时请求 `{base_url}/models` 校验模型真实存在，不存在报 `NEED_CONFIG` 并指向配置文件入口，不再拖到运行时 404。
 
 ### S.3 无头 / VM 环境下的抖音与小红书搜索边界说明
