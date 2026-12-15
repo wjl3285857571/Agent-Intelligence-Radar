@@ -15,6 +15,8 @@
 supadata_api_key = ""
 # https://console.groq.com/keys（免费档 2000 请求/天）
 groq_api_key = ""
+# https://developer.zhihu.com（知乎官方开放平台 Access Secret，可选；每次最多 10 条、不可翻页）
+# zhihu_open_secret = ""
 
 # -----------------------------------------------------------------------------
 # 2. 独立 CLI 模式蒸馏模型（仅脱离 AI agent 宿主单独跑 `air distill` 时需要）

@@ -38,7 +38,18 @@ def _driver(tmp_path, results):
     return driver
 
 
+def _disable_visitor(monkeypatch):
+    from air.discover import weibo_visitor
+    from air.errors import ErrorClass
+
+    def _skip(query, params=None):
+        raise weibo_visitor.WeiboVisitorError(ErrorClass.NEED_CONFIG, "visitor disabled in bridge test")
+
+    monkeypatch.setattr(weibo_visitor, "search_weibo_visitor", _skip)
+
+
 def test_weibo_metrics_map_the_captured_interaction_counts(tmp_path, monkeypatch):
+    _disable_visitor(monkeypatch)
     from air.discover.site_search import discover_weibo
 
     driver = _driver(tmp_path, [{
@@ -60,6 +71,7 @@ def test_weibo_metrics_map_the_captured_interaction_counts(tmp_path, monkeypatch
 
 def test_weibo_metrics_omit_counts_the_upstream_did_not_send(tmp_path, monkeypatch):
     """上游没给的计数不补 0：缺就是缺，别让 0 混进热度口径。"""
+    _disable_visitor(monkeypatch)
     from air.discover.site_search import discover_weibo
 
     driver = _driver(tmp_path, [{
@@ -75,6 +87,7 @@ def test_weibo_metrics_omit_counts_the_upstream_did_not_send(tmp_path, monkeypat
 
 
 def test_weibo_metrics_are_none_when_no_count_is_captured(tmp_path, monkeypatch):
+    _disable_visitor(monkeypatch)
     from air.discover.site_search import discover_weibo
 
     driver = _driver(tmp_path, [{
@@ -89,6 +102,7 @@ def test_weibo_metrics_are_none_when_no_count_is_captured(tmp_path, monkeypatch)
 
 
 def test_weibo_metrics_ignore_non_numeric_counts(tmp_path, monkeypatch):
+    _disable_visitor(monkeypatch)
     from air.discover.site_search import discover_weibo
 
     driver = _driver(tmp_path, [{

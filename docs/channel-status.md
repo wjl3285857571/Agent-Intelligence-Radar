@@ -2628,3 +2628,29 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
   的浏览器通道等）：这是既有的「没配桥」口径，不是本卡引入的失败；本卡只新增 tieba / reddit 两条。
 - **rss 在关键词轮里报 `INPUT_ERROR`**（`fetch_feed` 把关键词当 URL）：既有行为，本卡未动，
   记录在此免得被误当成新问题。
+
+---
+
+## 阶段 S：v0.4.0 新增通道、视频直达接线与无头环境边界（2026-12-16）
+
+### S.1 三条新通道实测与边界
+
+| 通道 | 动作 | 定位与已知边界 | 实测结论（2026-12-16） |
+|---|---|---|---|
+| `reddit_arctic_shift` / `reddit_comments_arctic_shift` | `search_reddit` / `fetch_reddit_comments` | **历史/归档检索（非实时）**；关键词搜索需带版块（`r/<sub> <keyword>` 或 `AIR_REDDIT_SUBREDDIT`），默认附 7 天 `after` 时间窗；超活跃版块（如 `r/LocalLLaMA`）全量标题检索易触发上游 HTTP 422 超时，映射为 `TIMEOUT` 并提示缩小时间窗或回退浏览器桥 | 探针 `ok`；关键词 `r/LLMDevs agent` 返回 3 条真实帖；评论树拉取返回 3 条真实评论（`archive_only=true`）；超活跃版块 422 降级提示已复现验证 |
+| `weibo_visitor_http` | `search_weibo` | **游客路线**（无头 Playwright `wait_until="domcontentloaded"` 铸内存 TTL 访客 cookie → 直连 `m.weibo.cn/api/container/getIndex`）；`-100` 自动重铸一次，重铸仍拒报 `PLATFORM_BLOCKED`；HTTP 432 / `errno=432` 映射 `RATE_LIMITED`；不冒充登录态搜索的完整度 | 25 次连续不同关键词高频稳定性实测（500 ms 间隔）：23/25 成功（每词约 15 条，平均 1.04 s，首次含铸 cookie 2.00 s），0 次 432、0 次 `-100`；2 词游客端返回空卡片（`EMPTY_RESULT`） |
+| `zhihu_open_api` | `search_zhihu` | **官方开放平台骨架**（`developer.zhihu.com`，需 `ZHIHU_OPEN_SECRET` / `[credentials].zhihu_open_secret`）；已知官方限制：每次最多 10 条、不可翻页、多为摘要 | 未配 Secret 时 `air doctor` 报 `missing_credential / NEED_CREDENTIAL`，离线契约测试通过；真实响应字段待 Secret 接入后实测 |
+
+### S.2 视频链接直达蒸馏接线与 `air doctor` 模型校验
+
+- **视频链接接线**：`FETCH_ROUTES` 补齐 `bilibili` / `youtube` 路由（复用 `everything_distill.ingest.video.PLATFORM_HINTS` 口径，排除 `space.bilibili.com`），接入 `fetch_video`（`ed_transcript` → `to_transcript` 字幕→ASR 一体化）；YouTube 字幕链返回 `EMPTY_RESULT` 时自动串联 ASR 兜底，并在 `manifest.json` 溯源中如实写出 `fetch_channel` 与 `text_source`。
+  - 实测：B 站短视频 `air fetch` 与 `air distill --prepare` 走 `ed_transcript`（`text_source="asr/whisper-large-v3-turbo"`）；YouTube 链接 `air distill --prepare` 走 `invidious_subtitle`（`text_source="subtitle-invidious"`），均不再落入 `generic_http` 或末尾 `x` 兜底。
+- **`air doctor` 模型校验（`check_distill_model`）**：宿主零配置模式报 `ok`；配置了外部 `[distill].model` / `AIR_DISTILL_MODEL` 时请求 `{base_url}/models` 校验模型真实存在，不存在报 `NEED_CONFIG` 并指向配置文件入口，不再拖到运行时 404。
+
+### S.3 无头 / VM 环境下的抖音与小红书搜索边界说明
+
+- **通道代码与桥协议均已完备**：`examples/browser_bridge/` 下的抖音/小红书桥脚本（`douyin_session.sh`、`keyword_search.sh`、`douyin_detail.sh`、`xhs_comments.sh`、`xhs_creator.sh` 等）默认通过仓库内置的 `python3 -m air.bridge run` 运行（`air/bridge/runtime.py` 已内联 `node:fs` 暂存读取并提供 `taskSpace` / `page.cdp` / `page.events` / `Buffer` 兼容层），**不依赖外部专有浏览器，在 CDP 桥环境下可直接运行，无需额外适配层**。
+- **环境限制在于登录态而非通道缺失**：
+  - 抖音站内搜索与小红书站内搜索均强制登录态；在无头/机房 VM 自动化环境下，抖音扫码后的身份验证面板可能对自动化点击零响应（合规前提下不伪造设备指纹、不绕过风控验证，故无头 VM 不具备稳定登录条件）。
+  - 推荐分工：**桌面端已登录浏览器桥**（或人工接管的云浏览器会话）承担抖音/小红书站内搜索；**无头/常驻 VM 侧 AIR** 专注免登录游客通道（B 站、YouTube、微博游客通道、Reddit Arctic Shift、贴吧、GitHub、V2EX、抖音游客分享页详情/评论等）与深读蒸馏。
+

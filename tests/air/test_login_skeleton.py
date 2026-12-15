@@ -62,8 +62,9 @@ def test_registry_registers_one_gated_search_channel_per_platform(platform):
     action = load_registry()["actions"][spec.action]
     assert action["kind"] == "discover"
     assert action["platform"] == platform
-    assert [channel["id"] for channel in action["channels"]] == [spec.channel]
-    channel = action["channels"][0]
+    channel_ids = [channel["id"] for channel in action["channels"]]
+    assert spec.channel in channel_ids
+    channel = next(ch for ch in action["channels"] if ch["id"] == spec.channel)
     # 通道形状与既有浏览器通道一致：桥配置探针 + command_env + 限速参数。
     # 三家都挂桥配置探针（卡 A 挂知乎 / 雪球，卡 B 补 reddit）：探针只验桥能解析，
     # 不启动浏览器；Reddit 的登录检测适配器尚未按真实页面校准。

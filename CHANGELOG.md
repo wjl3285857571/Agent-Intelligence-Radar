@@ -3,6 +3,40 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.0] — 2026-12-16
+
+**Theme: three new search channels + video-link direct distillation wiring + gateway model verification in `air doctor`.**
+
+### Added
+
+- **Reddit · Arctic Shift archive channel (`reddit_arctic_shift`, `reddit_comments_arctic_shift`)**:
+  - Credential-free, proxy-free historical archive search (`/api/posts/search`) and comment tree fetch (`/api/comments/tree`) backed by Arctic Shift.
+  - Explicitly positioned as **historical/archive search (non-realtime)** (`archive_only=true`, `freshness="archive"`). Supports `r/<subreddit> <keyword>`, `subreddit:<sub>`, `after:YYYY-MM-DD`, `before:YYYY-MM-DD`, or `AIR_REDDIT_SUBREDDIT`; defaults to a 7-day `after` window on title queries to reduce timeout risk.
+  - On busy subreddits (e.g. `r/LocalLLaMA`) returning HTTP 422 (`Timeout. Maybe slow down a bit`), reports `TIMEOUT` with explicit downgrade guidance (narrow `after:` window, choose a smaller subreddit, or fall back to the `reddit_search` browser bridge).
+  - Live regression verified (2026-12-16): keyword search (`r/LLMDevs agent` → 3 posts), comment tree fetch (3 comments, `archive_only=true`), and 422 timeout downgrade (`r/LocalLLaMA`).
+- **Weibo · guest visitor search channel (`weibo_visitor_http`, crawl4weibo route)**:
+  - Headless Playwright opens `m.weibo.cn` with `wait_until="domcontentloaded"` (avoiding `networkidle` hangs caused by persistent connections) to mint in-memory TTL-cached guest cookies, then queries `m.weibo.cn/api/container/getIndex` directly without login.
+  - Respects `[browser].ignore_https_errors` / `AIR_BROWSER_IGNORE_HTTPS_ERRORS` and proxy env vars; automatically re-mints cookies once on `ok=-100` (raising `PLATFORM_BLOCKED` if still rejected) and maps HTTP 432 / `errno=432` to `RATE_LIMITED`.
+  - Placed ahead of `weibo_guest` in `search_weibo`. High-frequency stability test (2026-12-16, 25 consecutive queries at 500 ms interval): 23/25 returned ~15 posts each (avg 1.04 s, 0 HTTP 432, 0 `-100`); 2 queries returned empty guest cards (`EMPTY_RESULT`). Guest route completeness is explicitly documented as bounded by Weibo's guest search view.
+- **Zhihu · official open platform skeleton (`zhihu_open_api`)**:
+  - Credential-gated channel (`ZHIHU_OPEN_SECRET` or `[credentials].zhihu_open_secret` in `~/.config/air/config.toml`) targeting `developer.zhihu.com`, placed ahead of `zhihu_search` in `search_zhihu`.
+  - Fails loudly with `NEED_CREDENTIAL` (and `missing_credential` in `air doctor`) when unconfigured; caps `count` at 10 (known platform limits: max 10 items/query, non-paginated, summary-oriented).
+- **`air doctor` gateway model existence check (`check_distill_model` / `distill_model_probe`)**:
+  - When an external `[distill].model` / `AIR_DISTILL_MODEL` is configured, queries `{base_url}/models` and verifies the model actually exists on the gateway; missing models now report `NEED_CONFIG` pointing at `config.toml` / `AIR_DISTILL_MODEL` instead of surfacing as a runtime HTTP 404.
+  - Zero-config host mode (no external distill model configured) reports `ok` cleanly.
+
+### Fixed
+
+- **Video-link direct distillation & fetch wiring (Bilibili / YouTube)**:
+  - Added `bilibili` and `youtube` routes to `FETCH_ROUTES` (reusing `everything_distill.ingest.video.PLATFORM_HINTS` / `platform_of`, excluding `space.bilibili.com`) backed by `fetch_video` (`ed_transcript` → `to_transcript` subtitle-to-ASR pipeline).
+  - `air distill <video_url>` and `air fetch <video_url>` no longer fall through to `generic_http` or the trailing `x` fallback.
+  - `fetch_candidate` now handles `bilibili` via `ed_transcript`, chains YouTube `fetch_subtitle` `EMPTY_RESULT` failures into `ed_transcript` (`prefer="audio"` ASR fallback), and propagates `text_source` into `distill` provenance and `manifest.json`.
+  - Live end-to-end verified (2026-12-16): Bilibili `air fetch` & `air distill --prepare` (`ed_transcript`, `text_source="asr/whisper-large-v3-turbo"`), and YouTube `air distill --prepare` (`invidious_subtitle`, `text_source="subtitle-invidious"`).
+
+### Documentation
+
+- Documented headless/VM environment boundaries for login-gated Douyin/Xiaohongshu search channels in `docs/channel-status.md` (existing browser bridge scripts already work over the built-in Playwright/CDP runtime without external adapters; login session limits in headless VMs are environment constraints, not missing channel code).
+
 ## [0.3.2] — 2026-12-08
 
 **Theme: Linux/non-macOS compatibility & sandboxed bridge ergonomics.** Verified on 2026-12-08: `pytest` → **1484 passed**.

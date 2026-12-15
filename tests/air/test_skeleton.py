@@ -55,6 +55,8 @@ def test_registry_declares_phase_one_actions():
         "fetch_douyin_comments", "fetch_douyin_creator",
         # 卡C-3（2026-12-06）：小红书的「评论 + 创作者主页」两件套（登录态桥）。
         "fetch_xhs_comments", "fetch_xhs_creator",
+        # v0.4.0（2026-12-16）：视频直达转写路由 + doctor 网关模型存在性校验。
+        "fetch_video", "check_distill_model",
     }
     assert [channel["id"] for channel in data["actions"]["fetch_x_post"]["channels"]] == [
         "x_thread", "x_fxtwitter", "x_vxtwitter", "x_syndication", "x_browser",
