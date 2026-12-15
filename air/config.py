@@ -41,6 +41,7 @@ README_SECTION = "README「凭据与独立运行」一节"
 CREDENTIAL_CONFIG_KEYS = {
     "SUPADATA_API_KEY": "supadata_api_key",
     "GROQ_API_KEY": "groq_api_key",
+    "ZHIHU_OPEN_SECRET": "zhihu_open_secret",
 }
 
 

@@ -1007,6 +1007,20 @@ def weibo_visitor(timeout, channel):
     return True, f"weibo visitor search returned {len(rows)} posts (guest route)"
 
 
+def zhihu_open_api(timeout, channel):
+    """知乎开放平台探针（依赖 ZHIHU_OPEN_SECRET；缺失时由 doctor 报 missing_credential）。"""
+    from .discover.zhihu_open import ZhihuOpenError, search_zhihu_open
+
+    params = dict(channel.get("params", {}))
+    params["timeout_s"] = min(float(params.get("timeout_s", 15)), timeout or 10)
+    params["limit"] = 1
+    try:
+        rows = search_zhihu_open("Python", params)
+    except ZhihuOpenError as exc:
+        raise ProbeError(str(exc), exc.error_class) from exc
+    return True, f"Zhihu Open API returned {len(rows)} result(s) (max 10/query, non-paginated)"
+
+
 PROBES = {
     "x_status": x_status,
     "douyin_share": douyin_share,
@@ -1050,4 +1064,5 @@ PROBES = {
     "distill_model_exists": distill_model_exists,
     "reddit_arctic_shift": reddit_arctic_shift,
     "weibo_visitor": weibo_visitor,
+    "zhihu_open_api": zhihu_open_api,
 }

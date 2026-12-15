@@ -211,6 +211,9 @@ def _search_callables(spec, query):
     if spec.platform == "reddit":
         from .reddit_arctic_shift import CHANNEL_SEARCH, search_reddit_arctic_shift
         mapping[CHANNEL_SEARCH] = lambda params: search_reddit_arctic_shift(query, params)
+    elif spec.platform == "zhihu":
+        from .zhihu_open import CHANNEL_ID as ZHIHU_OPEN_CHANNEL, search_zhihu_open
+        mapping[ZHIHU_OPEN_CHANNEL] = lambda params: search_zhihu_open(query, params)
     return mapping
 
 

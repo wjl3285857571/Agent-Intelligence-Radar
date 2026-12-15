@@ -482,6 +482,17 @@ actions:
     platform: zhihu
     kind: discover
     channels:
+      # 知乎官方开放平台骨架（v0.4.0）：不走游客爬取，Secret 由使用者本人向
+      # developer.zhihu.com 申请后写入 ~/.config/air/config.toml [credentials]
+      # 或环境变量 ZHIHU_OPEN_SECRET；已知限制：每次最多 10 条、不可翻页、多为摘要。
+      - id: zhihu_open_api
+        probe: zhihu_open_api
+        needs: ZHIHU_OPEN_SECRET
+        params:
+          base_url: "https://openapi.zhihu.com"
+          search_path: "/openapi/search/global"
+          limit: 10
+          timeout_s: 15
       # 知乎网页搜索（游客访问实测 2026-12-02：/api/v4/search_v3 返回
       # code 40353 need_login 的登录墙 JSON，未登录拿不到结果）。
       # 桥在登录态浏览器里打开搜索页，读页面自身请求的搜索响应并
