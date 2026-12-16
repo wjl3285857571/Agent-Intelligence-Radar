@@ -38,4 +38,5 @@ groq_api_key = ""
 # cdp_url = "http://127.0.0.1:9222"
 # channel = "chrome"             # 用本机 Chrome，而不是 Playwright 自带的 Chromium
 # ignore_https_errors = false    # 仅在沙箱/企业自签 MITM 代理环境下按需设为 true
+# proxy = "http://127.0.0.1:8888" # 可选：浏览器与微博游客通道使用的本地代理/中继
 # command = "node my-bridge.mjs" # mode = "custom-bridge" 时用

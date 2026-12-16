@@ -135,3 +135,37 @@ def test_discover_weibo_uses_visitor_http_first(monkeypatch, tmp_path):
     assert channel == "weibo_visitor_http"
     assert len(candidates) == 2
     assert candidates[0].metrics == {"reposts_count": 3, "comments_count": 5, "attitudes_count": 12}
+
+
+def test_resolve_proxy_prefers_local_relay_over_sandbox_https_proxy(monkeypatch, tmp_path):
+    """v0.4.1 第 3 项：无显式代理但本地中继监听时，优先用本地中继而非环境变量 HTTPS_PROXY。"""
+    monkeypatch.delenv("AIR_WEIBO_PROXY", raising=False)
+    monkeypatch.delenv("AIR_BROWSER_PROXY", raising=False)
+    monkeypatch.setenv("AIR_CONFIG", str(tmp_path / "missing.toml"))
+    monkeypatch.setenv("HTTPS_PROXY", "http://sandbox-egress.invalid:3128")
+    monkeypatch.setattr(wv, "_probe_local_relay", lambda: True)
+
+    assert wv._resolve_proxy({}) == wv.LOCAL_RELAY_URL
+
+
+def test_resolve_proxy_uses_browser_config_proxy_and_falls_back_to_env(monkeypatch, tmp_path):
+    cfg = tmp_path / "config.toml"
+    cfg.write_text('[browser]\nproxy = "http://127.0.0.1:9999"\nignore_https_errors = true\n', encoding="utf-8")
+    monkeypatch.delenv("AIR_WEIBO_PROXY", raising=False)
+    monkeypatch.delenv("AIR_BROWSER_PROXY", raising=False)
+    monkeypatch.setenv("AIR_CONFIG", str(cfg))
+    monkeypatch.setattr(wv, "_probe_local_relay", lambda: True)
+
+    assert wv._resolve_proxy({}) == "http://127.0.0.1:9999"
+    assert wv._ignore_https_errors({}) is True
+
+    # AIR_WEIBO_PROXY 优先级高于 [browser].proxy
+    monkeypatch.setenv("AIR_WEIBO_PROXY", "http://127.0.0.1:7777")
+    assert wv._resolve_proxy({}) == "http://127.0.0.1:7777"
+
+    # 无配置且本地中继未监听时回落 HTTPS_PROXY
+    monkeypatch.delenv("AIR_WEIBO_PROXY", raising=False)
+    monkeypatch.setenv("AIR_CONFIG", str(tmp_path / "missing.toml"))
+    monkeypatch.setattr(wv, "_probe_local_relay", lambda: False)
+    monkeypatch.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
+    assert wv._resolve_proxy({}) == "http://env-proxy.example:8080"

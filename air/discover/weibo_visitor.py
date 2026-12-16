@@ -18,6 +18,7 @@ import html
 import json
 import os
 import re
+import socket
 import ssl
 import threading
 import time
@@ -38,6 +39,10 @@ MOBILE_UA = (
     "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 )
 DEFAULT_COOKIE_TTL_S = 1800
+LOCAL_RELAY_HOST = "127.0.0.1"
+LOCAL_RELAY_PORT = 8888
+LOCAL_RELAY_URL = f"http://{LOCAL_RELAY_HOST}:{LOCAL_RELAY_PORT}"
+LOCAL_RELAY_PROBE_TIMEOUT_S = 0.2
 _MAX_PAGES_CAP = 3
 _HTML_TAG = re.compile(r"<[^>]+>")
 
@@ -90,23 +95,51 @@ def _ignore_https_errors(params):
     if params and "ignore_https_errors" in params:
         return bool(params["ignore_https_errors"])
     try:
-        from ..bridge.config import load_bridge_config
-        return bool(load_bridge_config().ignore_https_errors)
+        from ..bridge.config import resolve_ignore_https_errors
+        return bool(resolve_ignore_https_errors())
     except Exception:
         return False
 
 
+def _probe_local_relay(host=LOCAL_RELAY_HOST, port=LOCAL_RELAY_PORT, timeout=LOCAL_RELAY_PROBE_TIMEOUT_S):
+    """快速探测本地 HTTP 中继端口是否在监听（未监听约 <1ms 返回 False）。"""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 def _resolve_proxy(params):
-    raw = (
-        (params or {}).get("proxy")
-        or os.environ.get("AIR_WEIBO_PROXY")
-        or os.environ.get("HTTPS_PROXY")
+    """解析微博游客通道代理（优先级从高到低）：
+    1. ``params["proxy"]``
+    2. ``AIR_WEIBO_PROXY`` 环境变量
+    3. ``AIR_BROWSER_PROXY`` / ``[browser].proxy``（``config.toml``）
+    4. 本地 HTTP 中继 ``127.0.0.1:8888``（仅在端口处于监听状态时优先采用，
+       适配沙箱/无头 VM 默认 ``HTTPS_PROXY`` 对 Chromium 隧道不通的场景）
+    5. ``HTTPS_PROXY`` / ``https_proxy`` / ``HTTP_PROXY`` / ``http_proxy``
+    6. 均无则返回 ``None``（直连）
+    """
+    explicit = ((params or {}).get("proxy") or os.environ.get("AIR_WEIBO_PROXY") or "").strip()
+    if explicit:
+        return explicit
+    try:
+        from ..bridge.config import resolve_browser_proxy
+        configured = (resolve_browser_proxy() or "").strip()
+        if configured:
+            return configured
+    except Exception:
+        pass
+    if _probe_local_relay():
+        return LOCAL_RELAY_URL
+    env_proxy = (
+        os.environ.get("HTTPS_PROXY")
         or os.environ.get("https_proxy")
         or os.environ.get("HTTP_PROXY")
         or os.environ.get("http_proxy")
         or ""
     ).strip()
-    return raw or None
+    return env_proxy or None
 
 
 def mint_visitor_cookies(params=None):

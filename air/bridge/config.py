@@ -30,6 +30,7 @@ PROFILE_ENV = "AIR_BROWSER_PROFILE"
 CDP_URL_ENV = "AIR_BROWSER_CDP_URL"
 CHANNEL_ENV = "AIR_BROWSER_CHANNEL"
 IGNORE_HTTPS_ERRORS_ENV = "AIR_BROWSER_IGNORE_HTTPS_ERRORS"
+PROXY_ENV = "AIR_BROWSER_PROXY"
 BRIDGE_CMD_ENV = "AIR_BRIDGE_CMD"
 BRIDGE_BIN_ENV = "AIR_BRIDGE_BIN"
 
@@ -124,6 +125,18 @@ def resolve_bridge_command():
         return shlex.split(configured)
     # playwright / cdp 都由内置 CLI 承担，换实现靠 AIR_BROWSER_MODE 或配置决定。
     return list(BUILTIN_COMMAND)
+
+
+def resolve_browser_proxy():
+    """浏览器可选代理：``AIR_BROWSER_PROXY`` → ``[browser].proxy`` → ``None``。"""
+    return _env(PROXY_ENV) or _value("proxy")
+
+
+def resolve_ignore_https_errors():
+    """是否忽略 HTTPS 证书错误：``AIR_BROWSER_IGNORE_HTTPS_ERRORS`` → ``[browser].ignore_https_errors`` → ``False``。"""
+    env_ignore = _bool_env(IGNORE_HTTPS_ERRORS_ENV)
+    cfg_ignore = _bool_value("ignore_https_errors")
+    return env_ignore if env_ignore is not None else bool(cfg_ignore)
 
 
 def resolve_implementation():
