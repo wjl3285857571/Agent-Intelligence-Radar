@@ -33,6 +33,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -126,14 +127,24 @@ def platform_of(url: str) -> str:
 
 
 def _tool(name: str) -> Optional[str]:
-    return shutil.which(name)
+    """解析外部可执行工具：PATH 优先，其次 sys.executable 同目录（适配 venv 未进 PATH 场景）。"""
+    found = shutil.which(name)
+    if found:
+        return found
+    bin_dir = os.path.dirname(os.path.abspath(sys.executable))
+    for candidate in (name, f"{name}.exe") if os.name == "nt" else (name,):
+        sibling = os.path.join(bin_dir, candidate)
+        if os.path.isfile(sibling):
+            return sibling
+    return None
 
 
 def ytdlp_version() -> str:
-    if not _tool("yt-dlp"):
+    ytdlp = _tool("yt-dlp")
+    if not ytdlp:
         return ""
     try:
-        p = subprocess.run(["yt-dlp", "--version"], capture_output=True,
+        p = subprocess.run([ytdlp, "--version"], capture_output=True,
                            text=True, timeout=30)
         return p.stdout.strip()
     except Exception:
@@ -145,9 +156,10 @@ def ytdlp_version() -> str:
 
 def list_subtitles(url: str, timeout: int = 120) -> Dict[str, Any]:
     """探测这个链接有没有现成字幕。"""
-    if not _tool("yt-dlp"):
+    ytdlp = _tool("yt-dlp")
+    if not ytdlp:
         return {"ok": False, **diagnose("missing_tool", "需要 yt-dlp：brew install yt-dlp", url)}
-    cmd = ["yt-dlp", "--list-subs", "--no-warnings", "--skip-download", url]
+    cmd = [ytdlp, "--list-subs", "--no-warnings", "--skip-download", url]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -179,14 +191,15 @@ def list_subtitles(url: str, timeout: int = 120) -> Dict[str, Any]:
 def fetch_subtitle(url: str, lang: Optional[str] = None,
                    timeout: int = 180) -> Dict[str, Any]:
     """抓字幕并转成纯文本。"""
-    if not _tool("yt-dlp"):
+    ytdlp = _tool("yt-dlp")
+    if not ytdlp:
         return {"ok": False, **diagnose("missing_tool", "需要 yt-dlp", url)}
     langs = [lang] if lang else ["zh-Hans", "zh-CN", "zh", "zh-Hant",
                                  "zh-TW", "en", "en-US"]
     for lg in langs:
         for flag in ("--write-subs", "--write-auto-subs"):
             with tempfile.TemporaryDirectory() as td:
-                cmd = ["yt-dlp", flag, "--sub-langs", lg,
+                cmd = [ytdlp, flag, "--sub-langs", lg,
                        "--sub-format", "vtt", "--skip-download",
                        "--no-warnings", "-o", os.path.join(td, "s.%(ext)s"), url]
                 try:
@@ -289,12 +302,15 @@ def vtt_to_timed_text(path: str) -> str:
 
 def download_audio(url: str, outdir: str, timeout: int = 900) -> Dict[str, Any]:
     """下载音轨。"""
-    if not _tool("yt-dlp"):
+    ytdlp = _tool("yt-dlp")
+    if not ytdlp:
         return {"ok": False, **diagnose("missing_tool", "需要 yt-dlp", url)}
-    if not _tool("ffmpeg"):
+    ffmpeg = _tool("ffmpeg")
+    if not ffmpeg:
         return {"ok": False, **diagnose(
             "missing_tool", "需要 ffmpeg：brew install ffmpeg", url)}
-    cmd = ["yt-dlp", "-f", "bestaudio/best", "-x", "--audio-format", "mp3",
+    cmd = [ytdlp, "-f", "bestaudio/best", "-x", "--audio-format", "mp3",
+           "--ffmpeg-location", os.path.dirname(os.path.abspath(ffmpeg)),
            "--no-warnings", "-o", os.path.join(outdir, "a.%(ext)s"), url]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -360,7 +376,8 @@ def _transcribe_groq(audio_path: str, model: str,
         if size_mb > 24:
             # 压到 64k mono opus（语音识别质量无损，体积 /10）
             tmp_clean = audio_path + ".groq.opus"
-            r = _sp.run(["ffmpeg", "-y", "-loglevel", "error", "-i", audio_path,
+            ffmpeg_bin = _tool("ffmpeg") or "ffmpeg"
+            r = _sp.run([ffmpeg_bin, "-y", "-loglevel", "error", "-i", audio_path,
                          "-ac", "1", "-b:a", "64k", tmp_clean],
                         capture_output=True, timeout=300)
             if r.returncode == 0 and os.path.getsize(tmp_clean) < 25 * 1048576:
@@ -475,8 +492,9 @@ def _load_audio_16k(path: str):
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
         wav_path = tf.name
     try:
+        ffmpeg_bin = _tool("ffmpeg") or "ffmpeg"
         p = subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", path,
+            [ffmpeg_bin, "-y", "-loglevel", "error", "-i", path,
              "-ac", "1", "-ar", "16000", "-f", "wav", wav_path],
             capture_output=True, text=True, timeout=600,
         )
