@@ -3,6 +3,24 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.1] — 2026-12-16
+
+**Theme: VM/headless wiring fixes for YouTube Supadata fallback, `ed` tool resolution, and Weibo guest proxy/relay detection.**
+
+### Fixed
+
+- **YouTube subtitle-empty fallback now prefers Supadata (`prefer="auto"`)**:
+  - `air/pipeline.py` (`fetch_candidate` YouTube branch) switched from `prefer="audio"` to `prefer="auto"` so `to_transcript` tries Supadata first before downloading audio for ASR.
+  - Kept `to_transcript`'s internal step order intact (no signature change): when `SUPADATA_API_KEY` is set, Supadata returns immediately on step 1 with zero extra probes; when absent or failing, `ed`'s multi-language subtitle check acts as a lightweight supplement before falling back to audio download + ASR. Bilibili remains on its existing path (unsupported by Supadata).
+  - Live verified: `air distill --prepare https://www.youtube.com/watch?v=q2aDjnCtiYA` → `fetch_channel="ed_transcript"`, `text_source="supadata"` (16,305 chars).
+- **`everything_distill` tool lookup now checks `sys.executable`'s directory**:
+  - `everything_distill/ingest/video.py` (`_tool`) now falls back to `os.path.dirname(os.path.abspath(sys.executable))` when `shutil.which` returns `None`, and all `yt-dlp` / `ffmpeg` subprocess calls (plus `--ffmpeg-location`) use the resolved absolute path.
+  - Prevents false `NEED_CONFIG` / `missing_tool` when invoking `.venv/bin/air` with a `PATH` that does not include the virtualenv `bin` directory.
+- **Weibo guest visitor channel proxy/relay resolution (`weibo_visitor_http`)**:
+  - `_resolve_proxy` now resolves in order: `params["proxy"]` → `AIR_WEIBO_PROXY` → `AIR_BROWSER_PROXY` / `[browser].proxy` → listening local HTTP relay (`127.0.0.1:8888`, 200 ms probe) → `HTTPS_PROXY`/`HTTP_PROXY` → direct.
+  - Also fixed `_ignore_https_errors` to read `air.bridge.config.resolve_ignore_https_errors()` properly.
+  - Avoids triggering the 6-hour cooldown on headless/sandbox VMs where default egress `HTTPS_PROXY` fails Chromium tunneling while a local HTTP relay is running. Note: on sandbox VMs, the Weibo visitor channel relies on that local relay; after migrating or rebuilding a VM, restore the relay (or set `[browser].proxy`) before running `air doctor --action search_weibo`.
+
 ## [0.4.0] — 2026-12-16
 
 **Theme: three new search channels + video-link direct distillation wiring + gateway model verification in `air doctor`.**

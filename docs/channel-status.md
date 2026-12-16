@@ -2654,3 +2654,9 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
   - 抖音站内搜索与小红书站内搜索均强制登录态；在无头/机房 VM 自动化环境下，抖音扫码后的身份验证面板可能对自动化点击零响应（合规前提下不伪造设备指纹、不绕过风控验证，故无头 VM 不具备稳定登录条件）。
   - 推荐分工：**桌面端已登录浏览器桥**（或人工接管的云浏览器会话）承担抖音/小红书站内搜索；**无头/常驻 VM 侧 AIR** 专注免登录游客通道（B 站、YouTube、微博游客通道、Reddit Arctic Shift、贴吧、GitHub、V2EX、抖音游客分享页详情/评论等）与深读蒸馏。
 
+### S.4 v0.4.1 无头/沙箱 VM 接线补强（2026-12-16）
+
+- **YouTube 无字幕兜底**：`fetch_candidate` 在字幕链返回 `EMPTY_RESULT` 后改为 `prefer="auto"`（优先 Supadata，失败再落本地音频下载 + ASR），实测 `https://www.youtube.com/watch?v=q2aDjnCtiYA` 走 `ed_transcript` 命中 `text_source="supadata"`（16305 字）；B 站保持原路径。
+- **`ed` 层工具查找**：`everything_distill/ingest/video.py` 的 `_tool()` 补齐 `sys.executable` 同目录查找，所有 `yt-dlp` 与 `ffmpeg` 子进程调用统一传绝对路径（含 `--ffmpeg-location`），解决 `PATH` 不含 venv `bin` 时误报 `missing_tool`。
+- **微博游客通道本地中继与 `[browser].proxy`**：`weibo_visitor_http` 代理解析顺序为 `params.proxy` → `AIR_WEIBO_PROXY` → `AIR_BROWSER_PROXY` / `[browser].proxy` → 本地监听中继 `127.0.0.1:8888` → `HTTPS_PROXY`/`HTTP_PROXY` → 直连。**环境边界说明**：在默认出口代理不支持 Chromium 隧道的沙箱/无头 VM 中，微博游客通道依赖本地 HTTP 中继（或 `[browser].proxy`）；VM 重建或换机后需先恢复本地中继，避免探针失败触发 6 小时熔断。
+
