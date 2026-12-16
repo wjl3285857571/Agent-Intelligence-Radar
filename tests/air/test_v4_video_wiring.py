@@ -60,7 +60,7 @@ def test_fetch_candidate_bilibili_uses_to_transcript(monkeypatch):
     assert "B站测试逐字稿内容" in result["text"]
 
 
-def test_fetch_candidate_youtube_empty_subtitle_falls_back_to_asr(monkeypatch):
+def test_fetch_candidate_youtube_empty_subtitle_falls_back_to_auto_supadata_or_asr(monkeypatch):
     def empty_sub(url, params):
         raise pipeline.PipelineError("no_subs_no_audio: no subtitle", "EMPTY_RESULT")
 
@@ -71,22 +71,21 @@ def test_fetch_candidate_youtube_empty_subtitle_falls_back_to_asr(monkeypatch):
         seen["prefer"] = prefer
         return {
             "ok": True,
-            "text": "[00:00:02] YouTube ASR fallback transcript",
-            "via": "asr",
-            "asr_model": "whisper-large-v3-turbo",
+            "text": "[00:00:02] YouTube Supadata transcript",
+            "via": "supadata",
         }
 
     monkeypatch.setattr(pipeline, "_fetch_subtitle", empty_sub)
     monkeypatch.setattr(pipeline, "_fetch_subtitle_invidious", empty_sub)
     monkeypatch.setattr("everything_distill.ingest.video.to_transcript", fake_to_transcript)
 
-    url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    url = "https://www.youtube.com/watch?v=q2aDjnCtiYA"
     result = pipeline.fetch_candidate(_candidate("youtube", url))
 
-    assert seen == {"url": url, "prefer": "audio"}
+    assert seen == {"url": url, "prefer": "auto"}
     assert result["channel"] == "ed_transcript"
-    assert result["text_source"] == "asr/whisper-large-v3-turbo"
-    assert "YouTube ASR fallback transcript" in result["text"]
+    assert result["text_source"] == "supadata"
+    assert "YouTube Supadata transcript" in result["text"]
 
 
 def test_fetch_candidate_youtube_subtitle_success_does_not_call_asr(monkeypatch):

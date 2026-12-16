@@ -570,10 +570,13 @@ def fetch_candidate(candidate, *, health=None):
         except Exception as exc:
             if classify(exc).error_class != ErrorClass.EMPTY_RESULT:
                 raise
-            # 字幕链全军覆没且确认无字幕（EMPTY_RESULT）时，落 ed to_transcript 的 ASR 兜底。
+            # 字幕链全军覆没且确认无字幕（EMPTY_RESULT）时，落 ed to_transcript(prefer="auto")：
+            # 顺序为 Supadata（优先、免本地音频下载）→ 字幕 → 音频 ASR → Invidious。
+            # 注：保留 auto 原顺序不跳过内部字幕步骤——Supadata 命中时零额外开销，
+            # 未配/失败时 ed 侧多语言手动字幕探测可作轻量补充，无需侵入 to_transcript 签名。
             outcome = run_chain("fetch_video", {
                 "ed_transcript": lambda params: _fetch_video_transcript(
-                    candidate.url, {**params, "prefer": "audio"}),
+                    candidate.url, {**params, "prefer": "auto"}),
             }, health=health)
         if isinstance(outcome.value, dict) and outcome.value.get("title"):
             title_override = outcome.value["title"]
