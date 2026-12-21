@@ -160,7 +160,7 @@ export AIR_REDDIT_PROXY="https://relay.example/"    # reader / relay 前缀（�
 
 **能蒸的内容**，给链接或给文件都行：
 
-- **平台内容**：抖音、小红书、B 站、YouTube、微博、知乎、雪球、小宇宙的链接，X 的串文与长文
+- **平台内容**：抖音、小红书、B 站、YouTube、微博、知乎、雪球、小宇宙、Reddit、Hacker News、百度贴吧、Bluesky、V2EX 的链接，X 的串文与长文
 - **网页文章**：普通网页、RSS 文章
 - **书、论文与文档**：EPUB、PDF、DOCX、TXT、Markdown，本地文件或在线链接（含 arXiv 等论文页面，论文有专门的处理路线）
 - **视频与音频**：有字幕的直接取字幕，没有字幕的先自动转写再蒸

@@ -160,7 +160,7 @@ Nothing here is faked: a channel that cannot deliver reports `NEED_CREDENTIAL`, 
 
 **Inputs** — links or files:
 
-- **Platform content**: links from TikTok CN (Douyin), RedNote (Xiaohongshu), Bilibili, YouTube, Weibo, Zhihu, Xueqiu and Xiaoyuzhou, plus X threads and long-form posts
+- **Platform content**: links from TikTok CN (Douyin), RedNote (Xiaohongshu), Bilibili, YouTube, Weibo, Zhihu, Xueqiu, Xiaoyuzhou, Reddit, Hacker News, Baidu Tieba, Bluesky and V2EX, plus X threads and long-form posts
 - **Web articles**: ordinary web pages and RSS articles
 - **Books, papers & documents**: EPUB, PDF, DOCX, TXT and Markdown, local files or online links (including arXiv paper pages — papers get a dedicated processing route)
 - **Video & audio**: subtitles are used when available; otherwise the media is transcribed first, then distilled

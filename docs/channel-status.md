@@ -2669,4 +2669,17 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 | `fetch_x_comments` | `x_xkit_comments` | **X 帖子分页评论**：外部子进程调用 `muse-xkit comments --json`，设页数（默认 5）/条数（默认 50）上限，根帖不重复，如实标注 `possibly_incomplete` 与 `completeness_note` | 小帖 `2134674816032788888` 实测出 15 条 / 2 页，根帖不重复，诚实标注 `possibly_incomplete=True`（15/16） |
 | `read_web` | `lightpanda_fetch` | **轻量 JS 渲染中间档**：位于 `generic_http` 之后、真浏览器之前；仅在 HTTP 正文过短或命中 JS 壳时升级；强制校验 `200 <= http_status < 400` 与正文有效增量，`--strip-mode clutter` 过短自动回退全量版；例外表（默认 `juejin.cn`、`sspai.com`、`bilibili.com`，支持 `AIR_LIGHTPANDA_SKIP_HOSTS` 扩展）跳过中间档；可选外部二进制（AGPL-3.0，不打包），未装时诚实退回 HTTP 档且 `doctor` 报 `NEED_CONFIG` | 离线契约测试全覆盖（JS 壳升级、`http_status=0` 拦截、clutter→full 回退、掘金/少数派跳过、无二进制诚实降级）；Linux VM 真二进制验收（v1.0.9）待推送后同步复验，Mac 侧未测项不冒充已测 |
 
+### S.6 蒸馏扩围一期五平台端到端实测（2026-12-21，`feat/distill-expand-1`）
+
+`air distill --prepare <url>`（`fetch_candidate` 补齐 `v2ex` / `tieba` 分支与 `text_source` 透传）五平台真链接实测全通：
+
+| 平台 | 实测链接 | `manifest.fetch_channel` | `text_source` | `complete` | 出稿字数 |
+|---|---|---|---|---|---|
+| Reddit | `https://www.reddit.com/r/LLMDevs/comments/1yn90wn/a_name_added_to_the_list_minutes_earlier_by/` | `reddit_post_arctic_shift` | `arctic_shift_selftext` | `true` | 811 |
+| Hacker News | `https://news.ycombinator.com/item?id=46990729` | `hn_firebase_item` | `item+comments` | `true` | 3917 |
+| 百度贴吧 | `https://tieba.baidu.com/p/11283757604` | `tieba_post` | `first_floor` | `true` | 135 |
+| Bluesky | `https://bsky.app/profile/fandangos.bsky.social/post/3n56n7d5xs22x` | `bsky_post` | `record_text` | `true` | 265 |
+| V2EX | `https://www.v2ex.com/t/1261774` | `v2ex_direct` | `topic+replies` | `true` | 2478 |
+
+
 
