@@ -3,6 +3,28 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.2] — 2026-12-21
+
+**Theme: maintenance debt cleanup & Supadata quota-saving fallback order.** Scope boundary: this release clears small maintenance items and reorders YouTube's `auto` transcript chain to preserve Supadata credits; it adds no new platform channels and changes no behavior of other channels. Verified on 2026-12-21: `pytest` → **1529 passed** (0 failed, 0 skipped).
+
+### Changed
+
+- **Supadata quota saving (`to_transcript(prefer="auto")`)**:
+  - Free subtitle chain now runs first (`yt-dlp` subtitle → Invidious subtitle), followed by Supadata API only when free subtitles are absent/unavailable, and finally audio download + ASR (`yt-dlp` audio → Invidious audio).
+  - Supadata quota/limit errors (`402`/`429`/`quota`/`Limit Exceeded`) are classified as `reason_code="quota"`, recorded in `attempts`, and immediately fall through to audio ASR without retrying.
+  - `manifest.provenance.text_source` continues to record the actual winning leg (`subtitle`, `subtitle-invidious`, `supadata`, `asr/<model>`).
+
+### Fixed
+
+- **Hermetic Weibo 432 test**: `tests/air/test_v4_weibo_visitor.py` (`test_http_432_maps_to_rate_limited`) now stubs proxy/TLS helpers so it remains hermetic on hosts running a local HTTP relay (`127.0.0.1:8888`), plus a dedicated test covering the `build_opener` proxy path.
+- **Chunking truncation flag (`split_for_distill`)**: dropped whitespace-only chunks are no longer counted toward `truncated_chars`, preventing false-positive `truncated_for_distill = true` when no non-empty chunk was dropped.
+- **Absolute search artifact paths (`air/search.py`)**: `run_dir` is now `.resolve()`d in both `run_search` and `write_search_artifacts` so `artifacts.markdown` and `artifacts.json` always report absolute paths.
+
+### Closed / Retired Items
+
+- **Previously tracked "1 skipped test"**: verified resolved — full suite runs with `0 skipped` (`1529 passed`).
+- **Previously tracked "fake keys in tests triggering secret scans"**: verified resolved — tests use `<redacted>` / synthetic placeholders and `test_credential_gitgrep.py` passes with 0 hits.
+
 ## [0.4.1] — 2026-12-16
 
 **Theme: VM/headless wiring fixes for YouTube Supadata fallback, `ed` tool resolution, and Weibo guest proxy/relay detection.**
