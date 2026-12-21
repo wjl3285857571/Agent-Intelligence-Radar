@@ -846,11 +846,11 @@ def split_for_distill(text, *, chunk_chars=DISTILL_CHUNK_CHARS, max_chunks=DISTI
     if current:
         chunks.append(current)
     chunks = [chunk for chunk in chunks if chunk.strip()]
-    covered = sum(len(chunk) for chunk in chunks)
     if len(chunks) > max_chunks:
         kept = chunks[:max_chunks]
-        return kept, len(text) - sum(len(chunk) for chunk in kept)
-    return chunks, len(text) - covered
+        dropped_chars = sum(len(chunk) for chunk in chunks[max_chunks:])
+        return kept, dropped_chars
+    return chunks, 0
 
 
 def merge_chunk_distillations(parts, title):

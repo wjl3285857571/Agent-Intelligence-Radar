@@ -155,3 +155,23 @@ def test_archive_writes_the_chunk_provenance(monkeypatch, tmp_path):
     front = yaml.safe_load(path.read_text(encoding="utf-8").split("---", 2)[1])
     assert front["distill_chunks"] == 2
     assert front["distill_chunk_chars"] == [60000, 33320]
+
+
+def test_dropped_whitespace_only_chunks_do_not_trigger_truncation(monkeypatch, tmp_path):
+    """纯空白块被过滤后不计入截断字数，truncated_for_distill 保持 False。"""
+    text = ("a" * 100) + "\n\n" + (" " * 120) + "\n\n" + ("b" * 100) + "\n\n" + ("   \n\n")
+    chunks, dropped = pipeline.split_for_distill(text, chunk_chars=100, max_chunks=5)
+    assert len(chunks) == 2
+    assert dropped == 0
+
+    _fake_distill(monkeypatch, [])
+    _, provenance = pipeline._distill_document(
+        text, run_dir=tmp_path, run_id="r", title="候选标题",
+        chunk_threshold=100, chunk_chars=100, max_chunks=5)
+    assert provenance["truncated_for_distill"] is False
+
+    # 真正超过 max_chunks 时，截断字数只计被丢弃的非空块，不含纯空白块
+    kept, dropped_cap = pipeline.split_for_distill(text, chunk_chars=100, max_chunks=1)
+    assert len(kept) == 1
+    assert dropped_cap == len(chunks[1])
+
