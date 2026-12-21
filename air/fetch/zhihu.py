@@ -23,10 +23,12 @@ ZHIHU_GUEST_CHANNEL = "zhihu_guest"
 ZHIHU_COMMENTS_CHANNEL = "zhihu_comments"
 ZHIHU_CREATOR_CHANNEL = "zhihu_creator"
 _QUESTION_PATH = re.compile(r"^/question/(\d+)")
+_ARTICLE_PATH = re.compile(r"^/p/(\d+)")
 _ANSWER_PATH = re.compile(r"^/answer/(\d+)")
 _PEOPLE_PATH = re.compile(r"^/people/([A-Za-z0-9_-]+)")
 _ANSWER_IN_QUESTION = re.compile(r"^/question/(\d+)/answer/(\d+)")
 _HOSTS = {"www.zhihu.com", "zhihu.com"}
+_ZHUANLAN_HOSTS = {"zhuanlan.zhihu.com"}
 _ANSWERS_CAP = 10
 # 知乎页面上的时间戳不带时区（「编辑于 2024-01-02 03:04」「发布于 2020-03-01」），
 # 按北京时间解释：zhihu.com 的中国站永远按 Asia/Shanghai（UTC+8）渲染。
@@ -92,16 +94,25 @@ class ZhihuError(PlatformError):
 
 
 def kind_for_input(value):
-    """Return "question" for zhihu question-page URLs, else None."""
+    """Return "question" for www/bare zhihu question URLs, "article" for zhuanlan /p/<id>, else None."""
     text = (value or "").strip()
     if not text:
         return None
-    return url_kind(text, _HOSTS, _kind_for_path)
+    kind = url_kind(text, _HOSTS, _kind_for_path)
+    if kind:
+        return kind
+    return url_kind(text, _ZHUANLAN_HOSTS, _kind_for_zhuanlan_path)
 
 
 def _kind_for_path(path):
     if _QUESTION_PATH.match(path):
         return "question"
+    return None
+
+
+def _kind_for_zhuanlan_path(path):
+    if _ARTICLE_PATH.match(path):
+        return "article"
     return None
 
 
@@ -160,31 +171,36 @@ def _bridge_fetch(url, params):
 
 
 def fetch_zhihu(value, params=None):
-    """Fetch one zhihu question page (guest mode) as structured data.
+    """Fetch one zhihu question or zhuanlan article page (guest mode) as structured data.
 
-    ``value`` is a question URL of the form ``https://www.zhihu.com/question/<id>``.
-    Returns ``{"kind": "question", "url", "title", "description", "answers":
+    ``value`` is a question URL (``https://www.zhihu.com/question/<id>``) or
+    column article URL (``https://zhuanlan.zhihu.com/p/<id>``).
+    Returns ``{"kind": "question"|"article", "url", "title", "description", "answers":
     [{"author", "content", "vote", "answered_at", "truncated"}], "answer_count",
-    "fetched_at"}``. Zero answers is EMPTY_RESULT (the question rendered but
-    has none). Requires ``AIR_BROWSER_CMD`` to point at the bridge command.
+    "fetched_at"}``. Zero answers on a question (or empty content on an article)
+    is EMPTY_RESULT. Requires ``AIR_BROWSER_CMD`` to point at the bridge command.
     """
     params = dict(params or {})
-    if kind_for_input(value) != "question":
-        raise ValueError(f"not a zhihu question URL: {value}")
+    kind = kind_for_input(value)
+    if kind not in {"question", "article"}:
+        raise ValueError(f"not a zhihu question or article URL: {value}")
     params["max_answers"] = _max_answers(params)
     question, answers, payload = _bridge_fetch(value, params)
     answers = answers[:params["max_answers"]]
     title = str(question.get("title") or "").strip()
+    description = str(question.get("description") or "").strip()
     if not title:
         raise ZhihuError("question_title_missing")
-    if not answers:
+    if kind == "question" and not answers:
         raise ZhihuError("question_has_no_answers", ErrorClass.EMPTY_RESULT)
+    if kind == "article" and not answers and not description:
+        raise ZhihuError("article_has_no_content", ErrorClass.EMPTY_RESULT)
     return {
-        "kind": "question",
+        "kind": kind,
         "url": value,
         "final_url": payload.get("final_url") or value,
         "title": title,
-        "description": str(question.get("description") or "").strip(),
+        "description": description,
         "answers": [
             {
                 "author": str(row.get("author") or ""),

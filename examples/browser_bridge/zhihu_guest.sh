@@ -31,7 +31,7 @@ air_guard_url "$URL" \
   '{"error_class":"INPUT_ERROR","reason":"missing_url"}' \
   '{"error_class":"INPUT_ERROR","reason":"unsupported_zhihu_url"}' || exit 2
 case "$URL" in
-  https://www.zhihu.com/question/[0-9]*|https://zhihu.com/question/[0-9]*) ;;
+  https://www.zhihu.com/question/[0-9]*|https://zhihu.com/question/[0-9]*|https://zhuanlan.zhihu.com/p/[0-9]*) ;;
   *)
     echo '{"error_class":"INPUT_ERROR","reason":"unsupported_zhihu_url"}'
     exit 2
@@ -97,7 +97,8 @@ try {
     .trim();
   const state = await page.evaluate((maxAnswers) => {
     const body = document.body ? document.body.innerText : "";
-    const titleEl = document.querySelector("h1.QuestionHeader-title");
+    const titleEl = document.querySelector("h1.QuestionHeader-title") ||
+      document.querySelector("h1.Post-Title");
     const descEl = document.querySelector(".QuestionRichText");
     const answers = [];
     for (const item of document.querySelectorAll(".AnswerItem")) {
@@ -115,6 +116,23 @@ try {
         truncated: !!moreBtn,
       });
       if (answers.length >= maxAnswers) break;
+    }
+    if (!answers.length) {
+      const articleEl = document.querySelector(".Post-RichText") ||
+        document.querySelector("article .RichText");
+      if (articleEl) {
+        const authorEl = document.querySelector(".AuthorInfo-name");
+        const voteEl = document.querySelector(".VoteButton--up") ||
+          document.querySelector("[class*='VoteButton']");
+        const timeEl = document.querySelector(".ContentItem-time");
+        answers.push({
+          author: String((authorEl && authorEl.textContent) || "").trim(),
+          content: String(articleEl.innerText || "").trim(),
+          vote: String((voteEl && voteEl.textContent) || "").trim(),
+          answered_at: String((timeEl && timeEl.textContent) || "").trim(),
+          truncated: false,
+        });
+      }
     }
     return {
       final_url: location.href,

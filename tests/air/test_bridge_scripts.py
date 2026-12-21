@@ -184,6 +184,28 @@ def test_zhihu_hands_the_answer_cap_over_as_a_value_not_a_placeholder(tmp_path):
     assert re.search(r"\}, MAX_ANSWERS\);", js_text)
 
 
+def test_zhihu_guest_bridge_accepts_zhuanlan_article_and_rejects_invalid(tmp_path):
+    binary_dir, dump = _fake_browser(tmp_path)
+    zhuanlan_url = "https://zhuanlan.zhihu.com/p/94663142"
+    ok = _run_bridge("zhihu_guest", zhuanlan_url,
+                     env_extra={"FAKE_BRIDGE_DIR": str(dump)},
+                     path_prefix=binary_dir)
+    assert ok.returncode == 0, ok.stderr
+    assert (dump / "started").exists()
+    assert (dump / "url").read_text(encoding="utf-8") == zhuanlan_url
+
+    bad_dump = tmp_path / "bad_dump"
+    bad_dump.mkdir()
+    for bad in ("https://zhuanlan.zhihu.com/p/",
+                "https://zhuanlan.zhihu.com.evil/p/94663142"):
+        res = _run_bridge("zhihu_guest", bad,
+                          env_extra={"FAKE_BRIDGE_DIR": str(bad_dump)},
+                          path_prefix=binary_dir)
+        assert res.returncode == 2, bad
+        assert json.loads(res.stdout)["reason"] == "unsupported_zhihu_url"
+    assert not (bad_dump / "started").exists()
+
+
 def test_no_bridge_splices_the_url_into_the_js_source():
     """静态兜底：七个脚本里都不该再把 URL 拼进 JS 源码（`page.goto("$URL")`）。"""
     for script, _url, _reason in BRIDGES_AND_URLS:

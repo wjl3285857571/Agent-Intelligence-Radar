@@ -10,6 +10,7 @@ from air.registry import load_registry
 
 
 QUESTION_URL = "https://www.zhihu.com/question/27605636"
+ZHUANLAN_URL = "https://zhuanlan.zhihu.com/p/94663142"
 
 
 @pytest.fixture(autouse=True)
@@ -81,13 +82,16 @@ def test_registry_adds_zhihu_guest_channel_and_keeps_siblings():
     ("https://zhihu.com/question/284206141", "question"),
     ("https://www.zhihu.com/question/284206141/answer/2314569833", "question"),
     ("https://www.zhihu.com/question/", None),
-    ("https://zhuanlan.zhihu.com/p/94663142", None),
+    ("https://zhuanlan.zhihu.com/p/94663142", "article"),
+    ("https://zhuanlan.zhihu.com/p/", None),
+    ("https://www.zhihu.com/p/94663142", None),
+    ("https://zhuanlan.zhihu.com/question/27605636", None),
     ("https://www.v2ex.com/t/1", None),
     ("https://www.zhihu.com/signin", None),
     ("not a url", None),
     ("", None),
 ])
-def test_kind_for_input_accepts_only_question_pages(value, expected):
+def test_kind_for_input_accepts_question_and_article_pages(value, expected):
     from air.fetch.zhihu import kind_for_input
     assert kind_for_input(value) == expected
 
@@ -186,6 +190,54 @@ def test_fetch_zhihu_missing_bridge_command_is_need_config(monkeypatch):
         fetch_zhihu(QUESTION_URL)
     assert getattr(excinfo.value, "error_class", "") == ErrorClass.NEED_CONFIG.value
     assert "AIR_BROWSER_CMD" in str(excinfo.value)
+
+
+def test_fetch_zhihu_returns_structured_article(monkeypatch, tmp_path):
+    article_payload = {
+        "question": {"title": "专栏文章示例", "description": ""},
+        "answers": [
+            {"author": "专栏作者", "content": "这是知乎专栏正文内容。",
+             "vote": "赞同 128", "answered_at": "发布于 2024-05-01 10:00", "truncated": False},
+        ],
+        "answer_count": 1,
+        "final_url": ZHUANLAN_URL,
+        "login_required": False,
+        "blocked": False,
+        "truncated": False,
+        "complete": True,
+        "captured": 1,
+    }
+    driver = _bridge(tmp_path, article_payload)
+    monkeypatch.setenv("AIR_BROWSER_CMD", shlex.join([sys.executable, str(driver)]))
+    from air.fetch.zhihu import fetch_zhihu
+
+    result = fetch_zhihu(ZHUANLAN_URL)
+    assert result["kind"] == "article"
+    assert result["url"] == ZHUANLAN_URL
+    assert result["title"] == "专栏文章示例"
+    assert result["answer_count"] == 1
+    assert result["answers"][0]["content"] == "这是知乎专栏正文内容。"
+    assert result["answers"][0]["vote"] == 128
+
+
+def test_pipeline_routes_zhuanlan_to_zhihu_without_affecting_www_or_x():
+    """Regression: zhuanlan.zhihu.com/p/<id> must hit fetch_zhihu, never fall through to fetch_x_post."""
+    from air.pipeline import FETCH_ROUTES
+
+    def resolve(url):
+        return next(route for route in FETCH_ROUTES if route["matches"](url))
+
+    zhuanlan_route = resolve(ZHUANLAN_URL)
+    assert zhuanlan_route["kind"] == "zhihu"
+    assert zhuanlan_route["action"] == "fetch_zhihu"
+
+    www_route = resolve(QUESTION_URL)
+    assert www_route["kind"] == "zhihu"
+    assert www_route["action"] == "fetch_zhihu"
+
+    x_route = resolve("https://x.com/alice/status/1234567890")
+    assert x_route["kind"] == "x"
+    assert x_route["action"] == "fetch_x_post"
 
 
 def test_fetch_zhihu_rejects_non_question_input():
