@@ -157,7 +157,7 @@ actions:
           wait_ms: 15000
           min_chars: 160
           min_gain_chars: 120
-          skip_hosts: ["juejin.cn", "sspai.com"]
+          skip_hosts: ["juejin.cn", "sspai.com", "bilibili.com"]
   search_youtube:
     platform: youtube
     kind: search

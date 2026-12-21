@@ -112,6 +112,15 @@ def test_skip_list_bypasses_juejin_and_sspai_and_supports_env_extension(monkeypa
     assert "lightpanda_skipped" in (result.get("diagnostics") or {})
 
 
+def test_skip_list_bypasses_bilibili_risk_page(monkeypatch):
+    """B站视频页被挡后 Lightpanda 会渲染出 482 字风控页，须命中默认例外表跳过。"""
+    reason = lp.skip_reason("https://www.bilibili.com/video/BV1xx411c7mD/")
+    assert reason is not None and "bilibili.com" in reason
+    with pytest.raises(lp.LightpandaError) as exc_info:
+        lp.fetch_lightpanda("https://www.bilibili.com/video/BV1xx411c7mD/")
+    assert exc_info.value.error_class == "INPUT_ERROR"
+
+
 def test_js_shell_triggers_lightpanda_upgrade_in_pipeline(monkeypatch, tmp_path):
     """验收 1：HTTP 正文过短/JS 壳时自动升中间档，正文显著长于 HTTP 档。"""
     monkeypatch.setattr(

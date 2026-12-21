@@ -12,7 +12,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/tests-1550%20passed-brightgreen.svg" alt="Tests: 1550 passed" />
+  <img src="https://img.shields.io/badge/tests-1551%20passed-brightgreen.svg" alt="Tests: 1551 passed" />
   <img src="https://img.shields.io/badge/version-0.4.2-informational.svg" alt="Version: 0.4.2" />
 </p>
 
@@ -221,7 +221,7 @@ When running `air distill <target>` (without `--prepare`) directly in a terminal
 A.I.R keeps fragile or copyleft tools strictly outside this repository as optional subprocesses (never vendored or bundled):
 
 - **`muse-xkit` (MIT)** — optional guest X search (`x_xkit_search` fallback in `search_x_topic`, index-based / non-realtime, 30-min per-channel cooldown) and paginated X comments (`fetch_x_comments` / `x_xkit_comments` with page/count caps and completeness flags). Configured via `PATH` or `AIR_XKIT_CMD`. Keyed legs (Tavily/Exa/Grok) and media downloads are disabled by default; `/article/` links are marked preview-only.
-- **Lightpanda (AGPL-3.0)** — optional lightweight JS-rendering middle tier (`read_web` → `lightpanda_fetch`, between `generic_http` and a full browser). Triggered only when HTTP text is too short or an obvious JS shell; validates `200 <= http_status < 400` and meaningful text gain, falls back from `--strip-mode clutter` to full dump once before giving up, and skips sites in the configurable skip list (default `juejin.cn`, `sspai.com`; extend via `AIR_LIGHTPANDA_SKIP_HOSTS`). Configured via `PATH` or `AIR_LIGHTPANDA_BIN`; when absent, `read_web` stays on HTTP and `air doctor` reports `NEED_CONFIG`.
+- **Lightpanda (AGPL-3.0)** — optional lightweight JS-rendering middle tier (`read_web` → `lightpanda_fetch`, between `generic_http` and a full browser). Triggered only when HTTP text is too short or an obvious JS shell; validates `200 <= http_status < 400` and meaningful text gain, falls back from `--strip-mode clutter` to full dump once before giving up, and skips sites in the configurable skip list (default `juejin.cn`, `sspai.com`, `bilibili.com`; extend via `AIR_LIGHTPANDA_SKIP_HOSTS`). Configured via `PATH` or `AIR_LIGHTPANDA_BIN`; when absent, `read_web` stays on HTTP and `air doctor` reports `NEED_CONFIG`.
 
 ## Related
 
