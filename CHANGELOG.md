@@ -5,7 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [0.4.2] — 2026-12-21
 
-**Theme: maintenance debt cleanup & Supadata quota-saving fallback order.** Scope boundary: this release clears small maintenance items and reorders YouTube's `auto` transcript chain to preserve Supadata credits; it adds no new platform channels and changes no behavior of other channels. Verified on 2026-12-21: `pytest` → **1529 passed** (0 failed, 0 skipped).
+**Theme: maintenance debt cleanup, Supadata quota-saving fallback order & Reddit archive post channel.** Scope boundary: this release clears small maintenance items, reorders YouTube's `auto` transcript chain to preserve Supadata credits, and adds `reddit_post_arctic_shift` for Reddit post bodies; it changes no behavior of other channels. Verified on 2026-12-21: `pytest` → **1533 passed** (0 failed, 0 skipped).
+
+### Added
+
+- **Reddit archive post body channel (`reddit_post_arctic_shift`)**:
+  - Added `fetch_reddit_post_arctic_shift` using Arctic Shift `GET /api/posts/ids?ids=<id>` and placed it first in `fetch_reddit_post` (`reddit_post_arctic_shift` → `reddit_post_json` → `reddit_post_browser`), wired into `air/pipeline.py` (`fetch_candidate` & `text_source` propagation).
+  - Clearly marked as historical archive retrieval (`archive_only=true`, `freshness="archive"`, `air doctor` reports `historical/non-realtime`).
+  - Link posts with empty `selftext` honestly return title + external URL (`text_source="arctic_shift_link"`); missing/unindexed posts raise `EMPTY_RESULT`.
 
 ### Changed
 
