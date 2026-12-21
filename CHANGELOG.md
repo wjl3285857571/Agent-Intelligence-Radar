@@ -3,6 +3,21 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.3] — 2026-12-22
+
+**Theme: Phase-1 distillation expansion (5 platforms), Zhihu Open API alignment & global search, and `read_web` double-failure diagnostics.** Verified on 2026-12-22: `pytest` → **1564 passed** (0 failed, 0 skipped).
+
+### Added
+
+- **Phase-1 distillation expansion (`air distill <url>`) for 5 platforms**: Reddit (`reddit_post_arctic_shift`), Hacker News (`hn_firebase_item`), Baidu Tieba (`tieba_post`), Bluesky (`bsky_post`), and V2EX (`v2ex_direct` / `v2ex_proxy`). Wired missing `v2ex` and `tieba` branches + `text_source` propagation in `air/pipeline.py` (`fetch_candidate`), updated bilingual READMEs and `docs/channel-status.md`, and verified all 5 platforms end-to-end.
+- **Zhihu Open Platform global web search (`search_zhihu_global` / `zhihu_global_search`)**: new discovery channel calling `https://developer.zhihu.com/api/v1/content/global_search` (up to 20 results/query, uppercase `Query`/`Count`, `X-Request-Timestamp` header, `Code` + `Data.Items[]` parsing and business error mapping, shared `ZHIHU_OPEN_SECRET`) as a Chinese web discovery supplement.
+
+### Fixed
+
+- **Zhihu Open Platform site search alignment (`zhihu_open_api`)**: fixed 4 mismatches against official `developer.zhihu.com/docs` — endpoint moved from `openapi.zhihu.com/openapi/search/global` to `developer.zhihu.com/api/v1/content/zhihu_search`, query parameters capitalized (`Query`/`Count`), added Unix-seconds `X-Request-Timestamp` header, and switched response handling to check business `Code != 0` first (mapping auth/quota/other errors instead of false `EMPTY_RESULT`) and parse uppercase `Data.Items[]` fields with UTM stripping and honest missing-URL annotation.
+- **`read_web` double-failure error reporting**: when both `generic_http` and the `lightpanda_fetch` middle tier fail, the raised `PipelineError` now preserves the primary error class while appending `| lightpanda_middle_tier: ...` so both failure causes remain visible.
+- **Hermetic X topic tests on xkit-installed hosts**: added module-level `autouse` isolation in `tests/air/test_s6_x_topic_wiring.py` and `tests/air/test_x_topic.py` so browser-channel error-class tests remain hermetic even when `xkit` is installed.
+
 ## [0.4.2] — 2026-12-21
 
 **Theme: maintenance debt cleanup (Batch A), Supadata quota-saving order, Reddit archive post body, X external subprocess search/comments (`muse-xkit`), and Lightpanda JS-rendering middle tier.** Scope boundary: includes Batch A's 6 items + optional external subprocess integrations for `muse-xkit` (MIT) and `Lightpanda` (AGPL-3.0); neither tool's source or binary is vendored or bundled into this repository. Verified on 2026-12-21: `pytest` → **1551 passed** (0 failed, 0 skipped).

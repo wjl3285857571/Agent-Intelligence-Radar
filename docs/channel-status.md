@@ -2681,5 +2681,11 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 | Bluesky | `https://bsky.app/profile/fandangos.bsky.social/post/3n56n7d5xs22x` | `bsky_post` | `record_text` | `true` | 265 |
 | V2EX | `https://www.v2ex.com/t/1261774` | `v2ex_direct` | `topic+replies` | `true` | 2478 |
 
+### S.7 v0.4.3 补充口径与新通道（2026-12-22）
+
+- **知乎开放平台全网搜索（`search_zhihu_global` / `zhihu_global_search`）**：对接 `https://developer.zhihu.com/api/v1/content/global_search`（大写 `Query`/`Count` 封顶 20、秒级 `X-Request-Timestamp` 头、先判业务 `Code` 错误映射、`Data.Items[]` 解析），与站内搜共享 `ZHIHU_OPEN_SECRET`，作为中文全网发现补充通道；离线契约测试通过，真连通待 Secret 到位复验。
+- **蒸馏扩围二期边界裁定（2026-12-22 定）**：LinkedIn 职位页归类为招聘类页面，**不纳入蒸馏扩围二期**（与 BOSS / 猎聘 / 闲鱼保持一致口径）。
+
+
 
 
