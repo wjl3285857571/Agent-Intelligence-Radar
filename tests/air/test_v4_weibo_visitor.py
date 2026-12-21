@@ -110,7 +110,22 @@ def test_http_432_maps_to_rate_limited(monkeypatch):
     def fake_urlopen(req, timeout=20):
         raise urllib.error.HTTPError(req.full_url, 432, "Rate Limited", {}, io.BytesIO(b""))
 
+    monkeypatch.setattr(wv, "_resolve_proxy", lambda params=None: None)
+    monkeypatch.setattr(wv, "_ignore_https_errors", lambda params=None: False)
     monkeypatch.setattr(wv.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(wv.WeiboVisitorError) as exc_info:
+        wv._fetch_page_json("https://m.weibo.cn/api/container/getIndex", "SUB=ok", {"timeout_s": 5})
+    assert exc_info.value.error_class == "RATE_LIMITED"
+
+
+def test_http_432_via_proxy_opener_maps_to_rate_limited(monkeypatch):
+    class FakeOpener:
+        def open(self, req, timeout=20):
+            raise urllib.error.HTTPError(req.full_url, 432, "Rate Limited", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(wv, "_resolve_proxy", lambda params=None: wv.LOCAL_RELAY_URL)
+    monkeypatch.setattr(wv, "_ignore_https_errors", lambda params=None: False)
+    monkeypatch.setattr(wv.urllib.request, "build_opener", lambda *handlers: FakeOpener())
     with pytest.raises(wv.WeiboVisitorError) as exc_info:
         wv._fetch_page_json("https://m.weibo.cn/api/container/getIndex", "SUB=ok", {"timeout_s": 5})
     assert exc_info.value.error_class == "RATE_LIMITED"
