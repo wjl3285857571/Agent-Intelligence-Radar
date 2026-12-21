@@ -152,3 +152,116 @@ def test_discover_reddit_uses_arctic_shift_without_browser_bridge(monkeypatch, t
     assert channel == "reddit_arctic_shift"
     assert len(candidates) == 1
     assert candidates[0].source_channel == "reddit_arctic_shift"
+
+
+def test_fetch_reddit_post_arctic_shift_selftext_and_raw_id(monkeypatch):
+    seen = {}
+
+    def fake_get(url, timeout=15):
+        seen["url"] = url
+        return {
+            "data": [{
+                "id": "1abc2de",
+                "title": "Deep dive on agent memory",
+                "selftext": "Full body from Arctic Shift archive.",
+                "author": "alice",
+                "subreddit": "LLMDevs",
+                "permalink": "/r/LLMDevs/comments/1abc2de/deep_dive/",
+                "score": 88,
+                "num_comments": 19,
+                "created_utc": 1765800000,
+                "is_self": True,
+            }]
+        }
+
+    monkeypatch.setattr(ras, "_get_json", fake_get)
+    post = ras.fetch_reddit_post_arctic_shift(
+        "https://www.reddit.com/r/LLMDevs/comments/1abc2de/deep_dive/",
+        {"min_interval_ms": 0},
+    )
+    assert "ids=1abc2de" in seen["url"]
+    assert post["channel"] == "reddit_post_arctic_shift"
+    assert post["text"] == "Full body from Arctic Shift archive."
+    assert post["text_source"] == "arctic_shift_selftext"
+    assert post["post_type"] == "self"
+    assert post["archive_only"] is True
+    assert post["freshness"] == "archive"
+
+    # 也支持裸帖子 ID
+    post_by_id = ras.fetch_reddit_post_arctic_shift("t3_1abc2de", {"min_interval_ms": 0})
+    assert post_by_id["id"] == "1abc2de"
+
+
+def test_fetch_reddit_post_arctic_shift_link_post_returns_title_and_external_url(monkeypatch):
+    monkeypatch.setattr(
+        ras,
+        "_get_json",
+        lambda url, timeout=15: {
+            "data": [{
+                "id": "9xyz8ab",
+                "title": "New open-source benchmark release",
+                "selftext": "",
+                "url": "https://example.org/benchmark",
+                "author": "bob",
+                "subreddit": "LocalLLaMA",
+                "permalink": "/r/LocalLLaMA/comments/9xyz8ab/new_benchmark/",
+                "score": 42,
+                "num_comments": 7,
+                "created_utc": 1765800100,
+                "is_self": False,
+            }]
+        },
+    )
+    post = ras.fetch_reddit_post_arctic_shift(
+        "https://www.reddit.com/r/LocalLLaMA/comments/9xyz8ab/new_benchmark/",
+        {"min_interval_ms": 0},
+    )
+    assert post["post_type"] == "link"
+    assert post["text_source"] == "arctic_shift_link"
+    assert post["external_url"] == "https://example.org/benchmark"
+    assert "New open-source benchmark release" in post["text"]
+    assert "https://example.org/benchmark" in post["text"]
+    assert post["archive_only"] is True
+
+
+def test_fetch_reddit_post_arctic_shift_missing_post_raises_empty_result(monkeypatch):
+    monkeypatch.setattr(ras, "_get_json", lambda url, timeout=15: {"data": []})
+    with pytest.raises(RedditError) as exc_info:
+        ras.fetch_reddit_post_arctic_shift(
+            "https://www.reddit.com/r/LLMDevs/comments/notfound1/x/",
+            {"min_interval_ms": 0},
+        )
+    assert exc_info.value.error_class == "EMPTY_RESULT"
+
+
+def test_prepare_distill_reddit_uses_arctic_shift_and_records_manifest(monkeypatch, tmp_path):
+    import json
+    from air import distill
+
+    monkeypatch.setattr(
+        ras,
+        "_get_json",
+        lambda url, timeout=15: {
+            "data": [{
+                "id": "1abc2de",
+                "title": "Agent memory notes",
+                "selftext": "Detailed archive post body for distillation.",
+                "author": "alice",
+                "subreddit": "LLMDevs",
+                "permalink": "/r/LLMDevs/comments/1abc2de/agent_memory_notes/",
+                "score": 50,
+                "num_comments": 5,
+                "created_utc": 1765800000,
+                "is_self": True,
+            }]
+        },
+    )
+    out_dir = tmp_path / "reddit-run"
+    url = "https://www.reddit.com/r/LLMDevs/comments/1abc2de/agent_memory_notes/"
+    report = distill.prepare_distill(url, output_dir=out_dir, run_id="reddit-1")
+    manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert report["fetch_channel"] == "reddit_post_arctic_shift"
+    assert manifest["provenance"]["fetch_channel"] == "reddit_post_arctic_shift"
+    assert manifest["provenance"]["text_source"] == "arctic_shift_selftext"
+
+

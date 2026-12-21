@@ -351,7 +351,8 @@ def test_pipeline_routes_reddit_urls_to_the_post_action():
     route = next(item for item in FETCH_ROUTES if item["matches"](POST_URL))
     assert route["action"] == "fetch_reddit_post"
     assert route["kind"] == "reddit"
-    assert set(route["callables"](POST_URL)) == {"reddit_post_json", "reddit_post_browser"}
+    assert set(route["callables"](POST_URL)) == {
+        "reddit_post_arctic_shift", "reddit_post_json", "reddit_post_browser"}
 
 
 def test_registry_registers_both_reddit_fetch_actions():
@@ -359,7 +360,7 @@ def test_registry_registers_both_reddit_fetch_actions():
 
     actions = load_registry()["actions"]
     assert [c["id"] for c in actions["fetch_reddit_post"]["channels"]] == [
-        "reddit_post_json", "reddit_post_browser"]
+        "reddit_post_arctic_shift", "reddit_post_json", "reddit_post_browser"]
     assert [c["id"] for c in actions["fetch_reddit_comments"]["channels"]] == [
         "reddit_comments_json", "reddit_comments_arctic_shift", "reddit_comments_browser"]
     assert actions["fetch_reddit_post"]["kind"] == "fetch"

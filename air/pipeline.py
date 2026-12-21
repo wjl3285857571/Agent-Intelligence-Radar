@@ -454,8 +454,11 @@ def _weibo_channels(url, timeout_override=None, mirror=None):
 
 
 def _reddit_channels(url, timeout_override=None, mirror=None):
-    """``fetch_reddit_post`` chain: JSON via AIR_REDDIT_PROXY first, guest browser last."""
+    """``fetch_reddit_post`` chain: Arctic Shift archive first, proxy JSON second, guest browser last."""
+    from .discover.reddit_arctic_shift import fetch_reddit_post_arctic_shift
+
     return {
+        "reddit_post_arctic_shift": lambda params: fetch_reddit_post_arctic_shift(url, params),
         "reddit_post_json": lambda params: fetch_reddit_post_json(url, params),
         "reddit_post_browser": lambda params: fetch_reddit_post(url, params),
     }
@@ -665,6 +668,10 @@ def fetch_candidate(candidate, *, health=None):
             "maimai_post_browser": lambda params: fetch_maimai_post(candidate.url, params),
         }, health=health)
         title_override = outcome.value.get("title")
+    elif candidate.platform == "reddit":
+        outcome = run_chain("fetch_reddit_post", _reddit_channels(candidate.url), health=health)
+        if isinstance(outcome.value, dict) and outcome.value.get("title"):
+            title_override = outcome.value["title"]
     else:
         # 抖音没有「通用网页阅读」这条路：详情页是 JS 渲染，纯 HTTP 抓回来的是
         # "Please wait..." 空壳（2026-12-06 实测事故：蒸馏只拿到 14 字）。
@@ -679,7 +686,7 @@ def fetch_candidate(candidate, *, health=None):
     # 正文来源标注：抖音（asr/描述）与微博（详情响应/DOM/HTTP 兜底）都带。
     if candidate.platform in {"bilibili", "youtube", "douyin", "weibo", "linkedin", "facebook",
                               "instagram", "boss", "hackernews", "arxiv", "semanticscholar",
-                              "bluesky", "douban", "liepin", "xianyu", "maimai"} \
+                              "bluesky", "douban", "liepin", "xianyu", "maimai", "reddit"} \
             and isinstance(outcome.value, dict) and outcome.value.get("text_source"):
         result["text_source"] = outcome.value["text_source"]
     if isinstance(outcome.value, dict) and isinstance(outcome.value.get("diagnostics"), dict):

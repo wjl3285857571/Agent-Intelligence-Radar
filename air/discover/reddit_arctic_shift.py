@@ -30,6 +30,7 @@ from ..fetch.reddit import RedditError, _match
 
 ARCTIC_SHIFT_BASE = "https://arctic-shift.photon-reddit.com"
 CHANNEL_SEARCH = "reddit_arctic_shift"
+CHANNEL_POST = "reddit_post_arctic_shift"
 CHANNEL_COMMENTS = "reddit_comments_arctic_shift"
 USER_AGENT = "AIR/1.0 (Arctic Shift archive read-only)"
 DEFAULT_AFTER_DAYS = 7
@@ -38,6 +39,7 @@ SUBREDDIT_ENV = "AIR_REDDIT_SUBREDDIT"
 _SUBREDDIT_TOKEN = re.compile(r"^(?:r/|subreddit:)([A-Za-z0-9_]{2,32})$", re.IGNORECASE)
 _AFTER_TOKEN = re.compile(r"^after:([^\s]+)$", re.IGNORECASE)
 _BEFORE_TOKEN = re.compile(r"^before:([^\s]+)$", re.IGNORECASE)
+_RAW_POST_ID = re.compile(r"^(?:t3_)?([A-Za-z0-9]{4,12})$")
 
 _limiter_lock = threading.Lock()
 _limiter = None
@@ -307,6 +309,118 @@ def _render_comments_text(items, *, indent=0):
         if item.get("replies"):
             lines.extend(_render_comments_text(item["replies"], indent=indent + 1))
     return lines
+
+
+def _parse_post_ref(value):
+    """解析 Reddit 帖子 URL 或裸帖子 ID（如 ``1abc2de`` / ``t3_1abc2de``）→ ``(subreddit, post_id)``。"""
+    raw = str(value or "").strip()
+    matched = _match(raw)
+    if matched is not None:
+        return matched
+    m_id = _RAW_POST_ID.match(raw)
+    if m_id:
+        return None, m_id.group(1)
+    return None
+
+
+def fetch_reddit_post_arctic_shift(url, params=None):
+    """通过 Arctic Shift ``/api/posts/ids`` 拉取指定 Reddit 帖子的历史归档正文。
+
+    定位：**历史归档检索（非实时）**，新帖归档存在延迟。
+    * 文字帖（有非空 ``selftext``）：返回完整正文，``text_source="arctic_shift_selftext"``；
+    * 链接帖（``selftext`` 为空）：如实返回标题 + 外链，不装作有正文，``text_source="arctic_shift_link"``；
+    * 帖子不存在或归档未收录：抛 ``EMPTY_RESULT``，不假成功。
+    """
+    parsed = _parse_post_ref(url)
+    if parsed is None:
+        raise RedditError("not a Reddit post URL or post ID", ErrorClass.INPUT_ERROR)
+    subreddit_hint, pid = parsed
+    params = dict(params or {})
+    base = str(params.get("base_url") or ARCTIC_SHIFT_BASE).rstrip("/")
+    timeout = float(params.get("timeout_s", 15))
+    post_url = f"{base}/api/posts/ids?{urllib.parse.urlencode({'ids': pid})}"
+
+    limiter = _limiter_for(params)
+    limiter.reserve()
+    payload = _get_json(post_url, timeout=timeout)
+
+    items = payload.get("data")
+    if not isinstance(items, list) or not items:
+        raise RedditError(
+            "post_not_found (Arctic Shift 历史归档未收录该帖)",
+            ErrorClass.EMPTY_RESULT,
+        )
+    post = next((row for row in items if isinstance(row, dict)), None)
+    if post is None:
+        raise RedditError(
+            "post_not_found (Arctic Shift 历史归档未收录该帖)",
+            ErrorClass.EMPTY_RESULT,
+        )
+
+    title = str(post.get("title") or "").strip()
+    raw_selftext = str(post.get("selftext") or "").strip()
+    selftext = "" if raw_selftext in {"[deleted]", "[removed]"} else raw_selftext
+    permalink = str(post.get("permalink") or "").strip()
+    canonical_url = (
+        f"https://www.reddit.com{permalink}"
+        if permalink.startswith("/")
+        else str(url).strip()
+    )
+    raw_link = str(post.get("url_overridden_by_dest") or post.get("url") or "").strip()
+    external_url = ""
+    if raw_link and raw_link.rstrip("/") != canonical_url.rstrip("/") and "/comments/" not in raw_link:
+        external_url = raw_link
+
+    if selftext:
+        text = selftext
+        text_source = "arctic_shift_selftext"
+        post_type = "self"
+    elif title or external_url:
+        # 链接帖无正文：如实返回标题 + 外链，不装作有正文
+        lines = []
+        if title:
+            lines.append(title)
+        if external_url:
+            lines.append(f"[外链] {external_url}")
+        text = "\n\n".join(lines)
+        text_source = "arctic_shift_link"
+        post_type = "link"
+    else:
+        raise RedditError(
+            "reddit_post_empty (Arctic Shift 归档帖子既无正文也无标题/外链)",
+            ErrorClass.EMPTY_RESULT,
+        )
+
+    sub_raw = str(post.get("subreddit") or subreddit_hint or "").strip()
+    sub_prefixed = (
+        str(post.get("subreddit_name_prefixed") or "").strip()
+        or (f"r/{sub_raw}" if sub_raw else "")
+    )
+    score = post.get("score")
+    num_comments = post.get("num_comments")
+    return {
+        "platform": "reddit",
+        "channel": CHANNEL_POST,
+        "id": str(post.get("id") or pid),
+        "url": canonical_url,
+        "permalink": permalink,
+        "title": title,
+        "text": text,
+        "text_source": text_source,
+        "post_type": post_type,
+        "external_url": external_url,
+        "author": str(post.get("author") or ""),
+        "subreddit": sub_prefixed,
+        "score": int(score) if isinstance(score, (int, float)) and not isinstance(score, bool) else None,
+        "comment_count": int(num_comments) if isinstance(num_comments, (int, float)) and not isinstance(num_comments, bool) else None,
+        "created_at": _epoch_iso(post.get("created_utc") or post.get("created")),
+        "archive_only": True,
+        "freshness": "archive",
+        "login_limited": False,
+        "complete": True,
+        "meta": {"route": "arctic_shift", "text_len": len(text)},
+        "fetched_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
 
 
 def fetch_reddit_comments_arctic_shift(url, params=None):

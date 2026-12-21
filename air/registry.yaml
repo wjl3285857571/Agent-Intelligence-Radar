@@ -545,6 +545,14 @@ actions:
     platform: reddit
     kind: fetch
     channels:
+      # Arctic Shift 历史归档正文（v0.4.2）：免代理免登录，定位「历史检索、非实时」
+      # （新帖归档有延迟）；链接帖 selftext 为空时如实返回标题 + 外链，未收录报 EMPTY_RESULT。
+      - id: reddit_post_arctic_shift
+        probe: reddit_arctic_shift
+        params:
+          base_url: "https://arctic-shift.photon-reddit.com"
+          min_interval_ms: 1500
+          timeout_s: 15
       - id: reddit_post_json
         probe: reddit_proxy
         params: {proxy_env: AIR_REDDIT_PROXY, min_interval_ms: 3000, timeout_s: 30}
