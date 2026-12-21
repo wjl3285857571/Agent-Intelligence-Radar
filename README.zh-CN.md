@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> | <strong>简体中文</strong>
+  <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="docs/agent-starter-sop.zh-CN.md">新手用 Agent 四步 SOP</a>
 </p>
 
 <p align="center">
