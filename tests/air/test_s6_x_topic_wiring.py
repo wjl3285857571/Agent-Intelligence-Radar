@@ -62,6 +62,21 @@ def _payload(pages=None, **flags):
     return payload
 
 
+@pytest.fixture(autouse=True)
+def _isolate_optional_xkit(monkeypatch):
+    """隔离可选外部子进程 xkit，确保本文件在装有 xkit 的环境同样密封。"""
+    from air.discover import x_xkit
+
+    monkeypatch.delenv("AIR_XKIT_CMD", raising=False)
+    monkeypatch.setattr(
+        x_xkit,
+        "resolve_xkit_command",
+        lambda params=None: (_ for _ in ()).throw(
+            x_xkit.XkitError(x_xkit.INSTALL_HINT, ErrorClass.NEED_CONFIG)
+        ),
+    )
+
+
 def _install(monkeypatch, tmp_path, payload, exit_code=0):
     driver = tmp_path / "x_search_driver.py"
     driver.write_text(
