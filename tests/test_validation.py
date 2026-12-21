@@ -907,7 +907,7 @@ class TestMediaRouting(unittest.TestCase):
 
 
 class TestYouTubeFallbackOrder(unittest.TestCase):
-    def test_invidious_is_last(self):
+    def test_free_subtitles_precede_supadata_and_asr(self):
         from everything_distill.ingest import video as v
         calls = []
 
@@ -928,9 +928,54 @@ class TestYouTubeFallbackOrder(unittest.TestCase):
                    mk("inv_audio", fail)):
             r = v.to_transcript("https://youtu.be/abcdefghijk")
         self.assertEqual(calls,
-                         ["supadata", "yt_sub", "yt_audio",
-                          "inv_sub", "inv_audio"])
+                         ["yt_sub", "inv_sub", "supadata",
+                          "yt_audio", "inv_audio"])
         self.assertFalse(r["ok"])
+
+    def test_subtitle_hit_never_calls_supadata(self):
+        from everything_distill.ingest import video as v
+        supadata_calls = []
+
+        def fail_supadata(*a, **k):
+            supadata_calls.append(1)
+            return {"ok": True, "text": "supadata", "via": "supadata"}
+
+        with patch("everything_distill.ingest.supadata.fetch_transcript_supadata",
+                   fail_supadata), \
+             patch.object(v, "fetch_subtitle",
+                          return_value={"ok": False, "reason": "no_sub"}), \
+             patch("everything_distill.ingest.invidious.fetch_subtitle_invidious",
+                   return_value={"ok": True, "text": "[00:00:00] hello", "instance": "inv"}):
+            r = v.to_transcript("https://youtu.be/abcdefghijk", prefer="auto")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["via"], "subtitle-invidious")
+        self.assertEqual(len(supadata_calls), 0)
+
+    def test_supadata_quota_exhausted_skips_fast_to_asr(self):
+        from everything_distill.ingest import video as v
+        calls = []
+
+        def mk(name, ret):
+            def f(*a, **k):
+                calls.append(name)
+                return ret
+            return f
+
+        quota_fail = {"ok": False, "reason_code": "quota", "reason": "Monthly credit limit exceeded"}
+        with patch.object(v, "fetch_subtitle", mk("yt_sub", {"ok": False, "reason": "none"})), \
+             patch("everything_distill.ingest.invidious.fetch_subtitle_invidious",
+                   mk("inv_sub", {"ok": False, "reason": "none"})), \
+             patch("everything_distill.ingest.supadata.fetch_transcript_supadata",
+                   mk("supadata", quota_fail)), \
+             patch.object(v, "download_audio",
+                          mk("yt_audio", {"ok": True, "path": "/tmp/fake.m4a"})), \
+             patch.object(v, "transcribe",
+                          mk("transcribe", {"ok": True, "text": "asr ok", "model": "whisper-large-v3-turbo"})):
+            r = v.to_transcript("https://youtu.be/abcdefghijk", prefer="auto")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["via"], "asr")
+        self.assertEqual(calls, ["yt_sub", "inv_sub", "supadata", "yt_audio", "transcribe"])
+        self.assertTrue(any(a["步骤"] == "Supadata" and "quota" in a["细节"] for a in r["attempts"]))
 
 
 class TestRunnerFactory(unittest.TestCase):

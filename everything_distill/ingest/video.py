@@ -668,29 +668,40 @@ def to_transcript(url: str, prefer: str = "auto",
         return {"ok": False, **diagnose("unsupported", "播客音频获取失败", url),
                 "attempts": attempts}
 
-    if prefer in ("subtitle", "auto") and is_yt:
-        # ① Supadata API（最优先：秒级、免下载、带时间戳；免费档 100 次/月）
-        from .supadata import fetch_transcript_supadata
-        rs = fetch_transcript_supadata(url, lang=language)
-        attempts.append({"步骤": "Supadata", "成功": rs.get("ok", False),
-                         "细节": rs.get("reason") or rs.get("via", "")})
-        if rs.get("ok"):
-            return {"ok": True, "text": rs["text"], "via": "supadata",
-                    "attempts": attempts, "platform": platform_of(url)}
-        # 额度外/静默失败都继续走下级，只有配了 key 才显示这一步
-
+    last: Dict[str, Any] = {}
     if prefer in ("subtitle", "auto"):
+        # ① 免费字幕链先行：yt-dlp 字幕 → Invidious 字幕（有字幕时不烧 Supadata 额度）
         r = fetch_subtitle(url, timeout=min(timeout, 300))
         attempts.append({"步骤": "抓字幕", "成功": r.get("ok", False),
                          "细节": r.get("reason") or r.get("lang", "")})
         if r.get("ok"):
             return {"ok": True, "text": r["text"], "via": "subtitle",
                     "attempts": attempts, "platform": platform_of(url)}
+        last = r
 
-        # 注意：Invidious 放到最后。它要挨个探测公共实例，通常最慢，
-        # 只在 Supadata、yt-dlp 字幕、yt-dlp 音频全部失败后才用。
+        if is_yt:
+            from .invidious import fetch_subtitle_invidious
+            r2 = fetch_subtitle_invidious(url)
+            attempts.append({"步骤": "Invidious 字幕", "成功": r2.get("ok", False),
+                             "细节": r2.get("reason") or r2.get("instance", "")})
+            if r2.get("ok"):
+                return {"ok": True, "text": r2["text"], "via": "subtitle-invidious",
+                        "attempts": attempts, "platform": platform_of(url)}
+            last = last or r2
 
-    last: Dict[str, Any] = {}
+            # ② Supadata API：仅在免费字幕链全空时调用；额度耗尽(quota)或其他失败
+            # 均记录 attempts 并立即跳过落到下一腿（音频 ASR），不重试。
+            from .supadata import fetch_transcript_supadata
+            rs = fetch_transcript_supadata(url, lang=language)
+            rs_detail = rs.get("reason") or rs.get("via", "")
+            if not rs.get("ok") and rs.get("reason_code") == "quota":
+                rs_detail = f"quota: {rs_detail}" if rs_detail else "quota"
+            attempts.append({"步骤": "Supadata", "成功": rs.get("ok", False),
+                             "细节": rs_detail})
+            if rs.get("ok"):
+                return {"ok": True, "text": rs["text"], "via": "supadata",
+                        "attempts": attempts, "platform": platform_of(url)}
+
     if prefer in ("audio", "auto"):
         with tempfile.TemporaryDirectory() as td:
             d = download_audio(url, td, timeout=timeout)
@@ -740,19 +751,7 @@ def to_transcript(url: str, prefer: str = "auto",
             else:
                 last = d
 
-    # ---- Invidious：最慢的兜底，放最后 ----
-    # 出口 IP 被 bot 检测拦时，yt-dlp 全家都会挂；这时让公共实例用
-    # 实例服务器的 IP 去拉字幕/音频。实例本身不稳定，所以只在前面全失败后才试。
-    if is_yt and prefer in ("subtitle", "auto"):
-        from .invidious import fetch_subtitle_invidious
-        r2 = fetch_subtitle_invidious(url)
-        attempts.append({"步骤": "Invidious 字幕", "成功": r2.get("ok", False),
-                         "细节": r2.get("reason") or r2.get("instance", "")})
-        if r2.get("ok"):
-            return {"ok": True, "text": r2["text"], "via": "subtitle-invidious",
-                    "attempts": attempts, "platform": platform_of(url)}
-        last = last or r2
-
+    # ---- Invidious 音频兜底：出口 IP 被 bot 检测拦时由公共实例拉音频进 ASR ----
     if is_yt and prefer in ("audio", "auto"):
         with tempfile.TemporaryDirectory() as td:
             from .invidious import download_audio_invidious

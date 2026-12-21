@@ -1,11 +1,11 @@
-"""Supadata 转录 API（三级漏斗 YouTube 路径的第一优先）。
+"""Supadata 转录 API（YouTube 免费字幕链全空后的云端转录兜底）。
 
 免费档 100 积分/月（1 积分 = 1 个视频的原生字幕；AI 兜底 2 积分/分钟）。
 median 延迟 ~49ms（官方口径），实测老梁 27 分钟视频 13s 返回 3020 段。
 
-为什么放在第一优先：
-    - 比 yt-dlp 直连省掉下载（字幕直接 JSON 回来），比 Invidious 快两个量级
-    - 失败/无额度时自动落到 yt-dlp，不挡路
+在 to_transcript(prefer="auto") 中的定位：
+    - 排在免费字幕链（yt-dlp 字幕 → Invidious 字幕）之后，有免费字幕时不消耗额度
+    - 排在音频下载 + ASR 之前；额度用尽（402/429/quota）或无 key 时快速跳过落到音频 ASR
 
 key 管理：
     放项目 .env 的 SUPADATA_API_KEY=，或环境变量。
@@ -110,10 +110,12 @@ def fetch_transcript_supadata(url: str,
     # 错误形态：{"message": "...", "code": ...} 或 {"error": ...}
     if d.get("error") or (d.get("message") and not d.get("content")):
         msg = str(d.get("message") or d.get("error"))[:150]
-        low = msg.lower()
+        raw_code = str(d.get("code") or d.get("status") or d.get("statusCode") or "")
+        low = f"{msg} {raw_code}".lower()
         code = "quota" if ("quota" in low or "credit" in low
-                           or "limit" in low or "402" in msg
-                           or "429" in msg) else "api_error"
+                           or "limit" in low or "exceed" in low
+                           or "exhaust" in low or "payment" in low
+                           or "402" in low or "429" in low) else "api_error"
         return {"ok": False, "reason_code": code, "reason": msg}
 
     content = d.get("content") or []

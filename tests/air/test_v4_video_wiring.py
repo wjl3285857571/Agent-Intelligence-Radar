@@ -179,3 +179,28 @@ def test_find_ytdlp_finds_sibling_beside_sys_executable(monkeypatch, tmp_path):
 
     assert pipeline._find_ytdlp() == str(fake_ytdlp)
     assert adapters._find_ytdlp() == str(fake_ytdlp)
+
+
+def test_prepare_distill_youtube_manifest_records_real_text_source(monkeypatch, tmp_path):
+    """v0.4.2 第 5 项：manifest.provenance.text_source 如实记录实际命中的腿，不冒充。"""
+    def empty_sub(url, params):
+        raise pipeline.PipelineError("no_subs: empty", "EMPTY_RESULT")
+
+    monkeypatch.setattr(pipeline, "_fetch_subtitle", empty_sub)
+    monkeypatch.setattr(pipeline, "_fetch_subtitle_invidious", empty_sub)
+    monkeypatch.setattr(
+        "everything_distill.ingest.video.to_transcript",
+        lambda url, **kw: {
+            "ok": True,
+            "text": "[00:00:01] Invidious subtitle text",
+            "via": "subtitle-invidious",
+        },
+    )
+
+    url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    out_dir = tmp_path / "yt-inv"
+    distill.prepare_distill(url, output_dir=out_dir, run_id="yt-inv")
+    manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["provenance"]["text_source"] == "subtitle-invidious"
+    assert manifest["provenance"]["text_source"] != "supadata"
+
