@@ -148,6 +148,16 @@ actions:
     kind: fetch
     channels:
       - {id: generic_http, probe: generic_http}
+      # Lightpanda 轻量 JS 渲染中间档（v0.4.2，可选外部二进制，AGPL-3.0，AIR 不打包）：
+      # 仅在 generic_http 正文过短或命中 JS 壳特征时升级；例外表（掘金/少数派等）
+      # 跳过中间档直达真浏览器；未安装二进制时 doctor 诚实报 NEED_CONFIG。
+      - id: lightpanda_fetch
+        probe: lightpanda_fetch
+        params:
+          wait_ms: 15000
+          min_chars: 160
+          min_gain_chars: 120
+          skip_hosts: ["juejin.cn", "sspai.com"]
   search_youtube:
     platform: youtube
     kind: search

@@ -264,12 +264,90 @@ def _read_web(url, params):
     note_http_request(request.full_url)
     with urllib.request.urlopen(request, timeout=params.get("timeout_s", 30)) as response:
         payload = response.read()
+    raw_html = payload.decode("utf-8", errors="replace")
     parser = _TextExtractor()
-    parser.feed(payload.decode("utf-8", errors="replace"))
+    parser.feed(raw_html)
     text = "\n\n".join(parser.parts)
     if not text.strip():
         raise PipelineError("no_content", "EMPTY_RESULT")
-    return {"url": url, "text": html.unescape(text), "complete": True}
+    return {"url": url, "text": html.unescape(text), "complete": True, "_raw_html": raw_html}
+
+
+def _fetch_read_web_with_middle_tier(url, *, health=None):
+    """``read_web`` 分级取料：generic_http → lightpanda_fetch（JS 壳/过短时）→ 保底。"""
+    from .fetch.lightpanda import (
+        INSTALL_HINT as LP_INSTALL_HINT,
+        LightpandaError,
+        fetch_lightpanda,
+        is_disabled as lp_is_disabled,
+        needs_js_render,
+        resolve_lightpanda_bin,
+        skip_reason as lp_skip_reason,
+    )
+
+    http_outcome = None
+    http_exc = None
+    try:
+        http_outcome = run_chain(
+            "read_web",
+            {"generic_http": lambda params: _read_web(url, params)},
+            health=health,
+            channel_ids=["generic_http"],
+        )
+    except Exception as exc:
+        http_exc = exc
+
+    http_text = ""
+    raw_html = ""
+    if http_outcome is not None and isinstance(http_outcome.value, dict):
+        http_text = str(http_outcome.value.get("text") or "")
+        raw_html = str(http_outcome.value.pop("_raw_html", "") or "")
+    elif http_outcome is not None and isinstance(http_outcome.value, str):
+        http_text = http_outcome.value
+
+    if http_outcome is not None:
+        should_upgrade, trigger_reason = needs_js_render(raw_html, http_text)
+        if not should_upgrade:
+            return http_outcome
+    else:
+        trigger_reason = f"http_failed({classify(http_exc).error_class.value})"
+
+    # 检查例外表、禁用开关或二进制缺失：明说原因，不假装中间档跑过。
+    diag_note = {}
+    if lp_is_disabled():
+        diag_note["lightpanda"] = "disabled"
+    else:
+        skipped = lp_skip_reason(url)
+        if skipped:
+            diag_note["lightpanda_skipped"] = skipped
+        else:
+            try:
+                resolve_lightpanda_bin()
+            except LightpandaError:
+                diag_note["lightpanda_unavailable"] = LP_INSTALL_HINT
+            else:
+                try:
+                    lp_outcome = run_chain(
+                        "read_web",
+                        {
+                            "lightpanda_fetch": lambda params: fetch_lightpanda(
+                                url, params, http_baseline_chars=len(http_text.strip())
+                            )
+                        },
+                        health=health,
+                        channel_ids=["lightpanda_fetch"],
+                    )
+                    if isinstance(lp_outcome.value, dict):
+                        lp_outcome.value.setdefault("diagnostics", {})["lightpanda_trigger"] = trigger_reason
+                    return lp_outcome
+                except Exception as lp_exc:
+                    diag_note["lightpanda_fallback"] = f"{classify(lp_exc).error_class.value}: {lp_exc}"
+
+    if http_outcome is not None:
+        if isinstance(http_outcome.value, dict) and diag_note:
+            http_outcome.value.setdefault("diagnostics", {}).update(diag_note)
+        return http_outcome
+    raise http_exc
 
 
 def _find_ytdlp():
@@ -680,11 +758,10 @@ def fetch_candidate(candidate, *, health=None):
             raise PipelineError("douyin_url_requires_detail_channel: "
                                 "抖音链接只能走 douyin_share / douyin_detail，"
                                 "通用网页阅读拿不到正文", "INPUT_ERROR")
-        outcome = run_chain("read_web", {"generic_http": lambda params: _read_web(candidate.url, params)},
-                            health=health)
+        outcome = _fetch_read_web_with_middle_tier(candidate.url, health=health)
     result = _result_text(outcome.value, candidate.url)
     # 正文来源标注：抖音（asr/描述）与微博（详情响应/DOM/HTTP 兜底）都带。
-    if candidate.platform in {"bilibili", "youtube", "douyin", "weibo", "linkedin", "facebook",
+    if candidate.platform in {"web", "bilibili", "youtube", "douyin", "weibo", "linkedin", "facebook",
                               "instagram", "boss", "hackernews", "arxiv", "semanticscholar",
                               "bluesky", "douban", "liepin", "xianyu", "maimai", "reddit"} \
             and isinstance(outcome.value, dict) and outcome.value.get("text_source"):

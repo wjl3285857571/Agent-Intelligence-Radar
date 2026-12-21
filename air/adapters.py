@@ -1031,6 +1031,16 @@ def zhihu_open_api(timeout, channel):
     return True, f"Zhihu Open API returned {len(rows)} result(s) (max 10/query, non-paginated)"
 
 
+def lightpanda_fetch(timeout, channel):
+    """read_web / lightpanda_fetch: optional Lightpanda JS-render middle tier probe."""
+    from .fetch.lightpanda import LightpandaError, probe_lightpanda
+
+    try:
+        return probe_lightpanda(timeout, channel)
+    except LightpandaError as exc:
+        raise ProbeError(str(exc), exc.error_class) from exc
+
+
 def xkit_status(timeout, channel):
     """xkit 外部子进程探针：未装报 NEED_CONFIG，装了透传腿级健康矩阵。"""
     from .discover.x_xkit import XkitError, probe_xkit_status
@@ -1086,4 +1096,5 @@ PROBES = {
     "weibo_visitor": weibo_visitor,
     "zhihu_open_api": zhihu_open_api,
     "xkit_status": xkit_status,
+    "lightpanda_fetch": lightpanda_fetch,
 }
