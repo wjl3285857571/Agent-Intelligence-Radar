@@ -307,3 +307,21 @@ def test_cli_search_without_a_query_exits_nonzero(monkeypatch):
     with pytest.raises(SystemExit) as caught:
         air_main.main()
     assert caught.value.code != 0
+
+
+def test_run_search_resolves_relative_run_dir_to_absolute_artifact_paths(monkeypatch, tmp_path):
+    from pathlib import Path
+    from air import search
+
+    _install(monkeypatch, _pool(2))
+    monkeypatch.chdir(tmp_path)
+
+    report = search.run_search("记忆系统", top=2, with_summary=False, run_id="rel-run")
+    md_path = Path(report["artifacts"]["markdown"])
+    json_path = Path(report["artifacts"]["json"])
+    assert md_path.is_absolute()
+    assert json_path.is_absolute()
+    assert md_path == (tmp_path / "runs" / "rel-run" / "search.md").resolve()
+    assert json_path == (tmp_path / "runs" / "rel-run" / "search.json").resolve()
+    assert md_path.exists() and json_path.exists()
+

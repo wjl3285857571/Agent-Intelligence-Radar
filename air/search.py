@@ -180,7 +180,7 @@ def run_search(query, *, sources=None, top=10, with_summary=True,
     if top <= 0:
         raise ValueError("top must be positive")
     run_id = run_id or datetime.now().strftime("search-%Y%m%d-%H%M%S")
-    run_dir = Path(output_dir or Path("runs") / run_id)
+    run_dir = Path(output_dir or Path("runs") / run_id).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     http_before = http_request_stats()
     discovered = discover_all_candidates(query=query, top=top, sources=sources)
@@ -257,7 +257,7 @@ def write_search_artifacts(run_dir, report):
     先把 ``artifacts`` 写进 ``report`` 再序列化 —— 否则 ``search.json`` 里
     说自己落在哪一行，会缺掉它自己。
     """
-    run_dir = Path(run_dir)
+    run_dir = Path(run_dir).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     json_path = run_dir / "search.json"
     md_path = run_dir / "search.md"
