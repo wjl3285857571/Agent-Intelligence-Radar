@@ -336,7 +336,7 @@ def test_registry_adds_the_x_topic_channel_without_touching_other_actions():
     spec = registry["actions"]["search_x_topic"]
     assert spec["platform"] == "x"
     assert spec["kind"] == "discover"
-    assert spec["channels"] == [{
+    assert spec["channels"][0] == {
         "id": "x_topic_ego",
         "probe": "browser_login",
         "params": {
@@ -348,7 +348,8 @@ def test_registry_adds_the_x_topic_channel_without_touching_other_actions():
             "timeout_s": 60,
             "login_platform": "x",
         },
-    }]
+    }
+    assert [c["id"] for c in spec["channels"]] == ["x_topic_ego", "x_xkit_search"]
     # Every pre-existing action keeps its exact shape.
     assert [c["id"] for c in registry["actions"]["search_douyin"]["channels"]] == ["douyin_ego", "douyin_browser"]
     assert [c["id"] for c in registry["actions"]["search_x_timeline"]["channels"]] == ["x_timeline_browser"]

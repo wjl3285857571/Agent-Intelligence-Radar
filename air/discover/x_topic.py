@@ -194,22 +194,43 @@ def _tweet_rows(body):
 
 
 def _candidate(row, source_channel, query):
-    handle = row["handle"]
-    url = f"https://x.com/{handle}/status/{row['id']}" if handle else ""
-    metrics = {
-        "tweet_id": row["id"],
-        "has_media": row["has_media"],
-        "media_count": row["media_count"],
-    }
-    if row["media_types"]:
-        metrics["media_types"] = row["media_types"]
+    handle = str(row.get("handle") or row.get("author") or "").lstrip("@")
+    url = str(row.get("url") or "").strip() or (
+        f"https://x.com/{handle}/status/{row['id']}" if handle and row.get("id") else ""
+    )
+    if source_channel == "x_xkit_search":
+        metrics = dict(row.get("metrics") or {})
+        if row.get("id"):
+            metrics.setdefault("tweet_id", row["id"])
+        metrics["index_only"] = True
+        metrics["freshness"] = "index"
+        if row.get("engine"):
+            metrics["engine"] = row["engine"]
+        if row.get("article_preview_only"):
+            metrics["article_preview_only"] = True
+            metrics["preview_note"] = row.get("preview_note") or "X 长文仅预览，完整全文请走登录态 x_browser 通道"
+        title = row.get("text") or ""
+        if row.get("article_preview_only") and "[长文仅预览]" not in title:
+            title = f"[长文仅预览] {title}".strip()
+        published_at = row.get("published_at")
+    else:
+        metrics = {
+            "tweet_id": row["id"],
+            "has_media": row["has_media"],
+            "media_count": row["media_count"],
+        }
+        if row["media_types"]:
+            metrics["media_types"] = row["media_types"]
+        title = row["text"]
+        published_at = normalize_datetime(row["created_at"], "rfc2822")
     return Candidate(
-        platform="x", title=row["text"], url=url,
+        platform="x", title=title, url=url,
         canonical_url=canonicalize_url(url) if url else "",
-        author=handle, published_at=normalize_datetime(row["created_at"], "rfc2822"),
+        author=handle, published_at=published_at,
         metrics=metrics, fetchability=platform_fetchability("x"),
         source_channel=source_channel,
         discovered_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), query=query,
+        needs_browser=bool(row.get("article_preview_only")),
     )
 
 
@@ -360,9 +381,20 @@ def discover_x_topic(query, limit=5, *, health=None, watch=False, source_id=None
     page, row count) — the return tuple keeps its historical shape.
     """
     require_query_and_limit(query, limit, strip=True)
-    outcome = run_chain(
-        ACTION_ID, {CHANNEL_ID: lambda params: _channel(params, query, max_pages)},
-        health=health)
+    from .x_xkit import (CHANNEL_SEARCH as XKIT_CHANNEL_ID, XkitError,
+                         resolve_xkit_command, search_x_xkit)
+
+    callables = {CHANNEL_ID: lambda params: _channel(params, query, max_pages)}
+    channel_ids = [CHANNEL_ID]
+    try:
+        resolve_xkit_command()
+    except XkitError:
+        pass
+    else:
+        callables[XKIT_CHANNEL_ID] = lambda params: search_x_xkit(query, params, limit=limit)
+        channel_ids = None
+
+    outcome = run_chain(ACTION_ID, callables, health=health, channel_ids=channel_ids)
     rows, channel_diagnostics = outcome.value
     if diagnostics is not None:
         diagnostics.update(channel_diagnostics)

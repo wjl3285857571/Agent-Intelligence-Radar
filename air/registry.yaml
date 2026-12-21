@@ -613,7 +613,31 @@ actions:
           min_interval_ms: 3000
           max_per_minute: 6
           max_pages: 3
-          timeout_s: 60  # ---------------------------------------------------------------------
+          timeout_s: 60
+      # X 免登录索引兜底通道（v0.4.2，外部子进程 muse-xkit，MIT）：
+      # 排在浏览器桥之后，默认仅开免 Key 腿、索引口径非实时、短熔断 30 分钟；
+      # 未安装时 doctor 报 NEED_CONFIG 并附安装提示，不影响其余通道。
+      - id: x_xkit_search
+        probe: xkit_status
+        cooldown_hours: 0.5
+        params:
+          count: 15
+          timeout_s: 45
+          allow_keyed_legs: false
+  fetch_x_comments:
+    platform: x
+    kind: fetch
+    channels:
+      # X 帖子评论分页抓取（v0.4.2，外部子进程 muse-xkit，MIT）：
+      # 设页数与条数上限、根帖不重复、如实标注完整性（possibly_incomplete）。
+      - id: x_xkit_comments
+        probe: xkit_status
+        cooldown_hours: 0.5
+        params:
+          count: 50
+          pages: 5
+          timeout_s: 60
+  # ---------------------------------------------------------------------
   # 阶段 C 上半（2026-12-04）：LinkedIn / Facebook / Instagram。
   #
   # LinkedIn 走匿名 HTTP：职位搜索页与职位详情页对游客可读（2026-12-04 实测

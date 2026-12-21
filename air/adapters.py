@@ -1031,6 +1031,16 @@ def zhihu_open_api(timeout, channel):
     return True, f"Zhihu Open API returned {len(rows)} result(s) (max 10/query, non-paginated)"
 
 
+def xkit_status(timeout, channel):
+    """xkit 外部子进程探针：未装报 NEED_CONFIG，装了透传腿级健康矩阵。"""
+    from .discover.x_xkit import XkitError, probe_xkit_status
+
+    try:
+        return probe_xkit_status(timeout, channel)
+    except XkitError as exc:
+        raise ProbeError(str(exc), exc.error_class) from exc
+
+
 PROBES = {
     "x_status": x_status,
     "douyin_share": douyin_share,
@@ -1075,4 +1085,5 @@ PROBES = {
     "reddit_arctic_shift": reddit_arctic_shift,
     "weibo_visitor": weibo_visitor,
     "zhihu_open_api": zhihu_open_api,
+    "xkit_status": xkit_status,
 }
