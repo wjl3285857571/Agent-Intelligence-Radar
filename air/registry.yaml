@@ -499,8 +499,8 @@ actions:
         probe: zhihu_open_api
         needs: ZHIHU_OPEN_SECRET
         params:
-          base_url: "https://openapi.zhihu.com"
-          search_path: "/openapi/search/global"
+          base_url: "https://developer.zhihu.com"
+          search_path: "/api/v1/content/zhihu_search"
           limit: 10
           timeout_s: 15
       # 知乎网页搜索（游客访问实测 2026-12-02：/api/v4/search_v3 返回

@@ -1,15 +1,20 @@
-"""知乎官方开放数据平台搜索通道骨架（Access Secret 凭据门控）。
+"""知乎官方开放数据平台搜索通道（Access Secret 凭据门控，对齐 developer.zhihu.com/docs）。
 
-路线口径（v0.4.0）：
-* 走知乎官方开放平台（``developer.zhihu.com``），不走游客爬取；
+路线口径：
+* 走知乎官方开放平台站内搜索（``https://developer.zhihu.com/api/v1/content/zhihu_search``），
+  不走游客爬取；
+* 请求参数首字母大写（``Query`` / ``Count``，封顶 10），请求头必带
+  ``Authorization: Bearer <secret>`` 与秒级 Unix 时间戳 ``X-Request-Timestamp``；
 * 凭据仅经 ``air.config.resolve_credential("ZHIHU_OPEN_SECRET")`` 读取
   （环境变量 ``ZHIHU_OPEN_SECRET`` 或 ``~/.config/air/config.toml`` 的
   ``[credentials].zhihu_open_secret``），绝不硬编码、不打印、不落日志；
-* Secret 到位前如实报 ``NEED_CREDENTIAL`` 并回落浏览器桥通道；
-* 已知官方限制：单次搜索最多返回 10 条、不可翻页、内容多为摘要（字段是否足够蒸馏待 Secret 到位后实测）。
+* 响应先校验业务 ``Code``（HTTP 200 下 ``Code != 0`` 仍为业务失败，按语义映射错误类，
+  绝不误报空结果），``Code == 0`` 再解析 ``Data.Items[]`` 大写字段；
+* 已知官方限制：单次搜索最多返回 10 条、不可翻页、内容多为摘要。
 """
 
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,10 +25,13 @@ from ..errors import ErrorClass
 
 CHANNEL_ID = "zhihu_open_api"
 SECRET_ENV = "ZHIHU_OPEN_SECRET"
-DEFAULT_BASE_URL = "https://openapi.zhihu.com"
-DEFAULT_SEARCH_PATH = "/openapi/search/global"
+DEFAULT_BASE_URL = "https://developer.zhihu.com"
+DEFAULT_SEARCH_PATH = "/api/v1/content/zhihu_search"
 MAX_RESULTS = 10
 USER_AGENT = "AIR/1.0 (Zhihu Open API read-only)"
+
+_AUTH_BIZ_CODES = {401, 403, 20001}
+_RATE_BIZ_CODES = {402, 429, 20002}
 
 
 class ZhihuOpenError(PlatformError):
@@ -43,51 +51,171 @@ def missing_secret_detail():
     )
 
 
+def _strip_utm(url):
+    """剥除链接中的 utm_* 追踪参数，保持其余参数不变。"""
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    parsed = urllib.parse.urlsplit(raw)
+    if not parsed.query:
+        return raw
+    kept = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        if not k.lower().startswith("utm_")
+    ]
+    return urllib.parse.urlunsplit((
+        parsed.scheme,
+        parsed.netloc,
+        parsed.path,
+        urllib.parse.urlencode(kept),
+        parsed.fragment,
+    ))
+
+
+def _resolve_item_url(item):
+    """优先使用响应自带 Url（剥 utm）；缺失时按 ContentType 拼装，拼不出如实标注不编造。"""
+    direct = _strip_utm(item.get("Url") or item.get("url") or item.get("Link") or "")
+    if direct:
+        return direct, ""
+
+    ctype = str(item.get("ContentType") or item.get("content_type") or "").strip().lower()
+    cid = str(item.get("ContentID") or item.get("content_id") or "").strip()
+    qid = str(item.get("QuestionID") or item.get("question_id") or "").strip()
+
+    if ctype == "article" and cid:
+        return f"https://zhuanlan.zhihu.com/p/{cid}", ""
+    if ctype == "answer":
+        if qid and cid:
+            return f"https://www.zhihu.com/question/{qid}/answer/{cid}", ""
+        return "", "Answer 缺少 QuestionID，无法拼装知乎回答链接"
+    if ctype == "question" and (qid or cid):
+        return f"https://www.zhihu.com/question/{qid or cid}", ""
+    return "", f"响应未提供 Url 且 ContentType={ctype or 'unknown'} 无法拼装链接"
+
+
+def _check_business_code(payload):
+    """官方接口 HTTP 200 时也可能返回 Code != 0 的业务失败，先判 Code 再解析。"""
+    if not isinstance(payload, dict):
+        raise ZhihuOpenError(ErrorClass.UPSTREAM_BROKEN, "zhihu_open_invalid_payload: expected JSON object")
+    if "Code" not in payload and "code" not in payload:
+        return
+    raw_code = payload.get("Code") if "Code" in payload else payload.get("code")
+    try:
+        code = int(raw_code)
+    except (TypeError, ValueError):
+        raise ZhihuOpenError(
+            ErrorClass.UPSTREAM_BROKEN,
+            f"zhihu_open_invalid_code: Code={raw_code!r}",
+        )
+    if code == 0:
+        return
+
+    msg = str(
+        payload.get("Message")
+        or payload.get("message")
+        or payload.get("Msg")
+        or payload.get("error")
+        or "unknown business error"
+    ).strip()[:200]
+    low = msg.lower()
+    if (
+        code in _AUTH_BIZ_CODES
+        or any(tok in low for tok in (
+            "auth", "token", "secret", "unauthorized", "signature", "timestamp",
+            "认证", "鉴权", "权限", "签名", "时间戳",
+        ))
+    ):
+        err_cls = ErrorClass.NEED_CREDENTIAL
+    elif (
+        code in _RATE_BIZ_CODES
+        or any(tok in low for tok in (
+            "quota", "rate", "limit", "frequency", "too many", "credit",
+            "额度", "频次", "限流", "超限",
+        ))
+    ):
+        err_cls = ErrorClass.RATE_LIMITED
+    else:
+        err_cls = ErrorClass.UPSTREAM_BROKEN
+    raise ZhihuOpenError(err_cls, f"zhihu_open_biz_error (Code={code}): {msg}")
+
+
 def _extract_items(payload):
     if not isinstance(payload, dict):
         return []
-    for key in ("data", "items", "results"):
-        val = payload.get(key)
-        if isinstance(val, list):
-            return val
-        if isinstance(val, dict):
-            for sub in ("items", "list", "results"):
-                if isinstance(val.get(sub), list):
-                    return val[sub]
+    data = payload.get("Data")
+    if isinstance(data, dict) and isinstance(data.get("Items"), list):
+        return data["Items"]
+    if isinstance(data, list):
+        return data
+    if isinstance(payload.get("Items"), list):
+        return payload["Items"]
     return []
 
 
+def _int_or_none(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return None
+
+
 def parse_open_results(payload):
-    """将知乎开放平台搜索响应归一为 AIR 候选行（单次最多 10 条、不可翻页、多为摘要）。"""
+    """校验官方业务 Code 并将 Data.Items[] 归一为 AIR 候选行（封顶 10 条、不可翻页、摘要级）。"""
+    _check_business_code(payload)
     rows = []
     for item in _extract_items(payload)[:MAX_RESULTS]:
         if not isinstance(item, dict):
             continue
-        url = str(item.get("url") or item.get("link") or "").strip()
-        title = str(item.get("title") or item.get("name") or "").strip()
-        if not url or not title:
+        title = str(item.get("Title") or item.get("title") or "").strip()
+        if not title:
             continue
-        author = item.get("author")
-        if isinstance(author, dict):
-            author = author.get("name") or author.get("nickname") or ""
-        rows.append({
+        url, url_note = _resolve_item_url(item)
+        author = str(item.get("AuthorName") or item.get("author") or "").strip()
+        summary = str(
+            item.get("ContentText")
+            or item.get("Summary")
+            or item.get("Excerpt")
+            or ""
+        ).strip()
+        published_raw = (
+            item.get("PublishTime")
+            or item.get("UpdateTime")
+            or item.get("CreateTime")
+            or item.get("PublishedAt")
+        )
+        metrics = {}
+        vote_up = _int_or_none(item.get("VoteUpCount"))
+        if vote_up is not None:
+            metrics["vote_up_count"] = vote_up
+        comment_cnt = _int_or_none(item.get("CommentCount"))
+        if comment_cnt is not None:
+            metrics["comment_count"] = comment_cnt
+        row = {
             "title": title[:200],
             "url": url,
-            "author": str(author or "").strip()[:100],
-            "published_at": normalize_datetime(
-                item.get("published_at") or item.get("updated_time") or item.get("created_time"),
-                "auto",
-            ),
-            "summary": str(item.get("excerpt") or item.get("summary") or item.get("content") or "").strip(),
+            "author": author[:100],
+            "published_at": normalize_datetime(published_raw, "auto") if published_raw else None,
+            "summary": summary,
+            "content_type": str(item.get("ContentType") or "").strip(),
+            "content_id": str(item.get("ContentID") or "").strip(),
+            "metrics": metrics or None,
             "paginated": False,
             "max_results": MAX_RESULTS,
             "content_scope": "summary",
-        })
+        }
+        if url_note:
+            row["url_missing"] = True
+            row["url_note"] = url_note
+        rows.append(row)
     return rows
 
 
 def search_zhihu_open(query, params=None):
-    """通过知乎开放平台搜索接口查询（每次最多 10 条、不可翻页）。"""
+    """通过知乎开放平台站内搜索接口查询（每次最多 10 条、不可翻页）。"""
     params = dict(params or {})
     secret = resolve_credential(SECRET_ENV)
     if not secret:
@@ -98,14 +226,16 @@ def search_zhihu_open(query, params=None):
     limit = clamp_int(params.get("limit", MAX_RESULTS), MAX_RESULTS, 1, MAX_RESULTS)
     timeout = float(params.get("timeout_s", 15))
 
-    qs = urllib.parse.urlencode({"query": str(query), "count": str(limit)})
+    qs = urllib.parse.urlencode({"Query": str(query), "Count": str(limit)})
     url = f"{base}{path}?{qs}"
+    timestamp = str(int(time.time()))
     request = urllib.request.Request(
         url,
         headers={
             "User-Agent": USER_AGENT,
             "Accept": "application/json",
             "Authorization": f"Bearer {secret}",
+            "X-Request-Timestamp": timestamp,
         },
     )
     note_http_request(request.full_url)
