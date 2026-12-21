@@ -5,10 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [0.4.2] — 2026-12-21
 
-**Theme: maintenance debt cleanup, Supadata quota-saving fallback order & Reddit archive post channel.** Scope boundary: this release clears small maintenance items, reorders YouTube's `auto` transcript chain to preserve Supadata credits, and adds `reddit_post_arctic_shift` for Reddit post bodies; it changes no behavior of other channels. Verified on 2026-12-21: `pytest` → **1533 passed** (0 failed, 0 skipped).
+**Theme: maintenance debt cleanup (Batch A), Supadata quota-saving order, Reddit archive post body, X external subprocess search/comments (`muse-xkit`), and Lightpanda JS-rendering middle tier.** Scope boundary: includes Batch A's 6 items + optional external subprocess integrations for `muse-xkit` (MIT) and `Lightpanda` (AGPL-3.0); neither tool's source or binary is vendored or bundled into this repository. Verified on 2026-12-21: `pytest` → **1550 passed** (0 failed, 0 skipped).
 
 ### Added
 
+- **Per-channel circuit-breaker cooldown (`air/registry.py`)**: channels may declare an optional `cooldown_hours` override (e.g., `0.5` for 30-minute cooldown on volatile index channels) instead of inheriting the global 6-hour default.
+- **X guest index search & paginated comments via `muse-xkit` (MIT, external subprocess)**:
+  - `x_xkit_search` appended after `x_topic_ego` in `search_x_topic` (30-min cooldown, index-only/non-realtime; keyed legs Tavily/Exa/Grok stripped by default; `/article/` links tagged `[长文仅预览]` with `needs_browser=true`; `AIR_XKIT_CMD` or `PATH`).
+  - New action `fetch_x_comments` (`x_xkit_comments`) with page/count caps, root-post deduplication, and explicit `possibly_incomplete` / `completeness_note` reporting.
+  - New `xkit_status` doctor probe surfacing per-leg health (`OK`/`DOWN`/`SKIP`) and reporting `NEED_CONFIG` with install instructions when absent.
+- **Lightpanda lightweight JS-rendering middle tier (`read_web` → `lightpanda_fetch`, AGPL-3.0 external binary)**:
+  - Sits between `generic_http` and live browser; triggered only on short HTTP text or JS shell signatures; validates `200 <= http_status < 400` and meaningful text gain, falls back from `--strip-mode clutter` to full dump once before giving up, and skips configurable skip-list hosts (`juejin.cn`, `sspai.com`, extendable via `AIR_LIGHTPANDA_SKIP_HOSTS`).
+  - Optional binary (`PATH` / `AIR_LIGHTPANDA_BIN`); absent binary honestly stays on HTTP and reports `NEED_CONFIG` in `air doctor`.
 - **Reddit archive post body channel (`reddit_post_arctic_shift`)**:
   - Added `fetch_reddit_post_arctic_shift` using Arctic Shift `GET /api/posts/ids?ids=<id>` and placed it first in `fetch_reddit_post` (`reddit_post_arctic_shift` → `reddit_post_json` → `reddit_post_browser`), wired into `air/pipeline.py` (`fetch_candidate` & `text_source` propagation).
   - Clearly marked as historical archive retrieval (`archive_only=true`, `freshness="archive"`, `air doctor` reports `historical/non-realtime`).
@@ -29,7 +37,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ### Closed / Retired Items
 
-- **Previously tracked "1 skipped test"**: verified resolved — full suite runs with `0 skipped` (`1529 passed`).
+- **Previously tracked "1 skipped test"**: verified resolved — full suite runs with `0 skipped` (`1550 passed`).
 - **Previously tracked "fake keys in tests triggering secret scans"**: verified resolved — tests use `<redacted>` / synthetic placeholders and `test_credential_gitgrep.py` passes with 0 hits.
 
 ## [0.4.1] — 2026-12-16

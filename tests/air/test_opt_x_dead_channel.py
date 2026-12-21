@@ -47,7 +47,7 @@ def test_registry_keeps_the_two_verified_x_channels_untouched():
     registry = load_registry()
     # 话题搜索（导航 + CDP 拦截）与时间线 DOM：O4 不得改动这两条。
     topic = registry["actions"]["search_x_topic"]["channels"]
-    assert [channel["id"] for channel in topic] == ["x_topic_ego"]
+    assert [channel["id"] for channel in topic] == ["x_topic_ego", "x_xkit_search"]
     timeline = registry["actions"]["search_x_timeline"]["channels"]
     assert timeline[0] == {
         "id": "x_timeline_browser",

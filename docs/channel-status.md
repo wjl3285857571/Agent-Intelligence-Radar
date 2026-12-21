@@ -2660,3 +2660,13 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 - **`ed` 层工具查找**：`everything_distill/ingest/video.py` 的 `_tool()` 补齐 `sys.executable` 同目录查找，所有 `yt-dlp` 与 `ffmpeg` 子进程调用统一传绝对路径（含 `--ffmpeg-location`），解决 `PATH` 不含 venv `bin` 时误报 `missing_tool`。
 - **微博游客通道本地中继与 `[browser].proxy`**：`weibo_visitor_http` 代理解析顺序为 `params.proxy` → `AIR_WEIBO_PROXY` → `AIR_BROWSER_PROXY` / `[browser].proxy` → 本地监听中继 `127.0.0.1:8888` → `HTTPS_PROXY`/`HTTP_PROXY` → 直连。**环境边界说明**：在默认出口代理不支持 Chromium 隧道的沙箱/无头 VM 中，微博游客通道依赖本地 HTTP 中继（或 `[browser].proxy`）；VM 重建或换机后需先恢复本地中继，避免探针失败触发 6 小时熔断。
 
+### S.5 v0.4.2 合并发布新增通道与中间档（2026-12-21）
+
+| 动作 | 通道 | 定位与边界 | 实测结论（2026-12-21） |
+|---|---|---|---|
+| `fetch_reddit_post` | `reddit_post_arctic_shift` | **历史归档正文（非实时）**：调 Arctic Shift `GET /api/posts/ids?ids=<id>`，挂 `fetch_reddit_post` 链首；链接帖无正文时诚实返回标题 + 外链（`arctic_shift_link`），未收录报 `EMPTY_RESULT` | 探针 `ok`（`historical/non-realtime`）；真文字帖 `1yn90wn` 无代理直出 811 字（`fetch_channel=reddit_post_arctic_shift`）；真链接帖 `1yn91oc` 诚实返回标题 + 外链 |
+| `search_x_topic` | `x_xkit_search` | **免登录索引兜底（非实时）**：外部子进程调用 `muse-xkit`（MIT，不入仓），排在 `x_topic_ego` 之后，per-channel 短熔断 30 分钟；默认仅开免 Key 腿（清 Tavily/Exa/Grok），`/article/` 长文链接自动标注 `[长文仅预览]`（全文仍走登录态 `x_browser`）；未装报 `NEED_CONFIG` | 中英双搜实测均出真帖并接力 AIR `fetch_x_post`（`x_fxtwitter`）出正文（中文「免费额度」760 字、英文「AI agent」278 字）；`doctor` 探针 `xkit_status` 透传腿级矩阵（OK/DOWN/SKIP） |
+| `fetch_x_comments` | `x_xkit_comments` | **X 帖子分页评论**：外部子进程调用 `muse-xkit comments --json`，设页数（默认 5）/条数（默认 50）上限，根帖不重复，如实标注 `possibly_incomplete` 与 `completeness_note` | 小帖 `2134674816032788888` 实测出 15 条 / 2 页，根帖不重复，诚实标注 `possibly_incomplete=True`（15/16） |
+| `read_web` | `lightpanda_fetch` | **轻量 JS 渲染中间档**：位于 `generic_http` 之后、真浏览器之前；仅在 HTTP 正文过短或命中 JS 壳时升级；强制校验 `200 <= http_status < 400` 与正文有效增量，`--strip-mode clutter` 过短自动回退全量版；例外表（默认 `juejin.cn`、`sspai.com`，支持 `AIR_LIGHTPANDA_SKIP_HOSTS` 扩展）跳过中间档；可选外部二进制（AGPL-3.0，不打包），未装时诚实退回 HTTP 档且 `doctor` 报 `NEED_CONFIG` | 离线契约测试全覆盖（JS 壳升级、`http_status=0` 拦截、clutter→full 回退、掘金/少数派跳过、无二进制诚实降级）；Linux VM 真二进制验收（v1.0.9）待推送后同步复验，Mac 侧未测项不冒充已测 |
+
+
