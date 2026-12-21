@@ -750,6 +750,40 @@ def fetch_candidate(candidate, *, health=None):
         outcome = run_chain("fetch_reddit_post", _reddit_channels(candidate.url), health=health)
         if isinstance(outcome.value, dict) and outcome.value.get("title"):
             title_override = outcome.value["title"]
+    elif candidate.platform == "v2ex":
+        outcome = run_chain("fetch_v2ex", _v2ex_channels(candidate.url), health=health)
+        parsed = outcome.value if isinstance(outcome.value, dict) else {}
+        if parsed.get("kind") != "topic":
+            raise PipelineError("v2ex_url_requires_topic: 仅支持 V2EX 主题链接 /t/<id>", "INPUT_ERROR")
+        parts = []
+        body = str(parsed.get("content") or "").strip()
+        if body:
+            parts.append(body)
+        reply_lines = []
+        for row in (parsed.get("replies") or []):
+            if not isinstance(row, dict):
+                continue
+            r_body = str(row.get("content") or "").strip()
+            if r_body:
+                reply_lines.append(f"[{row.get('author') or '匿名'}] {r_body}")
+        if reply_lines:
+            parts.append("\n\n".join(reply_lines))
+        combined = "\n\n---\n\n".join(parts).strip()
+        if not combined:
+            raise PipelineError("v2ex_topic_empty", "EMPTY_RESULT")
+        outcome.value = {
+            **parsed,
+            "text": combined,
+            "text_source": "topic+replies" if reply_lines else "topic_content",
+            "complete": True,
+        }
+        title_override = parsed.get("title")
+    elif candidate.platform == "tieba":
+        outcome = run_chain("fetch_tieba_post", {
+            "tieba_post": lambda params: fetch_tieba_post(candidate.url, params),
+        }, health=health)
+        if isinstance(outcome.value, dict) and outcome.value.get("title"):
+            title_override = outcome.value["title"]
     else:
         # 抖音没有「通用网页阅读」这条路：详情页是 JS 渲染，纯 HTTP 抓回来的是
         # "Please wait..." 空壳（2026-12-06 实测事故：蒸馏只拿到 14 字）。
@@ -763,7 +797,8 @@ def fetch_candidate(candidate, *, health=None):
     # 正文来源标注：抖音（asr/描述）与微博（详情响应/DOM/HTTP 兜底）都带。
     if candidate.platform in {"web", "bilibili", "youtube", "douyin", "weibo", "linkedin", "facebook",
                               "instagram", "boss", "hackernews", "arxiv", "semanticscholar",
-                              "bluesky", "douban", "liepin", "xianyu", "maimai", "reddit"} \
+                              "bluesky", "douban", "liepin", "xianyu", "maimai", "reddit",
+                              "v2ex", "tieba"} \
             and isinstance(outcome.value, dict) and outcome.value.get("text_source"):
         result["text_source"] = outcome.value["text_source"]
     if isinstance(outcome.value, dict) and isinstance(outcome.value.get("diagnostics"), dict):
