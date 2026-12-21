@@ -510,6 +510,20 @@ actions:
       - id: zhihu_search
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_ZHIHU_SEARCH, min_interval_ms: 5000, timeout_s: 60}
+  search_zhihu_global:
+    platform: zhihu
+    kind: discover
+    channels:
+      # 知乎官方开放平台全网搜索（v0.4.3）：/api/v1/content/global_search，单次最多 20 条，
+      # 作为中文全网发现补充通道；共享 ZHIHU_OPEN_SECRET 凭据。
+      - id: zhihu_global_search
+        probe: zhihu_global_search
+        needs: ZHIHU_OPEN_SECRET
+        params:
+          base_url: "https://developer.zhihu.com"
+          search_path: "/api/v1/content/global_search"
+          limit: 20
+          timeout_s: 15
   search_xueqiu:
     platform: xueqiu
     kind: discover

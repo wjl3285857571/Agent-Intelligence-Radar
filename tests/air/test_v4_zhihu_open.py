@@ -208,3 +208,62 @@ def test_discover_zhihu_uses_open_api_when_secret_configured(monkeypatch, tmp_pa
     assert channel == "zhihu_open_api"
     assert len(candidates) == 1
     assert candidates[0].source_channel == "zhihu_open_api"
+
+
+def test_global_search_uses_official_endpoint_caps_at_20_and_wires_discover(monkeypatch, tmp_path):
+    monkeypatch.setenv("ZHIHU_OPEN_SECRET", "dummy-test-secret")
+    monkeypatch.setenv("AIR_CONFIG", str(tmp_path / "missing.toml"))
+
+    seen = {}
+
+    def fake_urlopen(req, timeout=15):
+        seen["url"] = req.full_url
+        seen["auth"] = req.get_header("Authorization")
+        seen["ts"] = req.get_header("X-request-timestamp")
+        items = [
+            {
+                "Title": f"全网结果 {i}",
+                "ContentType": "WebPage",
+                "ContentID": str(2000 + i),
+                "ContentText": f"全网摘要 {i}",
+                "AuthorName": f"站点{i}",
+                "Url": f"https://example.org/post/{i}?utm_medium=social",
+            }
+            for i in range(1, 25)
+        ]
+        return _FakeResponse({"Code": 0, "Message": "ok", "Data": {"Items": items}})
+
+    monkeypatch.setattr(zo.urllib.request, "urlopen", fake_urlopen)
+    candidates, _, channel = zo.discover_zhihu_global(
+        "开源记忆", limit=25, health=HealthStore(tmp_path / "h.json")
+    )
+    assert channel == "zhihu_global_search"
+    assert seen["url"].startswith("https://developer.zhihu.com/api/v1/content/global_search?")
+    assert "Count=20" in seen["url"] and "Query=" in seen["url"]
+    assert seen["auth"] == "Bearer dummy-test-secret"
+    assert seen["ts"] and seen["ts"].isdigit()
+    assert len(candidates) == 20
+    assert candidates[0].url == "https://example.org/post/1"
+    assert candidates[0].source_channel == "zhihu_global_search"
+
+
+def test_global_search_doctor_and_biz_error_mapping(monkeypatch, tmp_path):
+    monkeypatch.delenv("ZHIHU_OPEN_SECRET", raising=False)
+    monkeypatch.setenv("AIR_CONFIG", str(tmp_path / "missing.toml"))
+    rows = doctor(action="search_zhihu_global", channel="zhihu_global_search",
+                  health=HealthStore(tmp_path / "h1.json"))
+    assert len(rows) == 1
+    assert rows[0]["status"] == "missing_credential"
+    assert rows[0]["error_class"] == "NEED_CREDENTIAL"
+
+    monkeypatch.setenv("ZHIHU_OPEN_SECRET", "dummy-test-secret")
+    monkeypatch.setattr(
+        zo.urllib.request,
+        "urlopen",
+        lambda req, timeout=15: _FakeResponse({"Code": 20002, "Message": "global quota exceeded"}),
+    )
+    with pytest.raises(zo.ZhihuOpenError) as exc_info:
+        zo.search_zhihu_global("AI")
+    assert exc_info.value.error_class == "RATE_LIMITED"
+    assert "global quota exceeded" in str(exc_info.value)
+

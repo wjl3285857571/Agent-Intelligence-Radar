@@ -59,6 +59,8 @@ def test_registry_declares_phase_one_actions():
         "fetch_video", "check_distill_model",
         # v0.4.2（2026-12-21）：X 帖子评论分页抓取（muse-xkit 外部子进程）。
         "fetch_x_comments",
+        # v0.4.3（2026-12-22）：知乎开放平台全网搜索补充通道。
+        "search_zhihu_global",
     }
     assert [channel["id"] for channel in data["actions"]["fetch_x_post"]["channels"]] == [
         "x_thread", "x_fxtwitter", "x_vxtwitter", "x_syndication", "x_browser",

@@ -1031,6 +1031,20 @@ def zhihu_open_api(timeout, channel):
     return True, f"Zhihu Open API returned {len(rows)} result(s) (max 10/query, non-paginated)"
 
 
+def zhihu_global_search(timeout, channel):
+    """知乎开放平台全网搜索探针（依赖 ZHIHU_OPEN_SECRET；缺失时由 doctor 报 missing_credential）。"""
+    from .discover.zhihu_open import ZhihuOpenError, search_zhihu_global
+
+    params = dict(channel.get("params", {}))
+    params["timeout_s"] = min(float(params.get("timeout_s", 15)), timeout or 10)
+    params["limit"] = 1
+    try:
+        rows = search_zhihu_global("Python", params)
+    except ZhihuOpenError as exc:
+        raise ProbeError(str(exc), exc.error_class) from exc
+    return True, f"Zhihu Global Search API returned {len(rows)} result(s) (max 20/query, non-paginated)"
+
+
 def lightpanda_fetch(timeout, channel):
     """read_web / lightpanda_fetch: optional Lightpanda JS-render middle tier probe."""
     from .fetch.lightpanda import LightpandaError, probe_lightpanda
@@ -1095,6 +1109,7 @@ PROBES = {
     "reddit_arctic_shift": reddit_arctic_shift,
     "weibo_visitor": weibo_visitor,
     "zhihu_open_api": zhihu_open_api,
+    "zhihu_global_search": zhihu_global_search,
     "xkit_status": xkit_status,
     "lightpanda_fetch": lightpanda_fetch,
 }

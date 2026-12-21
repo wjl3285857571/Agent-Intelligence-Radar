@@ -24,10 +24,14 @@ from ..config import config_path, resolve_credential
 from ..errors import ErrorClass
 
 CHANNEL_ID = "zhihu_open_api"
+GLOBAL_CHANNEL_ID = "zhihu_global_search"
+GLOBAL_ACTION_ID = "search_zhihu_global"
 SECRET_ENV = "ZHIHU_OPEN_SECRET"
 DEFAULT_BASE_URL = "https://developer.zhihu.com"
 DEFAULT_SEARCH_PATH = "/api/v1/content/zhihu_search"
+DEFAULT_GLOBAL_SEARCH_PATH = "/api/v1/content/global_search"
 MAX_RESULTS = 10
+MAX_GLOBAL_RESULTS = 20
 USER_AGENT = "AIR/1.0 (Zhihu Open API read-only)"
 
 _AUTH_BIZ_CODES = {401, 403, 20001}
@@ -163,11 +167,11 @@ def _int_or_none(value):
     return None
 
 
-def parse_open_results(payload):
-    """校验官方业务 Code 并将 Data.Items[] 归一为 AIR 候选行（封顶 10 条、不可翻页、摘要级）。"""
+def parse_open_results(payload, *, max_results=MAX_RESULTS, search_scope="zhihu"):
+    """校验官方业务 Code 并将 Data.Items[] 归一为 AIR 候选行（不可翻页、摘要级）。"""
     _check_business_code(payload)
     rows = []
-    for item in _extract_items(payload)[:MAX_RESULTS]:
+    for item in _extract_items(payload)[:max_results]:
         if not isinstance(item, dict):
             continue
         title = str(item.get("Title") or item.get("title") or "").strip()
@@ -204,8 +208,9 @@ def parse_open_results(payload):
             "content_id": str(item.get("ContentID") or "").strip(),
             "metrics": metrics or None,
             "paginated": False,
-            "max_results": MAX_RESULTS,
+            "max_results": max_results,
             "content_scope": "summary",
+            "search_scope": search_scope,
         }
         if url_note:
             row["url_missing"] = True
@@ -214,16 +219,15 @@ def parse_open_results(payload):
     return rows
 
 
-def search_zhihu_open(query, params=None):
-    """通过知乎开放平台站内搜索接口查询（每次最多 10 条、不可翻页）。"""
+def _search_open_endpoint(query, *, default_path, max_results, search_scope, params=None):
     params = dict(params or {})
     secret = resolve_credential(SECRET_ENV)
     if not secret:
         raise ZhihuOpenError(ErrorClass.NEED_CREDENTIAL, missing_secret_detail())
 
     base = str(params.get("base_url") or DEFAULT_BASE_URL).rstrip("/")
-    path = str(params.get("search_path") or DEFAULT_SEARCH_PATH)
-    limit = clamp_int(params.get("limit", MAX_RESULTS), MAX_RESULTS, 1, MAX_RESULTS)
+    path = str(params.get("search_path") or default_path)
+    limit = clamp_int(params.get("limit", max_results), max_results, 1, max_results)
     timeout = float(params.get("timeout_s", 15))
 
     qs = urllib.parse.urlencode({"Query": str(query), "Count": str(limit)})
@@ -270,7 +274,69 @@ def search_zhihu_open(query, params=None):
     except json.JSONDecodeError as exc:
         raise ZhihuOpenError(ErrorClass.UPSTREAM_BROKEN, f"zhihu_open_invalid_json: {exc}") from exc
 
-    rows = parse_open_results(payload)
+    rows = parse_open_results(payload, max_results=max_results, search_scope=search_scope)
     if not rows:
         raise ZhihuOpenError(ErrorClass.EMPTY_RESULT, "no_results (知乎开放平台无匹配)")
     return rows
+
+
+def search_zhihu_open(query, params=None):
+    """通过知乎开放平台站内搜索接口查询（每次最多 10 条、不可翻页）。"""
+    return _search_open_endpoint(
+        query,
+        default_path=DEFAULT_SEARCH_PATH,
+        max_results=MAX_RESULTS,
+        search_scope="zhihu",
+        params=params,
+    )
+
+
+def search_zhihu_global(query, params=None):
+    """通过知乎开放平台全网搜索接口查询（每次最多 20 条、不可翻页，作中文全网发现补充）。"""
+    return _search_open_endpoint(
+        query,
+        default_path=DEFAULT_GLOBAL_SEARCH_PATH,
+        max_results=MAX_GLOBAL_RESULTS,
+        search_scope="global",
+        params=params,
+    )
+
+
+def discover_zhihu_global(query, limit=10, *, health=None, watch=False,
+                          source_id=None, watermark_store=None):
+    """Discovery 链入口：走注册动作 ``search_zhihu_global`` 返回 ``(kept, dropped, channel)``。"""
+    from datetime import datetime, timezone
+    from ..common import require_query_and_limit, watch_tail
+    from ..fetchability import platform_fetchability
+    from ..models import Candidate
+    from ..quality import canonicalize_url, filter_candidates
+    from ..registry import run_chain
+
+    require_query_and_limit(query, limit, strip=True)
+    outcome = run_chain(
+        GLOBAL_ACTION_ID,
+        {GLOBAL_CHANNEL_ID: lambda params: search_zhihu_global(query, {**params, "limit": min(int(limit), MAX_GLOBAL_RESULTS)})},
+        health=health,
+    )
+    now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    candidates = []
+    for row in outcome.value:
+        url = row.get("url") or ""
+        if not url:
+            continue
+        candidates.append(Candidate(
+            platform="web",
+            title=row["title"],
+            url=url,
+            canonical_url=canonicalize_url(url),
+            author=row.get("author") or "",
+            published_at=row.get("published_at"),
+            metrics=row.get("metrics"),
+            fetchability=platform_fetchability("web"),
+            source_channel=outcome.used_channel,
+            discovered_at=now_iso,
+            query=query,
+        ))
+    kept, dropped = filter_candidates(candidates)
+    final = watch_tail(watermark_store, source_id, kept, limit, watch=watch)
+    return final, dropped, outcome.used_channel
