@@ -141,7 +141,7 @@ def load_registry(path=None):
         for channel in action["channels"]:
             channel_id = channel.get("id", "<missing>") if isinstance(channel, dict) else "<invalid>"
             channel_label = f"{label} channel {channel_id}"
-            _keys(channel, {"id", "probe", "params", "needs", "optional_needs"}, {"id", "probe"}, channel_label)
+            _keys(channel, {"id", "probe", "params", "needs", "optional_needs", "cooldown_hours"}, {"id", "probe"}, channel_label)
             if channel["id"] in seen:
                 raise RegistryError(f"{channel_label}: duplicate id")
             seen.add(channel["id"])
@@ -150,6 +150,10 @@ def load_registry(path=None):
             for field in ("needs", "optional_needs"):
                 if field in channel and not isinstance(channel[field], str):
                     raise RegistryError(f"{channel_label} field {field} must be a string")
+            if "cooldown_hours" in channel:
+                ch_cd = channel["cooldown_hours"]
+                if isinstance(ch_cd, bool) or not isinstance(ch_cd, (int, float)) or ch_cd <= 0:
+                    raise RegistryError(f"{channel_label} field cooldown_hours must be a positive number")
     return data
 
 
@@ -234,10 +238,11 @@ def run_chain(action, callables, *, health=None, now=None, channel_ids=None):
                                            detail, elapsed, now))
             exceptions.append(SafeChannelError(classified.error_class.value) if credential_channel else exc)
             if classified.error_class in CIRCUIT_BREAKING_ERRORS:
+                channel_cooldown = channel.get("cooldown_hours", defaults["cooldown_hours"])
                 health.record_failure(channel_id, now,
                                       failure_window_hours=defaults["failure_window_hours"],
                                       max_consecutive_failures=defaults["max_consecutive_failures"],
-                                      cooldown_hours=defaults["cooldown_hours"])
+                                      cooldown_hours=channel_cooldown)
             continue
         elapsed = (time.monotonic() - started) * 1000
         attempts.append(ChannelAttempt(channel_id, True, detail="ok", latency_ms=elapsed, at=now))

@@ -61,3 +61,44 @@ def test_registry_declares_phase_one_actions():
     assert [channel["id"] for channel in data["actions"]["fetch_x_post"]["channels"]] == [
         "x_thread", "x_fxtwitter", "x_vxtwitter", "x_syndication", "x_browser",
     ]
+
+
+def test_registry_per_channel_cooldown_hours_overrides_default(monkeypatch, tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from air.health import HealthStore
+    from air.registry import AllChannelsFailed, run_chain
+
+    reg_path = tmp_path / "registry.yaml"
+    reg_path.write_text(
+        "version: 1\n"
+        "defaults:\n"
+        "  failure_window_hours: 24\n"
+        "  max_consecutive_failures: 2\n"
+        "  cooldown_hours: 6\n"
+        "actions:\n"
+        "  test_act:\n"
+        "    platform: x\n"
+        "    kind: discover\n"
+        "    channels:\n"
+        "      - id: short_cd\n"
+        "        probe: p\n"
+        "        cooldown_hours: 0.5\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AIR_REGISTRY_PATH", str(reg_path))
+    health = HealthStore(tmp_path / "health.json")
+    t0 = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+
+    def boom(params):
+        raise RuntimeError("HTTP 429 rate limited")
+
+    for i in range(2):
+        try:
+            run_chain("test_act", {"short_cd": boom}, health=health,
+                      now=t0 + timedelta(minutes=i))
+        except AllChannelsFailed:
+            pass
+
+    state = health.get("short_cd")
+    assert state.cooldown_until == t0 + timedelta(minutes=1, hours=0.5)
+
