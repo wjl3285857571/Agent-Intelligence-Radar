@@ -347,6 +347,11 @@ def _fetch_read_web_with_middle_tier(url, *, health=None):
         if isinstance(http_outcome.value, dict) and diag_note:
             http_outcome.value.setdefault("diagnostics", {}).update(diag_note)
         return http_outcome
+    if diag_note.get("lightpanda_fallback"):
+        raise PipelineError(
+            f"{http_exc} | lightpanda_middle_tier: {diag_note['lightpanda_fallback']}",
+            classify(http_exc).error_class.value,
+        ) from http_exc
     raise http_exc
 
 

@@ -179,3 +179,28 @@ def test_missing_binary_falls_back_to_http_honestly_and_doctor_reports_need_conf
     )
     assert result["channel"] == "generic_http"
     assert "lightpanda_unavailable" in (result.get("diagnostics") or {})
+
+
+def test_double_failure_includes_lightpanda_middle_tier_reason(monkeypatch, tmp_path):
+    """v0.4.3：generic_http 与 lightpanda_fetch 双失败时，错误信息必须带上中间档失败原因。"""
+    def fail_http(url, params):
+        raise pipeline.PipelineError("http_empty_body", "EMPTY_RESULT")
+
+    monkeypatch.setattr(pipeline, "_read_web", fail_http)
+    monkeypatch.setattr(lp, "resolve_lightpanda_bin", lambda params=None: "/fake/lightpanda")
+    monkeypatch.setattr(
+        lp.subprocess,
+        "run",
+        lambda *a, **kw: _proc(json.dumps({"http_status": 0, "markdown": ""}), returncode=0),
+    )
+
+    with pytest.raises(pipeline.PipelineError) as exc_info:
+        pipeline.fetch_candidate(
+            _web_candidate("https://broken.invalid/page"),
+            health=HealthStore(tmp_path / "h.json"),
+        )
+    msg = str(exc_info.value)
+    assert "http_empty_body" in msg
+    assert "lightpanda_middle_tier" in msg
+    assert "http_status=0" in msg
+
