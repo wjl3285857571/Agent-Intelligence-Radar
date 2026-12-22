@@ -3,6 +3,19 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.6] — 2026-12-23
+
+**Theme: Multi-source candidate merging/deduplication, explainable 5-signal quality ranking, and auto-pick full-text fetching with diversity & attempt ceiling.** Verified on 2026-12-23: `pytest` → **1588 passed** (0 failed, 0 skipped).
+
+### Added
+
+- **Multi-source candidate merging & explainable ranking (`air/ranking.py`)**:
+  - `merge_and_dedupe`: canonicalizes URLs across scheme/`www.`/`mobile.`/`twitter→x`/`m.weibo.cn`/`static.tieba` and UTM variants, keeping one representative per post with the ordered `sources` channel list, longest cross-source `snippet`, and highest-credibility native channel.
+  - `score_candidate`: transparent 0–100 score across 5 dimensions — title/snippet relevance (0–30), snippet length (0–20), freshness (0–20), source credibility + multi-source corroboration (0–20), and engagement (0–10) — writing `score` and `score_reasons` onto `Candidate`, `air search` listings, `manifest.json`, and distilled Markdown frontmatter.
+- **Auto-pick full-text fetching with failover & ceiling (`air/ranking.py`, `air/pipeline.py`, `air/__main__.py`)**:
+  - `pick_and_fetch` & `discover_and_autopick` (`air pipeline --source all --auto-pick [--top 3] [--pick-strategy diversity|score] [--max-per-platform 2] [--max-attempts N] [--sources ...] [--distill]`): defaults to platform `diversity` (max 2 per platform before relaxing), advances automatically on fetch failure, preserves unfetchable items as `excerpt_only=True` in `excerpt_fallbacks` (never discarded), and enforces a hard `max_attempts` ceiling (default `max(top * 3, 8)`) with `hit_max_attempts` recorded in `stats`.
+  - Wired missing `zhihu` platform branch in `fetch_candidate` so auto-picked Zhihu questions/articles fetch directly through `fetch_zhihu`.
+
 ## [0.4.5] — 2026-12-23
 
 **Theme: Keenable Chinese multi-platform discovery fallback, X search Tavily+Keenable legs, zero-quota Zhihu/Keenable `doctor` probes, and Douyin streaming transcription.** Verified on 2026-12-23: `pytest` → **1582 passed** (0 failed, 0 skipped).

@@ -133,6 +133,9 @@ def build_parser():
         "--max-per-platform", type=int, default=2,
         help="diversity 策略下每个平台至多挑几条（默认 2）")
     pipeline_parser.add_argument(
+        "--max-attempts", type=int, default=None,
+        help="自动挑帖最大抓全文尝试次数上限（默认 max(top*3, 8)）")
+    pipeline_parser.add_argument(
         "--sources", default=None,
         help="配合 --source all --auto-pick 指定逗号分隔的多源平台列表")
     pipeline_parser.add_argument(
@@ -238,6 +241,7 @@ def main():
                                   auto_pick=args.auto_pick,
                                   pick_strategy=args.pick_strategy,
                                   max_per_platform=args.max_per_platform,
+                                  max_attempts=args.max_attempts,
                                   sources=pick_sources,
                                   distill=args.distill)
             print(redact_text(render_pipeline(report)) if args.json else

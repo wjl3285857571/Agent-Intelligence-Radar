@@ -246,3 +246,104 @@ def test_discover_and_autopick_writes_scores_reasons_and_distill_metadata(monkey
     archived_text = (tmp_path / "run1" / report["archived"][0]).read_text(encoding="utf-8")
     assert "pick_score" in archived_text
     assert "pick_reasons" in archived_text
+
+
+def test_pick_and_fetch_respects_max_attempts_and_marks_stats():
+    now = datetime(2026, 12, 23, 0, 0, 0, tzinfo=timezone.utc)
+    cands = [
+        _cand(
+            platform=f"plat{i}",
+            title=f"AI agent failing item {i}",
+            url=f"https://example.com/item/{i}",
+            source_channel="keenable_search",
+            published_at=now.isoformat(),
+            metrics={"snippet": f"Excerpt {i}" * 20},
+        )
+        for i in range(10)
+    ]
+    ranked = merge_and_rank(cands, "AI agent", now=now)["candidates"]
+
+    calls = 0
+
+    def always_fail(cand: Candidate):
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("UPSTREAM_BROKEN: fail")
+
+    res = pick_and_fetch(ranked, top=3, max_attempts=4, fetcher=always_fail)
+    assert calls == 4
+    assert res["stats"]["max_attempts"] == 4
+    assert res["stats"]["attempted"] == 4
+    assert res["stats"]["hit_max_attempts"] is True
+    assert res["stats"]["fetched_ok"] == 0
+    assert len(res["excerpt_fallbacks"]) == 4
+
+    # Default ceiling for top=3 is max(3*3, 8) = 9.
+    calls = 0
+    res_default = pick_and_fetch(ranked, top=3, fetcher=always_fail)
+    assert calls == 9
+    assert res_default["stats"]["max_attempts"] == 9
+    assert res_default["stats"]["hit_max_attempts"] is True
+
+
+def test_cross_source_dedupe_integration_across_mirrors_and_query_params(monkeypatch, tmp_path):
+    """Integration test: same X post returned by two sources with twitter/x & UTM variants merges cleanly."""
+    from air import pipeline
+
+    c_x = _cand(
+        platform="x",
+        title="OpenAI releases new reasoning model",
+        url="https://x.com/OpenAI/status/999888777?utm_source=keenable",
+        source_channel="keenable_search",
+        metrics={"snippet": "Short keenable snippet"},
+    )
+    c_tw = _cand(
+        platform="x",
+        title="OpenAI releases new reasoning model",
+        url="http://twitter.com/OpenAI/status/999888777",
+        source_channel="x_public_search",
+        published_at="2026-12-22T10:00:00Z",
+        metrics={"snippet": "Much longer detailed snippet from the second source describing benchmarks and availability."},
+    )
+
+    monkeypatch.setattr(
+        pipeline,
+        "discover_all_candidates",
+        lambda **kwargs: {
+            "candidates": [c_x, c_tw],
+            "duplicates": [],
+            "quality_dropped": {},
+            "errors": [],
+            "platforms": {"x": {"discovered": 2, "kept": 2}},
+            "counters": {"discover_actions": {"search_x_topic": 1}},
+        },
+    )
+
+    report = discover_and_autopick(
+        query="OpenAI reasoning model",
+        sources=["x"],
+        top=1,
+        max_attempts=3,
+        output_dir=tmp_path / "dedupe-int",
+        run_id="dedupe-int",
+        distill=False,
+        fetcher=lambda cand: {
+            "title": cand.title,
+            "channel": "x_fxtwitter",
+            "text": "Full post body from fxtwitter",
+            "complete": True,
+            "fetched_at": "2026-12-23T02:00:00Z",
+        },
+    )
+
+    assert report["merge_stats"] == {
+        "raw_candidates": 2,
+        "merged_candidates": 1,
+        "duplicates_merged": 1,
+    }
+    picked = report["auto_pick"]["picked"][0]
+    assert picked["sources"] == ["keenable_search", "x_public_search"]
+    assert "Much longer detailed snippet" in picked["snippet"]
+    assert any("2 src" in r for r in picked["score_reasons"])
+    assert report["auto_pick"]["stats"]["max_attempts"] == 3
+    assert report["auto_pick"]["stats"]["hit_max_attempts"] is False

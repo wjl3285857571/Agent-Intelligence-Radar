@@ -1415,6 +1415,7 @@ def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None):
 
 def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
                           strategy="diversity", max_per_platform=2,
+                          max_attempts=None,
                           output_dir=None, run_id=None,
                           distill=False, distill_model=None,
                           distill_depth=DISTILL_DEPTH, fetcher=None):
@@ -1449,6 +1450,7 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
         top=top,
         strategy=strategy,
         max_per_platform=max_per_platform,
+        max_attempts=max_attempts,
         fetcher=fetcher,
     )
 
@@ -1576,7 +1578,7 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
 def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id=None,
                  distill_model=None, distill_depth=DISTILL_DEPTH,
                  auto_pick=False, pick_strategy="diversity", max_per_platform=2,
-                 sources=None, distill=False):
+                 max_attempts=None, sources=None, distill=False):
     """Run discovery, quality gate, selection, registered fetch, ed, and archive."""
     if source == "all" and auto_pick:
         return discover_and_autopick(
@@ -1585,6 +1587,7 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             top=top,
             strategy=pick_strategy,
             max_per_platform=max_per_platform,
+            max_attempts=max_attempts,
             output_dir=output_dir,
             run_id=run_id,
             distill=distill,

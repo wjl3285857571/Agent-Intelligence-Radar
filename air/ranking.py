@@ -395,6 +395,7 @@ def pick_and_fetch(
     top: int = 3,
     strategy: str = "diversity",
     max_per_platform: int = 2,
+    max_attempts: int | None = None,
     fetcher: Callable[[Candidate], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Auto-pick top-N candidates and fetch full text, advancing on failure.
@@ -403,6 +404,8 @@ def pick_and_fetch(
       on the first pass, relaxing on a second pass only if fewer than ``top`` full texts
       were obtained.
     - ``strategy="score"``: tries candidates strictly in descending score order.
+    - ``max_attempts``: hard ceiling on total fetch attempts (default ``max(top * 3, 8)``);
+      stops immediately when reached and records ``hit_max_attempts`` in ``stats``.
     - Candidates whose full-text fetch fails (or that are known excerpt-only) are
       preserved in ``excerpt_fallbacks`` with ``excerpt_only=True`` instead of discarded.
     """
@@ -411,6 +414,9 @@ def pick_and_fetch(
     if strategy not in {"diversity", "score"}:
         raise ValueError(f"unsupported pick strategy: {strategy}")
     cap = max(1, min(int(max_per_platform), 10))
+    attempt_cap = max(top * 3, 8) if max_attempts is None else int(max_attempts)
+    if attempt_cap <= 0:
+        raise ValueError("max_attempts must be positive")
 
     if fetcher is None:
         from .pipeline import fetch_candidate
@@ -483,17 +489,27 @@ def pick_and_fetch(
             return False
 
     enforce = strategy == "diversity"
+    hit_max_attempts = False
     for cand in ranked_candidates:
         if len(picked) >= top:
+            break
+        if attempted >= attempt_cap:
+            hit_max_attempts = True
             break
         _try_candidate(cand, enforce_cap=enforce)
 
     # Second pass: if diversity cap prevented reaching top N full texts, relax cap.
-    if enforce and len(picked) < top and deferred:
+    if enforce and len(picked) < top and deferred and not hit_max_attempts:
         for cand in deferred:
             if len(picked) >= top:
                 break
+            if attempted >= attempt_cap:
+                hit_max_attempts = True
+                break
             _try_candidate(cand, enforce_cap=False)
+
+    if len(picked) < top and attempted >= attempt_cap and len(ranked_candidates) > attempted:
+        hit_max_attempts = True
 
     success_rate = round(len(picked) / attempted, 4) if attempted else 0.0
     return {
@@ -503,6 +519,8 @@ def pick_and_fetch(
             "requested_top": top,
             "strategy": strategy,
             "max_per_platform": cap if enforce else None,
+            "max_attempts": attempt_cap,
+            "hit_max_attempts": hit_max_attempts,
             "attempted": attempted,
             "fetched_ok": len(picked),
             "excerpt_fallback_count": len(excerpt_fallbacks),

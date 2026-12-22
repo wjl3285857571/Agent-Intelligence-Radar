@@ -2729,6 +2729,9 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 |---|---|---|---|---|
 | 中文「人工智能」 | `weibo, douban, xiaohongshu, x` | 16 → 16（0 跨源重复） | `attempted=3`, `fetched_ok=3`（100%） | `#1 [weibo] score=67.0`（`rel+30/fresh+20/src+14`）→ `weibo_detail` 227 字；`#2 [weibo] score=67.0` → `weibo_detail` 236 字；`#3 [douban] score=65.0`（多样性限额自动切豆瓣，`rel+30/snip+20/src+10`）→ `douban_subject_browser` 1063 字 |
 | 英文「AI agent framework」 | `hackernews, arxiv, bluesky, x` | 16 → 16（0 跨源重复） | `attempted=3`, `fetched_ok=3`（100%） | `#1 [bluesky] score=70.0`（`rel+30/fresh+20/src+17`）→ `bsky_post` 167 字；`#2 [bluesky] score=70.0` → `bsky_post` 297 字；`#3 [arxiv] score=61.0`（多样性限额自动切 arXiv，`rel+30/fresh+11/src+17`）→ `arxiv_paper` 1360 字 |
+| 多源去重真链路「yt-dlp」 | `github_rest + keenable_search` | 15 → 14（**1 条跨源命中**） | 合并后 TOP 1 满分 `100.0` | `https://github.com/yt-dlp/yt-dlp` 命中跨源去重：`sources=['github_rest', 'keenable_search']`，保留 Keenable 400 字最长摘录 + GitHub 217,537 星与新鲜度，触发 `2 src` 交叉印证加分 |
+
+- **尝试次数上限（`max_attempts`）**：`pick_and_fetch` 与 `air pipeline --max-attempts` 支持配置最大抓取尝试上限（默认 `max(top * 3, 8)`），触顶立即停止并在 `stats` 写明 `max_attempts` 与 `hit_max_attempts`。
 
 
 
