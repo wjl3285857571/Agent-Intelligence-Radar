@@ -12,8 +12,8 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/tests-1564%20passed-brightgreen.svg" alt="Tests: 1564 passed" />
-  <img src="https://img.shields.io/badge/version-0.4.3-informational.svg" alt="Version: 0.4.3" />
+  <img src="https://img.shields.io/badge/tests-1569%20passed-brightgreen.svg" alt="Tests: 1569 passed" />
+  <img src="https://img.shields.io/badge/version-0.4.4-informational.svg" alt="Version: 0.4.4" />
 </p>
 
 <p align="center">

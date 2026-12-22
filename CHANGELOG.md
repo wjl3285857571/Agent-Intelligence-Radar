@@ -3,6 +3,21 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.4] — 2026-12-22
+
+**Theme: Zhihu column (`zhuanlan.zhihu.com`) routing fix and native pure-Python X public search & comments (removing external `muse-xkit` subprocess dependency).** Verified on 2026-12-22: `pytest` → **1569 passed** (0 failed, 0 skipped).
+
+### Changed
+
+- **Native pure-Python X guest search & paginated comments (`air/discover/x_public.py`)**: removed the external `muse-xkit` subprocess wrapper (`air/discover/x_xkit.py`, `AIR_XKIT_CMD`, `xkit_status`) and implemented both channels natively in Python standard library with zero external CLI dependencies:
+  - `x_public_search` (in `search_x_topic`, 30-min cooldown): guest index-based X discovery across public search engines (DuckDuckGo HTML / Bing `site:x.com`), preserving `index_only=true` and `[长文仅预览]` tagging for `/article/` links (opt-out via `AIR_X_PUBLIC_SEARCH=0`).
+  - `x_public_comments` (in `fetch_x_comments`, 30-min cooldown): paginated replies via rotating public Nitter instances (configurable via `AIR_X_NITTER_INSTANCES`), enforcing page/count caps, root-post deduplication, and explicit `possibly_incomplete` reporting.
+- **README streamlining**: removed external `muse-xkit` subprocess documentation and focused optional rendering section on Lightpanda.
+
+### Fixed
+
+- **Zhihu column URL routing (`zhuanlan.zhihu.com/p/<id>`)**: fixed a routing fall-through where `zhuanlan.zhihu.com/p/<id>` missed `kind_for_zhihu` and fell into the trailing `fetch_x_post` fallback. `air/fetch/zhihu.py` now recognizes `zhuanlan.zhihu.com/p/<id>` as `kind="article"` (keeping `www.zhihu.com/question/<id>` as `kind="question"`), and `examples/browser_bridge/zhihu_guest.sh` whitelists column URLs with column DOM title/body fallbacks. Verified end-to-end on real column articles.
+
 ## [0.4.3] — 2026-12-22
 
 **Theme: Phase-1 distillation expansion (5 platforms), Zhihu Open API alignment & global search, and `read_web` double-failure diagnostics.** Verified on 2026-12-22: `pytest` → **1564 passed** (0 failed, 0 skipped).
