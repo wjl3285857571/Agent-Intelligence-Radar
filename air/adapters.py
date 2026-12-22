@@ -1055,13 +1055,23 @@ def lightpanda_fetch(timeout, channel):
         raise ProbeError(str(exc), exc.error_class) from exc
 
 
-def xkit_status(timeout, channel):
-    """xkit 外部子进程探针：未装报 NEED_CONFIG，装了透传腿级健康矩阵。"""
-    from .discover.x_xkit import XkitError, probe_xkit_status
+def x_public_search(timeout, channel):
+    """X 原生免登公开索引搜索探针（纯 Python，零外部 CLI）。"""
+    from .discover.x_public import XPublicError, probe_x_public_search
 
     try:
-        return probe_xkit_status(timeout, channel)
-    except XkitError as exc:
+        return probe_x_public_search(timeout, channel)
+    except XPublicError as exc:
+        raise ProbeError(str(exc), exc.error_class) from exc
+
+
+def x_public_comments(timeout, channel):
+    """X 原生分页评论探针（纯 Python Nitter 实例池轮换，零外部 CLI）。"""
+    from .discover.x_public import XPublicError, probe_x_public_comments
+
+    try:
+        return probe_x_public_comments(timeout, channel)
+    except XPublicError as exc:
         raise ProbeError(str(exc), exc.error_class) from exc
 
 
@@ -1110,6 +1120,7 @@ PROBES = {
     "weibo_visitor": weibo_visitor,
     "zhihu_open_api": zhihu_open_api,
     "zhihu_global_search": zhihu_global_search,
-    "xkit_status": xkit_status,
+    "x_public_search": x_public_search,
+    "x_public_comments": x_public_comments,
     "lightpanda_fetch": lightpanda_fetch,
 }

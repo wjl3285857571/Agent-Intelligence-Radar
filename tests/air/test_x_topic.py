@@ -69,18 +69,9 @@ def _driver(tmp_path, payload, exit_code=0):
 
 
 @pytest.fixture(autouse=True)
-def _isolate_optional_xkit(monkeypatch):
-    """隔离可选外部子进程 xkit，确保本文件全部用例在装有 xkit 的环境同样密封。"""
-    from air.discover import x_xkit
-
-    monkeypatch.delenv("AIR_XKIT_CMD", raising=False)
-    monkeypatch.setattr(
-        x_xkit,
-        "resolve_xkit_command",
-        lambda params=None: (_ for _ in ()).throw(
-            x_xkit.XkitError(x_xkit.INSTALL_HINT, ErrorClass.NEED_CONFIG)
-        ),
-    )
+def _isolate_public_x_search(monkeypatch):
+    """隔离原生免登兜底通道 x_public_search，确保本文件只测 x_topic_ego 且完全离线。"""
+    monkeypatch.setenv("AIR_X_PUBLIC_SEARCH", "0")
 
 
 def _install(monkeypatch, tmp_path, payload, exit_code=0):
@@ -364,7 +355,7 @@ def test_registry_adds_the_x_topic_channel_without_touching_other_actions():
             "login_platform": "x",
         },
     }
-    assert [c["id"] for c in spec["channels"]] == ["x_topic_ego", "x_xkit_search"]
+    assert [c["id"] for c in spec["channels"]] == ["x_topic_ego", "x_public_search"]
     # Every pre-existing action keeps its exact shape.
     assert [c["id"] for c in registry["actions"]["search_douyin"]["channels"]] == ["douyin_ego", "douyin_browser"]
     assert [c["id"] for c in registry["actions"]["search_x_timeline"]["channels"]] == ["x_timeline_browser"]

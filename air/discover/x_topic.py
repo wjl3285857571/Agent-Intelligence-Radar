@@ -198,7 +198,7 @@ def _candidate(row, source_channel, query):
     url = str(row.get("url") or "").strip() or (
         f"https://x.com/{handle}/status/{row['id']}" if handle and row.get("id") else ""
     )
-    if source_channel == "x_xkit_search":
+    if source_channel == "x_public_search":
         metrics = dict(row.get("metrics") or {})
         if row.get("id"):
             metrics.setdefault("tweet_id", row["id"])
@@ -381,17 +381,13 @@ def discover_x_topic(query, limit=5, *, health=None, watch=False, source_id=None
     page, row count) — the return tuple keeps its historical shape.
     """
     require_query_and_limit(query, limit, strip=True)
-    from .x_xkit import (CHANNEL_SEARCH as XKIT_CHANNEL_ID, XkitError,
-                         resolve_xkit_command, search_x_xkit)
+    from .x_public import (CHANNEL_SEARCH as PUBLIC_CHANNEL_ID,
+                           public_search_enabled, search_x_public)
 
     callables = {CHANNEL_ID: lambda params: _channel(params, query, max_pages)}
     channel_ids = [CHANNEL_ID]
-    try:
-        resolve_xkit_command()
-    except XkitError:
-        pass
-    else:
-        callables[XKIT_CHANNEL_ID] = lambda params: search_x_xkit(query, params, limit=limit)
+    if public_search_enabled():
+        callables[PUBLIC_CHANNEL_ID] = lambda params: search_x_public(query, params, limit=limit)
         channel_ids = None
 
     outcome = run_chain(ACTION_ID, callables, health=health, channel_ids=channel_ids)

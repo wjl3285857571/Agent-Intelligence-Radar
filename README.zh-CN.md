@@ -216,12 +216,11 @@ groq_api_key = "gsk_..."       # https://console.groq.com/keys
 
 ---
 
-## 可选外部子进程扩展档位
+## 可选轻量 JS 渲染引擎档位
 
-以下工具均以**纯外部子进程**方式按需调用，不拷贝源码、不打包二进制进本仓库：
+- **Lightpanda（AGPL-3.0）**：可选的轻量无头 JS 渲染引擎（`read_web` → `lightpanda_fetch`，位于 `generic_http` 之后、完整浏览器之前；仅按需调用外部二进制，不打包进仓库）。仅在 HTTP 正文过短或命中 JS 壳特征时升级；严格校验 `200 <= http_status < 400` 与有效正文增量，`--strip-mode clutter` 过短时自动回退全量版再验；掘金（`juejin.cn`）、少数派（`sspai.com`）、B 站（`bilibili.com`）等例外表站点自动跳过中间档（支持 `AIR_LIGHTPANDA_SKIP_HOSTS` 扩展）。通过 `PATH` 或 `AIR_LIGHTPANDA_BIN` 定位；未安装时正常走 HTTP 档并在 `air doctor` 如实报 `NEED_CONFIG`。
 
-- **`muse-xkit`（MIT）**：可选的 X 免登录索引搜索兜底（`search_x_topic` 链尾 `x_xkit_search`，索引口径非实时，单通道 30 分钟短熔断）与 X 帖子评论分页抓取（`fetch_x_comments` / `x_xkit_comments`，设页数/条数上限并如实标注完整性）。通过 `PATH` 或 `AIR_XKIT_CMD` 定位；默认关闭 Tavily/Exa/Grok 等消耗型腿，`/article/` 长文链接自动标注 `[长文仅预览]`（全文继续走登录态 `x_browser`）。
-- **Lightpanda（AGPL-3.0）**：可选的轻量 JS 渲染中间档（`read_web` → `lightpanda_fetch`，位于 `generic_http` 之后、真浏览器之前）。仅在 HTTP 正文过短或命中 JS 壳特征时升级；严格校验 `200 <= http_status < 400` 与有效正文增量，`--strip-mode clutter` 过短时自动回退全量版再验；掘金（`juejin.cn`）、少数派（`sspai.com`）、B 站（`bilibili.com`）等例外表站点自动跳过中间档（支持 `AIR_LIGHTPANDA_SKIP_HOSTS` 扩展）。通过 `PATH` 或 `AIR_LIGHTPANDA_BIN` 定位；未安装时正常走 HTTP 档并在 `air doctor` 如实报 `NEED_CONFIG`。
+*（X 免登公开索引搜索 `x_public_search` 与 X 帖子分页评论 `x_public_comments` 均已由 A.I.R 纯 Python 原生实现，零外部 CLI 依赖。）*
 
 ## 相关
 

@@ -57,7 +57,7 @@ def test_registry_declares_phase_one_actions():
         "fetch_xhs_comments", "fetch_xhs_creator",
         # v0.4.0（2026-12-16）：视频直达转写路由 + doctor 网关模型存在性校验。
         "fetch_video", "check_distill_model",
-        # v0.4.2（2026-12-21）：X 帖子评论分页抓取（muse-xkit 外部子进程）。
+        # v0.4.4：X 帖子评论分页抓取（原生纯 Python Nitter 实例池轮换，零外部 CLI）。
         "fetch_x_comments",
         # v0.4.3（2026-12-22）：知乎开放平台全网搜索补充通道。
         "search_zhihu_global",

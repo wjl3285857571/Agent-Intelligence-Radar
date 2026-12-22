@@ -216,12 +216,11 @@ When running `air distill <target>` (without `--prepare`) directly in a terminal
 
 ---
 
-## Optional External Subprocess Tiers
+## Optional Lightweight JS-Rendering Tier
 
-A.I.R keeps fragile or copyleft tools strictly outside this repository as optional subprocesses (never vendored or bundled):
+- **Lightpanda (AGPL-3.0)** — optional lightweight headless JS-rendering engine (`read_web` → `lightpanda_fetch`, between `generic_http` and a full browser; external binary only, never bundled). Triggered only when HTTP text is too short or an obvious JS shell; validates `200 <= http_status < 400` and meaningful text gain, falls back from `--strip-mode clutter` to full dump once before giving up, and skips sites in the configurable skip list (default `juejin.cn`, `sspai.com`, `bilibili.com`; extend via `AIR_LIGHTPANDA_SKIP_HOSTS`). Configured via `PATH` or `AIR_LIGHTPANDA_BIN`; when absent, `read_web` stays on HTTP and `air doctor` reports `NEED_CONFIG`.
 
-- **`muse-xkit` (MIT)** — optional guest X search (`x_xkit_search` fallback in `search_x_topic`, index-based / non-realtime, 30-min per-channel cooldown) and paginated X comments (`fetch_x_comments` / `x_xkit_comments` with page/count caps and completeness flags). Configured via `PATH` or `AIR_XKIT_CMD`. Keyed legs (Tavily/Exa/Grok) and media downloads are disabled by default; `/article/` links are marked preview-only.
-- **Lightpanda (AGPL-3.0)** — optional lightweight JS-rendering middle tier (`read_web` → `lightpanda_fetch`, between `generic_http` and a full browser). Triggered only when HTTP text is too short or an obvious JS shell; validates `200 <= http_status < 400` and meaningful text gain, falls back from `--strip-mode clutter` to full dump once before giving up, and skips sites in the configurable skip list (default `juejin.cn`, `sspai.com`, `bilibili.com`; extend via `AIR_LIGHTPANDA_SKIP_HOSTS`). Configured via `PATH` or `AIR_LIGHTPANDA_BIN`; when absent, `read_web` stays on HTTP and `air doctor` reports `NEED_CONFIG`.
+*(Guest X index search `x_public_search` and paginated X comments `x_public_comments` are built natively into A.I.R in pure Python with zero external CLI dependencies.)*
 
 ## Related
 

@@ -2686,6 +2686,13 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 - **知乎开放平台全网搜索（`search_zhihu_global` / `zhihu_global_search`）**：对接 `https://developer.zhihu.com/api/v1/content/global_search`（大写 `Query`/`Count` 封顶 20、秒级 `X-Request-Timestamp` 头、先判业务 `Code` 错误映射、`Data.Items[]` 解析），与站内搜共享 `ZHIHU_OPEN_SECRET`，作为中文全网发现补充通道；离线契约测试通过，真连通待 Secret 到位复验。
 - **蒸馏扩围二期边界裁定（2026-12-22 定）**：LinkedIn 职位页归类为招聘类页面，**不纳入蒸馏扩围二期**（与 BOSS / 猎聘 / 闲鱼保持一致口径）。
 
+### S.8 X 免登索引搜索与评论分页原生重写（2026-12-22，并入 `fix/zhuanlan-routing` / 预计 v0.4.4）
+
+- **移除外部 `muse-xkit` 子进程依赖**：删除 `air/discover/x_xkit.py`、`xkit_status` 探针及全部 `AIR_XKIT_CMD` 依赖，改为 AIR 纯 Python 标准库原生实现（`air/discover/x_public.py`，零外部 CLI、零新 pip 依赖）：
+  - `x_public_search`（挂 `search_x_topic` 链尾、`x_topic_ego` 之后，短熔断 30 分钟）：免登录公开索引聚合（DuckDuckGo HTML / Bing `site:x.com`），保留 `index_only=true` 与 `/article/` 长文 `[长文仅预览]` 标注，可通过 `AIR_X_PUBLIC_SEARCH=0` 关闭；
+  - `x_public_comments`（挂 `fetch_x_comments`，短熔断 30 分钟）：纯 Python Nitter 公共实例池轮换 + HTML 评论解析与 `cursor` 分页（支持 `AIR_X_NITTER_INSTANCES` 自定义实例列表），保留页数/条数上限、根帖去重与 `possibly_incomplete` 诚实标注。
+- **离线契约测试**：`tests/air/test_v4_x_public.py` 全覆盖，替换原 `test_v42_xkit.py`。
+
 
 
 

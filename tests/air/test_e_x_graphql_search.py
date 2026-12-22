@@ -103,7 +103,7 @@ def test_existing_x_chains_keep_their_exact_shape():
     """只做加法：既有 X 通道链一条都没被改动。"""
     registry = load_registry()
     assert [c["id"] for c in registry["actions"]["search_x_topic"]["channels"]] == [
-        "x_topic_ego", "x_xkit_search"
+        "x_topic_ego", "x_public_search"
     ]
     assert [c["id"] for c in registry["actions"]["search_x_timeline"]["channels"]] == ["x_timeline_browser"]
     assert registry["actions"]["check_x_credential"]["channels"][0]["id"] == "x_credential_probe"
