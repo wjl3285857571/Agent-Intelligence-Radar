@@ -162,10 +162,15 @@ def _summary_urls_outside_batch(text, candidates):
 
 
 def _candidate_row(candidate, rank):
+    metrics = candidate.metrics if isinstance(candidate.metrics, dict) else {}
+    sources = list(metrics.get("sources") or ([candidate.source_channel] if candidate.source_channel else []))
     return {"rank": rank, "title": candidate.title, "platform": candidate.platform,
             "author": candidate.author, "url": candidate.url,
             "published_at": candidate.published_at or "",
-            "fetchability": candidate.fetchability}
+            "fetchability": candidate.fetchability,
+            "score": candidate.score,
+            "score_reasons": list(candidate.score_reasons or []),
+            "sources": sources}
 
 
 def run_search(query, *, sources=None, top=10, with_summary=True,
@@ -185,8 +190,11 @@ def run_search(query, *, sources=None, top=10, with_summary=True,
     http_before = http_request_stats()
     discovered = discover_all_candidates(query=query, top=top, sources=sources)
     pool = discovered["candidates"]
-    # 复用管线的选优逻辑：canonical URL 去重 → 关键词命中 → 可抓性 → 互动 → 新鲜度。
+    # 复用管线的选优逻辑并附上可解释质量分数（score + score_reasons + sources）。
     ranked, dropped = select_candidates(list(pool), query, top=max(len(pool), 1))
+    from .ranking import score_candidate
+    for item in ranked:
+        item.score, item.score_reasons = score_candidate(item, query)
     merged_dropped = dict(discovered["quality_dropped"])
     if dropped:
         merged_dropped["selection"] = dict(dropped)

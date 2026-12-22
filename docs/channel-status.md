@@ -2717,6 +2717,19 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 | B 站 | 5 | `https://bilibili.com/video/BV1c3mxBZENZ` | `fetch_video` / `ed_transcript` | `ok`，视频转写 699 字 |
 | X | 5 | `https://x.com/i/status/2072831459925307704` | `fetch_x_post` / `x_vxtwitter` | `ok`，推文正文 42 字 |
 
+### S.10 多源合并去重、可解释质量排序与自动挑帖深读（2026-12-23，`feat/discovery-ranking-autopick`）
+
+- **新增核心模块 `air/ranking.py`**：
+  - `merge_and_dedupe`：跨源 URL 归一去重（忽略 scheme / `www.` / `mobile.` / `twitter→x` / `m.weibo.cn→weibo.com` / UTM 追踪参数），同帖多源合并为一条，保留有序 `sources` 清单、各源最长摘录 `snippet`，并优先保留高可信度原生通道。
+  - `score_candidate`：0–100 分可解释五维打分（`relevance` 0–30、`snippet` 0–20、`freshness` 0–20、`source` 0–20 含多源交叉印证加分、`engagement` 0–10），输出 `score` 与 `score_reasons`（写入 `Candidate`、`air search` 清单、`manifest.json` 及蒸馏归档 frontmatter）。
+  - `pick_and_fetch` & `discover_and_autopick`：`air pipeline --source all --auto-pick` 支持自动挑 top N（默认 3，可配）接力抓全文，默认 `diversity` 策略（每平台至多 `--max-per-platform` 默认 2 条，可选 `score` 纯分数），抓全文失败或小红书 `excerpt_only` 自动顺延下一条并保留摘录（`excerpt_only=True`），不丢弃。
+- **中英双话题真链路实测（2026-12-23，`strategy=diversity`, `max_per_platform=2`, `top=3`）**：
+
+| 话题 | 多源集合 | 合并前 → 合并后（去重） | 挑帖与成功率 | Top 3 实测结果（含分数与理由摘要） |
+|---|---|---|---|---|
+| 中文「人工智能」 | `weibo, douban, xiaohongshu, x` | 16 → 16（0 跨源重复） | `attempted=3`, `fetched_ok=3`（100%） | `#1 [weibo] score=67.0`（`rel+30/fresh+20/src+14`）→ `weibo_detail` 227 字；`#2 [weibo] score=67.0` → `weibo_detail` 236 字；`#3 [douban] score=65.0`（多样性限额自动切豆瓣，`rel+30/snip+20/src+10`）→ `douban_subject_browser` 1063 字 |
+| 英文「AI agent framework」 | `hackernews, arxiv, bluesky, x` | 16 → 16（0 跨源重复） | `attempted=3`, `fetched_ok=3`（100%） | `#1 [bluesky] score=70.0`（`rel+30/fresh+20/src+17`）→ `bsky_post` 167 字；`#2 [bluesky] score=70.0` → `bsky_post` 297 字；`#3 [arxiv] score=61.0`（多样性限额自动切 arXiv，`rel+30/fresh+11/src+17`）→ `arxiv_paper` 1360 字 |
+
 
 
 

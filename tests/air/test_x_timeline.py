@@ -135,6 +135,8 @@ _EXPECTED_DOM_CANDIDATE = {
     "source_channel": "x_timeline_browser",
     "query": "alice",
     "needs_browser": False,
+    "score": None,
+    "score_reasons": None,
 }
 
 

@@ -793,6 +793,33 @@ def fetch_candidate(candidate, *, health=None):
         }, health=health)
         if isinstance(outcome.value, dict) and outcome.value.get("title"):
             title_override = outcome.value["title"]
+    elif candidate.platform == "zhihu":
+        outcome = run_chain("fetch_zhihu", {
+            "zhihu_guest": lambda params: fetch_zhihu(candidate.url, params),
+        }, health=health)
+        parsed = outcome.value if isinstance(outcome.value, dict) else {}
+        parts = []
+        desc = str(parsed.get("description") or "").strip()
+        if desc:
+            parts.append(desc)
+        for ans in (parsed.get("answers") or []):
+            if not isinstance(ans, dict):
+                continue
+            body = str(ans.get("content") or "").strip()
+            if body:
+                author = str(ans.get("author") or "").strip()
+                parts.append(f"[{author}] {body}" if author else body)
+        combined = "\n\n---\n\n".join(parts).strip()
+        if not combined:
+            raise PipelineError("zhihu_content_empty", "EMPTY_RESULT")
+        outcome.value = {
+            **parsed,
+            "text": combined,
+            "text_source": "zhihu_article" if parsed.get("kind") == "article" else "zhihu_answers",
+            "complete": True,
+        }
+        if parsed.get("title"):
+            title_override = parsed["title"]
     else:
         # 抖音没有「通用网页阅读」这条路：详情页是 JS 渲染，纯 HTTP 抓回来的是
         # "Please wait..." 空壳（2026-12-06 实测事故：蒸馏只拿到 14 字）。
@@ -1069,6 +1096,9 @@ def archive_item(output_dir, filename, metadata, body):
             provenance[key] = metadata[key]
     for key in CHUNK_PROVENANCE:
         if key in metadata:
+            provenance[key] = metadata[key]
+    for key in ("pick_score", "pick_reasons", "pick_sources", "excerpt_only"):
+        if key in metadata and metadata[key] is not None:
             provenance[key] = metadata[key]
     front_matter = yaml.safe_dump(provenance, allow_unicode=True, sort_keys=False).strip()
     # 采样模式的归档在正文头部带一行可读说明，读者不看 provenance 也能分辨。
@@ -1383,9 +1413,184 @@ def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None):
     return report
 
 
+def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
+                          strategy="diversity", max_per_platform=2,
+                          output_dir=None, run_id=None,
+                          distill=False, distill_model=None,
+                          distill_depth=DISTILL_DEPTH, fetcher=None):
+    """Multi-source discovery → merge/dedupe + explainable ranking → auto-pick top N fetch.
+
+    Automatically advances to the next candidate on fetch failure, preserves
+    snippets with ``excerpt_only=True`` when full text cannot be fetched, and
+    optionally distills picked full-text items while recording pick scores and
+    reasons in ``manifest.json``.
+    """
+    if not str(query or "").strip():
+        raise ValueError("query is required")
+    if top <= 0:
+        raise ValueError("top must be positive")
+    if distill and distill_model is None:
+        distill_model = resolve_distill_model()
+
+    from .ranking import merge_and_rank, pick_and_fetch
+
+    run_id = run_id or datetime.now().strftime("air-autopick-%Y%m%d-%H%M")
+    run_dir = Path(output_dir or Path("runs") / run_id)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    http_before = http_request_stats()
+
+    discovered = discover_all_candidates(
+        query=query, top=max(per_source_top, top), sources=sources,
+    )
+    ranked_bundle = merge_and_rank(discovered["candidates"], query)
+    ranked_candidates = ranked_bundle["candidates"]
+    pick_result = pick_and_fetch(
+        ranked_candidates,
+        top=top,
+        strategy=strategy,
+        max_per_platform=max_per_platform,
+        fetcher=fetcher,
+    )
+
+    all_duplicates = list(discovered["duplicates"]) + list(ranked_bundle["duplicates"])
+    archived = []
+    fetches = []
+    ed_count = 0
+
+    for idx, item in enumerate(pick_result["picked"], 1):
+        fetches.append({
+            "url": item["url"],
+            "platform": item["platform"],
+            "channel": item["fetch_channel"],
+            "complete": item["complete"],
+            "text_chars": item["text_chars"],
+            "score": item["score"],
+            "score_reasons": item["score_reasons"],
+            "sources": item["sources"],
+            "excerpt_only": False,
+        })
+        if distill:
+            title = item["title"]
+            title_state = {"patched": False}
+            body, distill_provenance = _distill_document(
+                item["text"], run_dir=run_dir, run_id=run_id, title=title,
+                model=distill_model, depth=distill_depth,
+                on_subprocess=lambda: None,
+                on_title_patched=lambda value: title_state.__setitem__("patched", value),
+            )
+            ed_count += 1
+            chunk_provenance = {key: distill_provenance[key]
+                                for key in CHUNK_PROVENANCE if key in distill_provenance}
+            metadata = {
+                "run_id": run_id, "query": query, "source": item["platform"],
+                "discovered_channel": item["source_channel"],
+                "fetch_channel": item["fetch_channel"],
+                "url": item["url"], "fetched_at": item["fetched_at"],
+                "distill_model": distill_model,
+                "distilled_at": datetime.now(timezone.utc).isoformat(),
+                "distill_depth": distill_depth,
+                "distill_sampled": is_sampled_depth(distill_depth),
+                "complete": item["complete"], "pipeline_version": PIPELINE_VERSION,
+                "content_chars": item["text_chars"],
+                "distill_input_chars": distill_provenance["distill_input_chars"],
+                "truncated_for_distill": distill_provenance["truncated_for_distill"],
+                "title_source": "candidate_title" if title_state["patched"] else "ed_generated",
+                "title_patched": title_state["patched"],
+                "pick_score": item["score"],
+                "pick_reasons": item["score_reasons"],
+                "pick_sources": item["sources"],
+                "excerpt_only": False,
+                **chunk_provenance,
+            }
+            slug = re.sub(r"[^a-z0-9]+", "-", title.casefold()).strip("-")[:60] or "item"
+            path = archive_item(run_dir, f"{idx:02d}-{item['platform']}-{slug}.md", metadata, body)
+            archived.append(path.name)
+
+    report = {
+        "run_id": run_id,
+        "source": "all" if not sources else ",".join(sources),
+        "query": query,
+        "pipeline_version": PIPELINE_VERSION,
+        "merge_stats": {
+            "raw_candidates": ranked_bundle["raw_count"] + len(discovered["duplicates"]),
+            "merged_candidates": ranked_bundle["merged_count"],
+            "duplicates_merged": len(all_duplicates),
+        },
+        "quality_dropped": {**discovered["quality_dropped"], **ranked_bundle["dropped"]},
+        "selected": len(ranked_candidates),
+        "selected_candidates": [
+            {
+                "platform": cand.platform,
+                "url": cand.url,
+                "title": cand.title,
+                "canonical_url": cand.canonical_url,
+                "fetchability": cand.fetchability,
+                "source_channel": cand.source_channel,
+                "sources": list((cand.metrics or {}).get("sources") or [cand.source_channel]),
+                "score": cand.score,
+                "score_reasons": list(cand.score_reasons or []),
+            }
+            for cand in ranked_candidates
+        ],
+        "auto_pick": {
+            "stats": pick_result["stats"],
+            "picked": [
+                {k: v for k, v in item.items() if k != "text"}
+                for item in pick_result["picked"]
+            ],
+            "excerpt_fallbacks": [
+                {k: v for k, v in item.items() if k != "text"}
+                for item in pick_result["excerpt_fallbacks"]
+            ],
+        },
+        "duplicates": all_duplicates,
+        "archived": archived,
+        "fetches": fetches,
+        "candidate_failures": [
+            {
+                "url": fb["url"],
+                "platform": fb["platform"],
+                "error_class": fb["fetch_error_class"],
+                "detail": fb["fetch_error_detail"],
+                "excerpt_only": True,
+                "score": fb["score"],
+                "score_reasons": fb["score_reasons"],
+            }
+            for fb in pick_result["excerpt_fallbacks"]
+        ],
+        "errors": discovered["errors"],
+        "counters": {
+            **discovered["counters"],
+            "fetch_channel_attempts": {},
+            "ed_subprocesses": ed_count,
+        },
+        "platforms": discovered["platforms"],
+    }
+    report["counters"]["http_requests"] = http_request_delta(http_before)
+    report["counters"]["http_requests_scope"] = HTTP_REQUEST_SCOPE
+    _write_manifest(run_dir, report)
+    report["manifest"] = str(run_dir / "manifest.json")
+    return report
+
+
 def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id=None,
-                 distill_model=None, distill_depth=DISTILL_DEPTH):
+                 distill_model=None, distill_depth=DISTILL_DEPTH,
+                 auto_pick=False, pick_strategy="diversity", max_per_platform=2,
+                 sources=None, distill=False):
     """Run discovery, quality gate, selection, registered fetch, ed, and archive."""
+    if source == "all" and auto_pick:
+        return discover_and_autopick(
+            query=query,
+            sources=sources,
+            top=top,
+            strategy=pick_strategy,
+            max_per_platform=max_per_platform,
+            output_dir=output_dir,
+            run_id=run_id,
+            distill=distill,
+            distill_model=distill_model,
+            distill_depth=distill_depth,
+        )
     if source == "all":
         # 纯发现轮不蒸馏：不该在干净环境里逼人先配模型/钥匙。
         return _discover_all(query=query, url=url, top=top, output_dir=output_dir, run_id=run_id)
@@ -1427,11 +1632,16 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             YOUTUBE_MAX_CANDIDATES if source == "youtube" else top)
         for key, value in selected_dropped.items():
             report["quality_dropped"][key] = report["quality_dropped"].get(key, 0) + value
+        from .ranking import score_candidate
+        for cand in selected:
+            cand.score, cand.score_reasons = score_candidate(cand, query or url or "")
         report["selected"] = len(selected)
         report["selected_candidates"] = [
             {"url": candidate.url, "title": candidate.title,
              "canonical_url": candidate.canonical_url,
-             "fetchability": candidate.fetchability}
+             "fetchability": candidate.fetchability,
+             "score": candidate.score,
+             "score_reasons": list(candidate.score_reasons or [])}
             for candidate in selected
         ]
     except Exception as exc:
@@ -1502,6 +1712,8 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
                 "truncated_for_distill": distill_provenance["truncated_for_distill"],
                 "title_source": "candidate_title" if title_patched else "ed_generated",
                 "title_patched": title_patched,
+                "pick_score": candidate.score,
+                "pick_reasons": list(candidate.score_reasons or []),
                 **provenance,
                 **chunk_provenance,
             }

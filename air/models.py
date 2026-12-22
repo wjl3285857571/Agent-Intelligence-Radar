@@ -47,3 +47,5 @@ class Candidate:
     discovered_at: str
     query: str
     needs_browser: bool = False
+    score: float | None = None
+    score_reasons: list[str] | None = None

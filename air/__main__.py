@@ -123,6 +123,21 @@ def build_parser():
     pipeline_parser.add_argument("--query")
     pipeline_parser.add_argument("--url")
     pipeline_parser.add_argument("--top", type=int, default=1)
+    pipeline_parser.add_argument(
+        "--auto-pick", action="store_true",
+        help="多源合并打分后自动挑 top N（默认 3）接力抓全文，失败自动顺延")
+    pipeline_parser.add_argument(
+        "--pick-strategy", choices=("diversity", "score"), default="diversity",
+        help="自动挑帖策略：diversity（默认，每平台至多 --max-per-platform 条）或 score（纯分数）")
+    pipeline_parser.add_argument(
+        "--max-per-platform", type=int, default=2,
+        help="diversity 策略下每个平台至多挑几条（默认 2）")
+    pipeline_parser.add_argument(
+        "--sources", default=None,
+        help="配合 --source all --auto-pick 指定逗号分隔的多源平台列表")
+    pipeline_parser.add_argument(
+        "--distill", action="store_true",
+        help="配合 --auto-pick 对抓到的全文做蒸馏归档（默认只抓全文并写 manifest）")
     pipeline_parser.add_argument("--output-dir")
     pipeline_parser.add_argument("--run-id")
     pipeline_parser.add_argument(
@@ -212,9 +227,19 @@ def main():
         # distill 没有对应形态，硬转发会悄悄改变行为。
         print(DEPRECATED_PIPELINE_NOTE, file=sys.stderr)
         try:
+            pick_sources = (
+                [s.strip() for s in args.sources.split(",") if s.strip()]
+                if args.sources else None
+            )
+            effective_top = 3 if (args.auto_pick and args.top == 1) else args.top
             report = run_pipeline(source=args.source, query=args.query, url=args.url,
-                                  top=args.top, output_dir=args.output_dir, run_id=args.run_id,
-                                  distill_model=args.model)
+                                  top=effective_top, output_dir=args.output_dir, run_id=args.run_id,
+                                  distill_model=args.model,
+                                  auto_pick=args.auto_pick,
+                                  pick_strategy=args.pick_strategy,
+                                  max_per_platform=args.max_per_platform,
+                                  sources=pick_sources,
+                                  distill=args.distill)
             print(redact_text(render_pipeline(report)) if args.json else
                   f"run_id={report['run_id']} selected={report['selected']} archived={len(report['archived'])} errors={len(report['errors'])}")
             if report["errors"]:
