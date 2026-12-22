@@ -281,7 +281,7 @@ def test_search_xhs_channel_untouched():
 
     action = load_registry()["actions"]["search_xhs"]
     assert action["kind"] == "discover"
-    assert [channel["id"] for channel in action["channels"]] == ["xhs_browser"]
+    assert [channel["id"] for channel in action["channels"]] == ["xhs_browser", "keenable_search"]
     params = action["channels"][0]["params"]
     assert params["command_env"] == "AIR_BROWSER_CMD_XHS"
     assert params["login_platform"] == "xiaohongshu"

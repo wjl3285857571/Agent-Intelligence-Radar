@@ -29,3 +29,13 @@ def isolate_air_distill_config(monkeypatch, tmp_path):
     """
     monkeypatch.setenv("AIR_CONFIG", str(tmp_path / "air-config-absent.toml"))
     monkeypatch.setenv("AIR_DISTILL_MODEL", "test/fixture-model")
+
+
+@pytest.fixture(autouse=True)
+def isolate_keenable_and_tavily(monkeypatch):
+    """Keep offline tests hermetic: disable live Keenable fallback and strip
+    parent-shell Keenable/Tavily keys unless a test explicitly enables them."""
+    monkeypatch.setenv("AIR_KEENABLE_SEARCH", "0")
+    for var in ("KEENABLE_API_KEY", "KEENABLE_API_KEY_2",
+                "TAVILY_API_KEY", "TAVILY_API_KEY_2"):
+        monkeypatch.delenv(var, raising=False)

@@ -69,9 +69,9 @@ def test_registry_adds_zhihu_guest_channel_and_keeps_siblings():
                         "min_interval_ms": 5000, "max_answers": 10}},
         ],
     }
-    # Registry only grows: search_weibo now puts weibo_visitor_http ahead of weibo_guest.
+    # Registry only grows: search_weibo puts weibo_visitor_http ahead of weibo_guest, with keenable_search at tail.
     assert [c["id"] for c in registry["actions"]["search_weibo"]["channels"]] == \
-        ["weibo_visitor_http", "weibo_guest"]
+        ["weibo_visitor_http", "weibo_guest", "keenable_search"]
     # B7 之后 V2EX 的通道顺序是「直连主路 → 代理兜底」。
     assert [c["id"] for c in registry["actions"]["fetch_v2ex"]["channels"]] == \
         ["v2ex_direct", "v2ex_proxy"]

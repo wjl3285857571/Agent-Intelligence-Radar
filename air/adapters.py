@@ -1018,31 +1018,33 @@ def weibo_visitor(timeout, channel):
 
 
 def zhihu_open_api(timeout, channel):
-    """知乎开放平台探针（依赖 ZHIHU_OPEN_SECRET；缺失时由 doctor 报 missing_credential）。"""
-    from .discover.zhihu_open import ZhihuOpenError, search_zhihu_open
+    """知乎开放平台探针（零额度配置检查：只验 ZHIHU_OPEN_SECRET 存在，不发真搜索烧额度）。"""
+    del timeout, channel
+    from .config import resolve_credential
 
-    params = dict(channel.get("params", {}))
-    params["timeout_s"] = min(float(params.get("timeout_s", 15)), timeout or 10)
-    params["limit"] = 1
-    try:
-        rows = search_zhihu_open("Python", params)
-    except ZhihuOpenError as exc:
-        raise ProbeError(str(exc), exc.error_class) from exc
-    return True, f"Zhihu Open API returned {len(rows)} result(s) (max 10/query, non-paginated)"
+    if not resolve_credential("ZHIHU_OPEN_SECRET"):
+        raise ProbeError("ZHIHU_OPEN_SECRET missing", "NEED_CREDENTIAL")
+    return True, "ZHIHU_OPEN_SECRET configured (zero-quota check; live search skipped to preserve quota)"
 
 
 def zhihu_global_search(timeout, channel):
-    """知乎开放平台全网搜索探针（依赖 ZHIHU_OPEN_SECRET；缺失时由 doctor 报 missing_credential）。"""
-    from .discover.zhihu_open import ZhihuOpenError, search_zhihu_global
+    """知乎开放平台全网搜索探针（零额度配置检查：只验 ZHIHU_OPEN_SECRET 存在，不发真搜索烧额度）。"""
+    del timeout, channel
+    from .config import resolve_credential
 
-    params = dict(channel.get("params", {}))
-    params["timeout_s"] = min(float(params.get("timeout_s", 15)), timeout or 10)
-    params["limit"] = 1
+    if not resolve_credential("ZHIHU_OPEN_SECRET"):
+        raise ProbeError("ZHIHU_OPEN_SECRET missing", "NEED_CREDENTIAL")
+    return True, "ZHIHU_OPEN_SECRET configured (zero-quota check; live global_search skipped to preserve quota)"
+
+
+def keenable_search(timeout, channel):
+    """Keenable 发现层探针（零额度配置/免 Key 公共池就绪检查，不发真搜索烧额度）。"""
+    from .discover.keenable import KeenableError, probe_keenable_search
+
     try:
-        rows = search_zhihu_global("Python", params)
-    except ZhihuOpenError as exc:
+        return probe_keenable_search(timeout, channel)
+    except KeenableError as exc:
         raise ProbeError(str(exc), exc.error_class) from exc
-    return True, f"Zhihu Global Search API returned {len(rows)} result(s) (max 20/query, non-paginated)"
 
 
 def lightpanda_fetch(timeout, channel):
@@ -1120,6 +1122,7 @@ PROBES = {
     "weibo_visitor": weibo_visitor,
     "zhihu_open_api": zhihu_open_api,
     "zhihu_global_search": zhihu_global_search,
+    "keenable_search": keenable_search,
     "x_public_search": x_public_search,
     "x_public_comments": x_public_comments,
     "lightpanda_fetch": lightpanda_fetch,

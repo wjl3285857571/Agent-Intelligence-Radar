@@ -187,6 +187,9 @@ def search_account(spec, query, params=None):
 
 
 def _candidate(row, spec, query, source_channel=None):
+    if source_channel == "keenable_search":
+        from .keenable import keenable_row_to_candidate
+        return keenable_row_to_candidate(row, spec.platform, query)
     url = str(row.get("url") or "").strip()
     metrics = row.get("metrics")
     return Candidate(
@@ -214,6 +217,9 @@ def _search_callables(spec, query):
     elif spec.platform == "zhihu":
         from .zhihu_open import CHANNEL_ID as ZHIHU_OPEN_CHANNEL, search_zhihu_open
         mapping[ZHIHU_OPEN_CHANNEL] = lambda params: search_zhihu_open(query, params)
+        from .keenable import CHANNEL_ID as KEENABLE_CHANNEL_ID, keenable_enabled, search_keenable
+        if keenable_enabled():
+            mapping[KEENABLE_CHANNEL_ID] = lambda params: search_keenable("zhihu", query, params)
     return mapping
 
 
@@ -228,7 +234,13 @@ def discover_account_search(platform, query, limit=5, *, health=None,
     require_query_and_limit(query, limit, required="query must be non-empty",
                             strip=True, limit_first=True)
     try:
-        outcome = run_chain(spec.action, _search_callables(spec, query), health=health)
+        callables = _search_callables(spec, query)
+        channel_ids = None
+        if spec.platform == "zhihu":
+            from .keenable import keenable_enabled
+            if not keenable_enabled():
+                channel_ids = list(callables.keys())
+        outcome = run_chain(spec.action, callables, health=health, channel_ids=channel_ids)
     except AllChannelsFailed as exc:
         # 未登录 / 没配置桥的 detail（缺什么 / 在哪登录 / 该设哪个变量）挂在 attempt
         # 上，而 AllChannelsFailed 的消息只有「N errors」。这里原样把它抛出来，

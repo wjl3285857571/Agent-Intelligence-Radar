@@ -357,7 +357,7 @@ def test_registry_adds_the_x_topic_channel_without_touching_other_actions():
     }
     assert [c["id"] for c in spec["channels"]] == ["x_topic_ego", "x_public_search"]
     # Every pre-existing action keeps its exact shape.
-    assert [c["id"] for c in registry["actions"]["search_douyin"]["channels"]] == ["douyin_ego", "douyin_browser"]
+    assert [c["id"] for c in registry["actions"]["search_douyin"]["channels"]] == ["douyin_ego", "douyin_browser", "keenable_search"]
     assert [c["id"] for c in registry["actions"]["search_x_timeline"]["channels"]] == ["x_timeline_browser"]
     assert "search_x_topic" in registry["actions"]
 

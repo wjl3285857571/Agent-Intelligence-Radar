@@ -23,16 +23,24 @@ SPEC = {
              "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN_BROWSER",
                         "fallback_command_env": "AIR_BROWSER_CMD_DOUYIN",
                         "min_interval_ms": 5000, "login_platform": "douyin"}},
+            {"id": "keenable_search", "probe": "keenable_search",
+             "cooldown_hours": 0.5,
+             "params": {"platform": "douyin", "max_results": 10, "timeout_s": 15}},
         ],
     },
     "search_xhs": {
         "platform": "xiaohongshu",
         "kind": "discover",
-        "channels": [{"id": "xhs_browser", "probe": "browser_login",
-                      "params": {"command_env": "AIR_BROWSER_CMD_XHS",
-                                 "fallback_command_env": "AIR_BROWSER_CMD",
-                                 "min_interval_ms": 5000,
-                                 "login_platform": "xiaohongshu"}}],
+        "channels": [
+            {"id": "xhs_browser", "probe": "browser_login",
+             "params": {"command_env": "AIR_BROWSER_CMD_XHS",
+                        "fallback_command_env": "AIR_BROWSER_CMD",
+                        "min_interval_ms": 5000,
+                        "login_platform": "xiaohongshu"}},
+            {"id": "keenable_search", "probe": "keenable_search",
+             "cooldown_hours": 0.5,
+             "params": {"platform": "xiaohongshu", "max_results": 10, "timeout_s": 15}},
+        ],
     },
 }
 
@@ -209,13 +217,17 @@ def test_doctor_reports_need_config_when_no_bridge_is_configured(monkeypatch, tm
     rows = doctor(action="search_douyin", health=HealthStore(tmp_path / "health.json"))
     assert [(row["channel_id"], row["status"], row["error_class"]) for row in rows] == [
         ("douyin_ego", "failed", "NEED_CONFIG"),
-        ("douyin_browser", "failed", "NEED_CONFIG")]
+        ("douyin_browser", "failed", "NEED_CONFIG"),
+        ("keenable_search", "failed", "NEED_CONFIG"),
+    ]
     rows = doctor(action="search_xhs", health=HealthStore(tmp_path / "health.json"))
-    assert len(rows) == 1
+    assert len(rows) == 2
     assert rows[0]["action"] == "search_xhs"
     assert rows[0]["channel_id"] == "xhs_browser"
     assert rows[0]["status"] == "failed"
     assert rows[0]["error_class"] == "NEED_CONFIG"
+    assert rows[1]["channel_id"] == "keenable_search"
+    assert rows[1]["error_class"] == "NEED_CONFIG"
 
 
 @pytest.mark.parametrize("platform,discover_ref,action,channel_id", CASES)

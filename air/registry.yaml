@@ -176,6 +176,10 @@ actions:
           min_interval_ms: 1000
           max_per_minute: 20
           cookie_ttl_seconds: 1800
+      - id: keenable_search
+        probe: keenable_search
+        cooldown_hours: 0.5
+        params: {platform: bilibili, max_results: 10, timeout_s: 15}
   fetch_feed:
     platform: rss
     kind: fetch
@@ -222,6 +226,10 @@ actions:
       - id: douyin_browser
         probe: browser_login
         params: {command_env: AIR_BROWSER_CMD_DOUYIN_BROWSER, fallback_command_env: AIR_BROWSER_CMD_DOUYIN, min_interval_ms: 5000, login_platform: douyin}
+      - id: keenable_search
+        probe: keenable_search
+        cooldown_hours: 0.5
+        params: {platform: douyin, max_results: 10, timeout_s: 15}
   fetch_douyin_detail:
     platform: douyin
     kind: fetch
@@ -325,6 +333,10 @@ actions:
       - id: xhs_browser
         probe: browser_login
         params: {command_env: AIR_BROWSER_CMD_XHS, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, login_platform: xiaohongshu}
+      - id: keenable_search
+        probe: keenable_search
+        cooldown_hours: 0.5
+        params: {platform: xiaohongshu, max_results: 10, timeout_s: 15}
   search_weibo:
     platform: weibo
     kind: discover
@@ -346,6 +358,10 @@ actions:
       - id: weibo_guest
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_WEIBO_GUEST, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 5000, max_pages: 2}
+      - id: keenable_search
+        probe: keenable_search
+        cooldown_hours: 0.5
+        params: {platform: weibo, max_results: 10, timeout_s: 15}
   search_github:
     platform: github
     kind: discover
@@ -510,6 +526,10 @@ actions:
       - id: zhihu_search
         probe: bridge_command
         params: {command_env: AIR_BROWSER_CMD_ZHIHU_SEARCH, min_interval_ms: 5000, timeout_s: 60}
+      - id: keenable_search
+        probe: keenable_search
+        cooldown_hours: 0.5
+        params: {platform: zhihu, max_results: 10, timeout_s: 15}
   search_zhihu_global:
     platform: zhihu
     kind: discover
@@ -856,6 +876,10 @@ actions:
       - id: douban_search_browser
         probe: douban_search
         params: {command_env: AIR_BROWSER_CMD_DOUBAN_SEARCH, fallback_command_env: AIR_BROWSER_CMD, min_interval_ms: 6000, timeout_s: 90}
+      - id: keenable_search
+        probe: keenable_search
+        cooldown_hours: 0.5
+        params: {platform: douban, max_results: 10, timeout_s: 15}
   fetch_douban_subject:
     platform: douban
     kind: fetch
@@ -975,6 +999,10 @@ actions:
       - id: tieba_search
         probe: tieba_search
         params: {min_interval_ms: 3000, timeout_s: 30}
+      - id: keenable_search
+        probe: keenable_search
+        cooldown_hours: 0.5
+        params: {platform: tieba, max_results: 10, timeout_s: 15}
   fetch_tieba_post:
     platform: tieba
     kind: fetch

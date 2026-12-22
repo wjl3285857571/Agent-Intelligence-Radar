@@ -197,11 +197,22 @@ def _search(params, query):
 
 def search_bilibili(query, limit=5, *, health=None):
     require_query_and_limit(query, limit)
-    outcome = run_chain("search_bilibili", {"bilibili_search": lambda params: _search(params, query)}, health=health)
-    relevant = filter_relevant_rows(query, outcome.value)
-    if not relevant:
-        raise BilibiliError(f"No relevant Bilibili results for {query}", "EMPTY_RESULT")
-    candidates = [_candidate(row, query) for row in relevant if row.get("bvid")]
+    from .keenable import (CHANNEL_ID as KEENABLE_CHANNEL_ID, keenable_enabled,
+                           keenable_row_to_candidate, search_keenable)
+    callables = {"bilibili_search": lambda params: _search(params, query)}
+    channel_ids = ["bilibili_search"]
+    if keenable_enabled():
+        callables[KEENABLE_CHANNEL_ID] = lambda params: search_keenable("bilibili", query, params, limit=limit)
+        channel_ids = None
+    outcome = run_chain("search_bilibili", callables, health=health, channel_ids=channel_ids)
+    if outcome.used_channel == KEENABLE_CHANNEL_ID:
+        candidates = [keenable_row_to_candidate(row, "bilibili", query)
+                      for row in outcome.value if isinstance(row, dict)]
+    else:
+        relevant = filter_relevant_rows(query, outcome.value)
+        if not relevant:
+            raise BilibiliError(f"No relevant Bilibili results for {query}", "EMPTY_RESULT")
+        candidates = [_candidate(row, query) for row in relevant if row.get("bvid")]
     kept, dropped = filter_candidates(candidates)
     if not kept:
         raise BilibiliError(f"No valid Bilibili results for {query}", "EMPTY_RESULT")

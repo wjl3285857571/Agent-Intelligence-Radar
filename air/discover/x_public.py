@@ -13,8 +13,10 @@ Pure Python standard-library implementation (zero external CLI dependencies):
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,6 +24,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..common import PlatformError, normalize_datetime
+from ..config import resolve_credential_pool
 from ..errors import ErrorClass
 
 CHANNEL_SEARCH = "x_public_search"
@@ -30,6 +33,11 @@ ACTION_COMMENTS = "fetch_x_comments"
 
 PUBLIC_SEARCH_ENV = "AIR_X_PUBLIC_SEARCH"
 NITTER_INSTANCES_ENV = "AIR_X_NITTER_INSTANCES"
+TAVILY_ENDPOINT = "https://api.tavily.com/search"
+DEFAULT_SEARCH_ENGINES: tuple[str, ...] = ("tavily", "keenable", "duckduckgo", "bing")
+
+_tavily_rr_lock = threading.Lock()
+_tavily_rr_index = 0
 
 DEFAULT_NITTER_INSTANCES: tuple[str, ...] = (
     "https://xcancel.com",
@@ -292,20 +300,207 @@ def _rank_error(errors: list[XPublicError]) -> XPublicError:
     return min(errors, key=lambda exc: priority.get(exc.error_class, 9))
 
 
+def _http_post_json(
+    url: str,
+    body: dict[str, Any],
+    *,
+    timeout: float = 15.0,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Perform a JSON POST and return ``(status_code, decoded_json)``."""
+    req_headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": _USER_AGENT,
+    }
+    if headers:
+        req_headers.update(headers)
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = int(getattr(resp, "status", 200) or 200)
+            raw = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        code = int(getattr(exc, "code", 0) or 0)
+        if code == 429:
+            raise XPublicError(f"http_429_rate_limited ({url})", ErrorClass.RATE_LIMITED) from exc
+        if code in (401, 402):
+            raise XPublicError(f"http_{code}_credential ({url})", ErrorClass.NEED_CREDENTIAL) from exc
+        if code == 403:
+            raise XPublicError(f"http_403_blocked ({url})", ErrorClass.PLATFORM_BLOCKED) from exc
+        raise XPublicError(f"http_{code}_error ({url})", ErrorClass.UPSTREAM_BROKEN) from exc
+    except TimeoutError as exc:
+        raise XPublicError(f"http_timeout ({url})", ErrorClass.TIMEOUT) from exc
+    except urllib.error.URLError as exc:
+        reason = str(getattr(exc, "reason", exc))
+        low = reason.lower()
+        err_cls = ErrorClass.TIMEOUT if "timed out" in low or "timeout" in low else ErrorClass.UPSTREAM_BROKEN
+        raise XPublicError(f"http_url_error: {reason[:160]}", err_cls) from exc
+    except OSError as exc:
+        raise XPublicError(f"http_os_error: {str(exc)[:160]}", ErrorClass.UPSTREAM_BROKEN) from exc
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise XPublicError(f"http_invalid_json ({url})", ErrorClass.UPSTREAM_BROKEN) from exc
+    if not isinstance(payload, dict):
+        raise XPublicError(f"http_invalid_payload ({url})", ErrorClass.UPSTREAM_BROKEN)
+    return status, payload
+
+
+def _ordered_tavily_keys() -> list[str]:
+    global _tavily_rr_index
+    keys = resolve_credential_pool("TAVILY_API_KEY", "TAVILY_API_KEY_2")
+    if len(keys) <= 1:
+        return keys
+    with _tavily_rr_lock:
+        start = _tavily_rr_index % len(keys)
+        _tavily_rr_index += 1
+    return keys[start:] + keys[:start]
+
+
+def _normalize_x_result_item(
+    *,
+    url: str,
+    title: str,
+    snippet: str,
+    engine: str,
+    published_at: Any = None,
+) -> dict[str, Any] | None:
+    status_m = _STATUS_URL_RE.search(url or "")
+    article_m = _ARTICLE_URL_RE.search(url or "")
+    if status_m:
+        handle = status_m.group(1)
+        tid = status_m.group(2)
+        canonical_url = f"https://x.com/{handle}/status/{tid}"
+    elif article_m:
+        canonical_url = article_m.group(0)
+        parts = urllib.parse.urlsplit(canonical_url).path.strip("/").split("/")
+        handle = parts[0] if parts and parts[0].lower() != "i" else ""
+        tid = parts[-1] if parts and parts[-1].isdigit() else ""
+    else:
+        return None
+
+    text = (snippet or title or canonical_url).strip()
+    article_url = _has_article_link(canonical_url, f"{title} {text}")
+    is_article_preview = bool(article_url)
+    metrics: dict[str, Any] = {}
+    if is_article_preview:
+        metrics["article_preview_only"] = True
+
+    return {
+        "id": tid,
+        "url": canonical_url,
+        "author": f"@{handle}" if handle else "",
+        "text": text,
+        "published_at": normalize_datetime(published_at, "auto") if published_at else None,
+        "metrics": metrics or None,
+        "engine": engine,
+        "index_only": True,
+        "freshness": "index",
+        "article_preview_only": is_article_preview,
+        "article_url": article_url,
+        "preview_note": (
+            "X 长文仅预览，完整全文请走登录态 x_browser 通道"
+            if is_article_preview
+            else ""
+        ),
+    }
+
+
+def _search_tavily_leg(query: str, *, limit: int, timeout_s: float) -> list[dict[str, Any]]:
+    """Primary X index leg backed by Tavily Search API (dual-key rotation; skipped if unconfigured)."""
+    keys = _ordered_tavily_keys()
+    if not keys:
+        return []
+    errors: list[XPublicError] = []
+    for key in keys:
+        try:
+            _status, payload = _http_post_json(
+                TAVILY_ENDPOINT,
+                {
+                    "api_key": key,
+                    "query": query,
+                    "include_domains": ["x.com", "twitter.com"],
+                    "max_results": limit,
+                    "search_depth": "basic",
+                },
+                timeout=timeout_s,
+            )
+        except XPublicError as exc:
+            errors.append(exc)
+            continue
+        raw_results = payload.get("results")
+        if not isinstance(raw_results, list):
+            continue
+        rows: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in raw_results:
+            if not isinstance(item, dict):
+                continue
+            row = _normalize_x_result_item(
+                url=str(item.get("url") or ""),
+                title=str(item.get("title") or ""),
+                snippet=str(item.get("content") or ""),
+                engine="tavily",
+                published_at=item.get("published_date"),
+            )
+            if row and row["url"] not in seen:
+                seen.add(row["url"])
+                rows.append(row)
+                if len(rows) >= limit:
+                    break
+        if rows:
+            return rows
+    if errors:
+        raise _rank_error(errors)
+    return []
+
+
+def _search_keenable_leg(query: str, *, limit: int, timeout_s: float) -> list[dict[str, Any]]:
+    """Second X index leg backed by AIR's native Keenable discovery channel."""
+    from .keenable import KeenableError, keenable_enabled, search_keenable
+
+    if not keenable_enabled():
+        return []
+    try:
+        raw_rows = search_keenable("x", query, {"timeout_s": timeout_s, "max_results": limit}, limit=limit)
+    except KeenableError as exc:
+        if exc.error_class == ErrorClass.EMPTY_RESULT.value:
+            return []
+        raise XPublicError(str(exc), exc.error_class) from exc
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw_rows:
+        row = _normalize_x_result_item(
+            url=str(item.get("url") or ""),
+            title=str(item.get("title") or ""),
+            snippet=str(item.get("snippet") or item.get("text") or ""),
+            engine="keenable",
+            published_at=item.get("published_at"),
+        )
+        if row and row["url"] not in seen:
+            seen.add(row["url"])
+            rows.append(row)
+            if len(rows) >= limit:
+                break
+    return rows
+
+
 def search_x_public(
     query: str,
     params: dict[str, Any] | None = None,
     *,
     limit: int = 10,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Run guest index-based X search across public search engines."""
+    """Run guest index-based X search: Tavily → Keenable → DuckDuckGo → Bing (no Exa)."""
     params = dict(params or {})
     if not public_search_enabled(params):
         raise XPublicError("x_public_search_disabled", ErrorClass.NEED_CONFIG)
 
     count = max(1, min(int(params.get("count") or limit or 10), 50))
     timeout_s = float(params.get("timeout_s", 20))
-    engines = tuple(params.get("engines") or ("duckduckgo", "bing"))
+    engines = tuple(params.get("engines") or DEFAULT_SEARCH_ENGINES)
 
     collected: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
@@ -313,16 +508,22 @@ def search_x_public(
     errors: list[XPublicError] = []
 
     for engine in engines:
+        eng = str(engine).strip().lower()
         try:
-            url = _search_engine_url(str(engine), query)
-            _status, page_html = _http_get(url, timeout=timeout_s)
-            rows = _extract_x_rows_from_search_html(page_html, engine=str(engine), limit=count)
+            if eng == "tavily":
+                rows = _search_tavily_leg(query, limit=count, timeout_s=timeout_s)
+            elif eng == "keenable":
+                rows = _search_keenable_leg(query, limit=count, timeout_s=timeout_s)
+            else:
+                url = _search_engine_url(eng, query)
+                _status, page_html = _http_get(url, timeout=timeout_s)
+                rows = _extract_x_rows_from_search_html(page_html, engine=eng, limit=count)
         except XPublicError as exc:
             errors.append(exc)
             continue
 
         if rows:
-            used_engines.append(str(engine))
+            used_engines.append(eng)
             for row in rows:
                 if row["url"] in seen_urls:
                     continue
@@ -548,24 +749,22 @@ def fetch_x_comments(
 
 
 def probe_x_public_search(timeout: float, channel: dict[str, Any]) -> tuple[bool, str]:
-    """Doctor probe for ``x_public_search`` (native public index reachability)."""
+    """Doctor probe for ``x_public_search`` (zero-quota leg readiness check)."""
+    del timeout
     params = dict(channel.get("params") or {})
     if not public_search_enabled(params):
         raise XPublicError("x_public_search_disabled (AIR_X_PUBLIC_SEARCH=0)", ErrorClass.NEED_CONFIG)
-    engines = tuple(params.get("engines") or ("duckduckgo", "bing"))
-    errors: list[XPublicError] = []
-    for engine in engines:
-        try:
-            url = _search_engine_url(str(engine), "openai")
-            status, body = _http_get(url, timeout=min(float(timeout), 15.0))
-            if 200 <= status < 400 and len(body) > 200:
-                return True, f"x_public_search ok (index-only/non-realtime; engine={engine})"
-        except XPublicError as exc:
-            errors.append(exc)
-            continue
-    if errors:
-        raise _rank_error(errors)
-    raise XPublicError("x_public_search_probe_empty", ErrorClass.UPSTREAM_BROKEN)
+    from .keenable import keenable_enabled, resolve_keenable_keys
+
+    legs: list[str] = []
+    tavily_keys = resolve_credential_pool("TAVILY_API_KEY", "TAVILY_API_KEY_2")
+    if tavily_keys:
+        legs.append(f"tavily(keys={len(tavily_keys)})")
+    if keenable_enabled():
+        k_keys = resolve_keenable_keys()
+        legs.append(f"keenable({'keys=' + str(len(k_keys)) if k_keys else 'public'})")
+    legs.extend(("duckduckgo", "bing"))
+    return True, f"x_public_search ok (index-only/non-realtime; zero-quota check; legs={','.join(legs)})"
 
 
 def probe_x_public_comments(timeout: float, channel: dict[str, Any]) -> tuple[bool, str]:

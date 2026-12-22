@@ -42,6 +42,10 @@ CREDENTIAL_CONFIG_KEYS = {
     "SUPADATA_API_KEY": "supadata_api_key",
     "GROQ_API_KEY": "groq_api_key",
     "ZHIHU_OPEN_SECRET": "zhihu_open_secret",
+    "KEENABLE_API_KEY": "keenable_api_key",
+    "KEENABLE_API_KEY_2": "keenable_api_key_2",
+    "TAVILY_API_KEY": "tavily_api_key",
+    "TAVILY_API_KEY_2": "tavily_api_key_2",
 }
 
 
@@ -73,6 +77,18 @@ def resolve_credential(name):
         if isinstance(value, str) and value.strip():
             return value.strip()
     return None
+
+
+def resolve_credential_pool(*names):
+    """按顺序解析多账号凭据池（环境变量优先，其次 $AIR_CONFIG [credentials]），去重返回。"""
+    pool = []
+    seen = set()
+    for name in names:
+        val = resolve_credential(name)
+        if val and val not in seen:
+            seen.add(val)
+            pool.append(val)
+    return pool
 
 
 def need_config_reason():

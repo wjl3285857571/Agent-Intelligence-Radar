@@ -43,10 +43,13 @@ def test_registry_orders_session_channel_first_and_keeps_old_channel():
              "params": {"command_env": "AIR_BROWSER_CMD_DOUYIN_BROWSER",
                         "fallback_command_env": "AIR_BROWSER_CMD_DOUYIN",
                         "min_interval_ms": 5000, "login_platform": "douyin"}},
+            {"id": "keenable_search", "probe": "keenable_search",
+             "cooldown_hours": 0.5,
+             "params": {"platform": "douyin", "max_results": 10, "timeout_s": 15}},
         ],
     }
-    # The sibling action keeps its exact shape.
-    assert [c["id"] for c in registry["actions"]["search_xhs"]["channels"]] == ["xhs_browser"]
+    # The sibling action keeps its exact shape plus keenable_search tail fallback.
+    assert [c["id"] for c in registry["actions"]["search_xhs"]["channels"]] == ["xhs_browser", "keenable_search"]
 
 
 @pytest.mark.parametrize("raw,expected", [

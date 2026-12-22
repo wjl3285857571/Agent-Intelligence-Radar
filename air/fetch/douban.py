@@ -248,13 +248,22 @@ def _search(params, query):
 
 def search_douban(query, limit=5, *, health=None):
     require_query_and_limit(query, limit, strip=True)
-    outcome = run_chain("search_douban", {
-        CHANNEL_SEARCH: lambda params: _search(params, query),
-    }, health=health)
-    candidates = [candidate for candidate in
-                  (_candidate_from_card(card, query) for card in outcome.value
-                   if isinstance(card, dict))
-                  if candidate is not None]
+    from ..discover.keenable import (CHANNEL_ID as KEENABLE_CHANNEL_ID, keenable_enabled,
+                                     keenable_row_to_candidate, search_keenable)
+    callables = {CHANNEL_SEARCH: lambda params: _search(params, query)}
+    channel_ids = [CHANNEL_SEARCH]
+    if keenable_enabled():
+        callables[KEENABLE_CHANNEL_ID] = lambda params: search_keenable("douban", query, params, limit=limit)
+        channel_ids = None
+    outcome = run_chain("search_douban", callables, health=health, channel_ids=channel_ids)
+    if outcome.used_channel == KEENABLE_CHANNEL_ID:
+        candidates = [keenable_row_to_candidate(row, "douban", query)
+                      for row in outcome.value if isinstance(row, dict)]
+    else:
+        candidates = [candidate for candidate in
+                      (_candidate_from_card(card, query) for card in outcome.value
+                       if isinstance(card, dict))
+                      if candidate is not None]
     kept, dropped = filter_candidates(candidates)
     if not kept:
         raise DoubanError(f"No valid Douban subjects for {query}", ErrorClass.EMPTY_RESULT)

@@ -179,8 +179,19 @@ def search_tieba(query, limit=5, *, page=0, health=None):
         _limiter_for(params).reserve()
         return parse_search(_get_payload(search_url(query, page), timeout))
 
-    outcome = run_chain("search_tieba", {TIEBA_SEARCH_CHANNEL: _run}, health=health)
-    candidates = [_candidate(row, query) for row in outcome.value if row.get("tid")]
+    from .keenable import (CHANNEL_ID as KEENABLE_CHANNEL_ID, keenable_enabled,
+                           keenable_row_to_candidate, search_keenable)
+    callables = {TIEBA_SEARCH_CHANNEL: _run}
+    channel_ids = [TIEBA_SEARCH_CHANNEL]
+    if keenable_enabled():
+        callables[KEENABLE_CHANNEL_ID] = lambda params: search_keenable("tieba", query, params, limit=limit)
+        channel_ids = None
+    outcome = run_chain("search_tieba", callables, health=health, channel_ids=channel_ids)
+    if outcome.used_channel == KEENABLE_CHANNEL_ID:
+        candidates = [keenable_row_to_candidate(row, "tieba", query)
+                      for row in outcome.value if isinstance(row, dict)]
+    else:
+        candidates = [_candidate(row, query) for row in outcome.value if row.get("tid")]
     kept, dropped = filter_candidates(candidates)
     if not kept:
         raise TiebaError(f"No valid tieba posts for {query}", ErrorClass.EMPTY_RESULT)

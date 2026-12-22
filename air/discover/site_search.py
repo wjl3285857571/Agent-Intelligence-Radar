@@ -75,6 +75,9 @@ def _browser_search(url, params, channel_id, extra_env=None):
 
 
 def _candidate(row, platform, source_channel, query, metrics_of=None):
+    if source_channel == "keenable_search":
+        from .keenable import keenable_row_to_candidate
+        return keenable_row_to_candidate(row, platform, query)
     url = str(row.get("url") or "")
     published_at = row.get("published_at")
     metrics = metrics_of(row) if metrics_of else None
@@ -99,10 +102,16 @@ def discover_site_search(action, platform, channel_id, query, limit=5, *, health
     require_query_and_limit(query, limit, required="query must be non-empty",
                             strip=True, limit_first=True)
     url = _search_url(platform, query)
-    mapping = callables if callables is not None else {
+    mapping = dict(callables) if callables is not None else {
         channel_id: lambda params: _browser_search(url, params, channel_id),
     }
-    outcome = run_chain(action, mapping, health=health)
+    from .keenable import CHANNEL_ID as KEENABLE_CHANNEL_ID, keenable_enabled, search_keenable
+    if keenable_enabled() and KEENABLE_CHANNEL_ID not in mapping:
+        mapping[KEENABLE_CHANNEL_ID] = lambda params: search_keenable(
+            platform, query, params, limit=limit
+        )
+    channel_ids = None if keenable_enabled() else list(mapping.keys())
+    outcome = run_chain(action, mapping, health=health, channel_ids=channel_ids)
     candidates = [_candidate(row, platform, outcome.used_channel, query, metrics_of)
                   for row in outcome.value]
     kept, dropped = filter_candidates(candidates)

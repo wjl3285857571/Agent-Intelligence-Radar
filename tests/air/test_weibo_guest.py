@@ -31,17 +31,17 @@ def test_registry_adds_weibo_guest_channel_and_keeps_siblings():
     spec = registry["actions"]["search_weibo"]
     assert spec["platform"] == "weibo"
     assert spec["kind"] == "discover"
-    assert [c["id"] for c in spec["channels"]] == ["weibo_visitor_http", "weibo_guest"]
+    assert [c["id"] for c in spec["channels"]] == ["weibo_visitor_http", "weibo_guest", "keenable_search"]
     assert spec["channels"][1] == {
         "id": "weibo_guest", "probe": "bridge_command",
         "params": {"command_env": "AIR_BROWSER_CMD_WEIBO_GUEST",
                    "fallback_command_env": "AIR_BROWSER_CMD",
                    "min_interval_ms": 5000, "max_pages": 2},
     }
-    # Sibling discover actions added earlier keep their exact shape.
-    assert [c["id"] for c in registry["actions"]["search_xhs"]["channels"]] == ["xhs_browser"]
+    # Sibling discover actions added earlier keep their exact shape plus keenable_search tail fallback.
+    assert [c["id"] for c in registry["actions"]["search_xhs"]["channels"]] == ["xhs_browser", "keenable_search"]
     assert [c["id"] for c in registry["actions"]["search_douyin"]["channels"]] == \
-        ["douyin_ego", "douyin_browser"]
+        ["douyin_ego", "douyin_browser", "keenable_search"]
 
 
 def test_search_url_encodes_containerid_for_guest_search():

@@ -65,7 +65,7 @@ def test_registry_declares_search_tieba():
     declared = registry["actions"]["search_tieba"]
     assert declared["platform"] == "tieba"
     assert declared["kind"] == "discover"
-    assert [item["id"] for item in declared["channels"]] == ["tieba_search"]
+    assert [item["id"] for item in declared["channels"]] == ["tieba_search", "keenable_search"]
     assert declared["channels"][0]["probe"] == "tieba_search"
 
 

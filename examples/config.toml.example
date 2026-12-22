@@ -17,6 +17,12 @@ supadata_api_key = ""
 groq_api_key = ""
 # https://developer.zhihu.com（知乎官方开放平台 Access Secret，可选；每次最多 10 条、不可翻页）
 # zhihu_open_secret = ""
+# https://keenable.ai（发现层补充搜索，可选；支持双账号轮换，不填自动走免 Key 公共池）
+# keenable_api_key = ""
+# keenable_api_key_2 = ""
+# https://tavily.com（X 索引搜索主腿，可选；支持双账号轮换）
+# tavily_api_key = ""
+# tavily_api_key_2 = ""
 
 # -----------------------------------------------------------------------------
 # 2. 独立 CLI 模式蒸馏模型（仅脱离 AI agent 宿主单独跑 `air distill` 时需要）

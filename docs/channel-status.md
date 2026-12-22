@@ -2693,6 +2693,30 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
   - `x_public_comments`（挂 `fetch_x_comments`，短熔断 30 分钟）：纯 Python Nitter 公共实例池轮换 + HTML 评论解析与 `cursor` 分页（支持 `AIR_X_NITTER_INSTANCES` 自定义实例列表），保留页数/条数上限、根帖去重与 `possibly_incomplete` 诚实标注。
 - **离线契约测试**：`tests/air/test_v4_x_public.py` 全覆盖，替换原 `test_v42_xkit.py`。
 
+### S.9 Keenable 发现层接入、X 双腿补强与知乎零额度 doctor（2026-12-23，`feat/keenable-discovery`）
+
+- **新增原生发现层通道 `keenable_search`（`air/discover/keenable.py`）**：
+  - 纯 Python 标准库实现（`POST https://api.keenable.ai/v1/search`，支持 `KEENABLE_API_KEY` / `KEENABLE_API_KEY_2` 双账号轮换与失败切换；未配 key 时自动走 `POST /v1/search/public` + `X-Keenable-Title` 免 Key 公共池）。
+  - 挂载于 7 个平台 `search_*` 链尾作发现层补充：`search_xhs`（`xiaohongshu`）、`search_douyin`（`douyin`）、`search_weibo`（`weibo`）、`search_zhihu`（`zhihu`）、`search_douban`（`douban`）、`search_tieba`（`tieba`）、`search_bilibili`（`bilibili`），统一配 30 分钟短熔断（`cooldown_hours: 0.5`）与 15s 超时快速跳过；已有强通道的 V2EX/HN/GitHub/Reddit/YouTube 不强挂。
+  - **边界与风险口径**：
+    1. **发现层非全文**：候选统一标注 `index_only=true`、`source="keenable"` 并保留摘录，正文全文仍交由 AIR 现有取料链抓取；小红书候选额外标注 `excerpt_only=true`（全文仍需登录态浏览器桥）。
+    2. **额度与政策风险**：免费额度仅作发现层添头不当基础设施地基，上游限流/超时/变更时快速熔断跳过，不影响 AIR 原有通道。
+    3. **查询记录隐私口径**：查询词会发往第三方检索接口，避免把个人敏感信息或私钥拼进搜索词。
+- **X 公开搜索补腿（`air/discover/x_public.py`）**：默认引擎顺序升级为 `tavily`（双 key 轮换，未配自动跳过）→ `keenable` → `duckduckgo` → `bing`；不接 Exa（实测 0 召回）。
+- **知乎 & Keenable `doctor` 零额度探活**：`zhihu_open_api`、`zhihu_global_search`、`keenable_search`、`x_public_search` 探针均改为零额度配置/就绪检查，不再发真实搜索请求烧免费额度。
+- **八平台真链接接力实测（2026-12-23，关键词「人工智能」，Keenable 发现 → AIR 现有取料链）**：
+
+| 平台 | Keenable 发现条数 | 接力真链接 | 接力取料动作 / 通道 | 实测结果 |
+|---|---|---|---|---|
+| 小红书 | 5 | `https://xiaohongshu.com/explore/6a9fbf0a000000002601b910` | 发现层摘录（`excerpt_only=True`） | 355 字摘录，诚实标注全文需登录态浏览器桥 |
+| 抖音 | 5 | `https://douyin.com/video/7554718971648347452` | `fetch_douyin_detail` / `douyin_share` | `ok`，标题+文案 82 字 |
+| 微博 | 5 | `https://m.weibo.cn/detail/5375947089905878` | `fetch_weibo` / `weibo_detail` | `ok`，正文 960 字 |
+| 知乎 | 5 | `https://zhuanlan.zhihu.com/p/1941106151891657423` | `fetch_zhihu` / `zhihu_guest` | `ok`，专栏正文 4043 字 |
+| 豆瓣 | 5 | `https://book.douban.com/subject/25796281/`（自动归一 `m.douban.com`） | `fetch_douban_subject` / `douban_subject_browser` | `ok`，条目正文 1500 字 |
+| 贴吧 | 5 | `https://tieba.baidu.com/p/10750964400`（自动归一 `static.tieba.baidu.com`） | `fetch_tieba_post` / `tieba_post` | 准确命中 `fetch_tieba_post`，本机游客态遇登录墙诚实报 `NEED_CREDENTIAL` |
+| B 站 | 5 | `https://bilibili.com/video/BV1c3mxBZENZ` | `fetch_video` / `ed_transcript` | `ok`，视频转写 699 字 |
+| X | 5 | `https://x.com/i/status/2072831459925307704` | `fetch_x_post` / `x_vxtwitter` | `ok`，推文正文 42 字 |
+
 
 
 
