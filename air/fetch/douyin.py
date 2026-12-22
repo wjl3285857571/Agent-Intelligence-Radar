@@ -15,6 +15,7 @@
 
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -219,12 +220,29 @@ def fetch_douyin_share(url, params=None):
         raise DouyinDetailError(ErrorClass.EMPTY_RESULT, "empty_share_page_text")
     author = (item.get("author") or {}).get("nickname") or ""
     statistics = item.get("statistics") if isinstance(item.get("statistics"), dict) else {}
+    title = text.split("\n")[0][:200]
+    text_source = "share_page_desc"
+    transcribe_attempted = False
+    if params.get("transcribe") and content_kind == "video" and video_urls:
+        transcribe_attempted = True
+        transcript = transcribe_media(video_urls[0], params)
+        if transcript:
+            text = f"{text.strip()}\n\n---\n\n{transcript}" if text.strip() else transcript
+            text_source = "audio_transcript"
+    meta = {
+        "driver": "douyin_share",
+        "text_len": len(text),
+        "elapsed_ms": round((time.monotonic() - started) * 1000),
+        "guest_cookie": bool(cookie),
+    }
+    if transcribe_attempted and text_source != "audio_transcript":
+        meta["transcribe_fallback"] = "desc_only"
     return {
         "url": url,
         "final_url": final_url or share_url,
         "text": text,
-        "text_source": "share_page_desc",
-        "title": text.split("\n")[0][:200],
+        "text_source": text_source,
+        "title": title,
         "author": str(author),
         "aweme_id": str(item.get("aweme_id") or aweme_id),
         "content_kind": content_kind,
@@ -232,12 +250,7 @@ def fetch_douyin_share(url, params=None):
         "media": {"video_urls": video_urls, "images": images, "music_urls": music_urls},
         "statistics": statistics,
         "duration_ms": video.get("duration") or None,
-        "meta": {
-            "driver": "douyin_share",
-            "text_len": len(text),
-            "elapsed_ms": round((time.monotonic() - started) * 1000),
-            "guest_cookie": bool(cookie),
-        },
+        "meta": meta,
     }
 
 
@@ -249,6 +262,33 @@ def _error_class_from(payload):
         return ErrorClass(declared)
     except ValueError:
         return ErrorClass.UPSTREAM_BROKEN
+
+
+def _extract_audio_stream(video_url, workdir):
+    """Stream-extract 16kHz mono 32kbps MP3 directly via ffmpeg; return path or None.
+
+    Avoids writing a full 720p MP4 to disk and running a second transcode pass.
+    Enforces the same http(s)-only protocol boundary as ``_download_media``.
+    """
+    if urlparse(video_url or "").scheme not in {"http", "https"}:
+        return None
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        return None
+    target = Path(workdir) / "douyin_audio.mp3"
+    result = subprocess.run(
+        [ffmpeg_bin, "-y", "-loglevel", "error",
+         "-protocol_whitelist", "http,https,tcp,tls,crypto",
+         "-user_agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+         "-headers", f"Referer: {_REFERER}\r\n",
+         "-i", video_url,
+         "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k",
+         str(target)],
+        capture_output=True, timeout=600, check=False)
+    if result.returncode == 0 and target.exists() and target.stat().st_size > 4096:
+        return str(target)
+    return None
 
 
 def _download_media(video_url, workdir):
@@ -287,7 +327,7 @@ def transcribe_media(video_url, params=None):
     except ImportError:
         return None
     with tempfile.TemporaryDirectory(prefix="air-douyin-media-") as workdir:
-        path = _download_media(video_url, workdir)
+        path = _extract_audio_stream(video_url, workdir) or _download_media(video_url, workdir)
         if not path:
             return None
         result = transcribe(path, model=params.get("asr_model", "whisper-large-v3-turbo"),

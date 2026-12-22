@@ -547,16 +547,19 @@ def _reddit_channels(url, timeout_override=None, mirror=None):
     }
 
 
-def _douyin_channels(url, timeout_override=None, mirror=None):
+def _douyin_channels(url, timeout_override=None, mirror=None, *, transcribe=False):
     """``fetch_douyin_detail`` chain: 免登录分享页先，浏览器详情桥兜底。
 
     ``douyin_share`` 只发两个 HTTP（短链 302 + 分享页），不需要登录态，视频与
     图文（image album）都覆盖；``douyin_detail`` 借浏览器标签页读页面自发请求，
     作为分享页被风控时的兜底。两条通道返回同一形状，链序失败自动下一条。
+    ``air fetch`` 保持 ``transcribe=False``（1 秒级返回简介+直链）；
+    ``air distill`` / 管线取正文传 ``transcribe=True``，对视频帖转写口播。
     """
+    extra = {"transcribe": True} if transcribe else {}
     return {
-        "douyin_share": lambda params: fetch_douyin_share(url, params),
-        "douyin_detail": lambda params: fetch_douyin_detail(url, params),
+        "douyin_share": lambda params: fetch_douyin_share(url, {**extra, **params}),
+        "douyin_detail": lambda params: fetch_douyin_detail(url, {**extra, **params}),
     }
 
 
@@ -681,7 +684,8 @@ def fetch_candidate(candidate, *, health=None):
         outcome.value = {"text": parsed["text"], "complete": True}
         title_override = parsed["title"]
     elif candidate.platform == "douyin":
-        outcome = run_chain("fetch_douyin_detail", _douyin_channels(candidate.url), health=health)
+        outcome = run_chain("fetch_douyin_detail",
+                            _douyin_channels(candidate.url, transcribe=True), health=health)
     elif candidate.platform == "weibo":
         # 微博正文走详情通道：列表 JSON 的长文是截断的，详情页的
         # /statuses/show|extend 才有全文；桥不可用时退到纯 HTTP 兜底。

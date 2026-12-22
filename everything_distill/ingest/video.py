@@ -352,13 +352,74 @@ def _classify_error(out: str) -> str:
     return "platform_changed"
 
 
+_GROQ_CHUNK_SECONDS = 600  # 超过 10 分钟自动按 10 分钟切片，避开免费档 25MB/单次请求限额
+
+
+def _probe_duration_s(audio_path: str) -> Optional[float]:
+    """用 ffprobe 读取音频时长（秒）；ffprobe 不可用或解析失败返回 None。"""
+    ffprobe_bin = _tool("ffprobe")
+    if not ffprobe_bin:
+        return None
+    import subprocess as _sp
+    try:
+        r = _sp.run(
+            [ffprobe_bin, "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", audio_path],
+            capture_output=True, text=True, timeout=30, check=False)
+        if r.returncode == 0 and r.stdout.strip():
+            val = float(r.stdout.strip())
+            return val if val > 0 else None
+    except Exception:
+        return None
+    return None
+
+
+def _groq_post_one(path: str, model: str,
+                   language: Optional[str]) -> Tuple[Optional[Dict[str, Any]], str]:
+    """单段音频发往 Groq，自动轮换全部 key；返回 (json_dict | None, last_err)。"""
+    import subprocess as _sp
+    d = None
+    last_err = ""
+    for key in _groq_keys():
+        r = _sp.run(
+            ["curl", "-s", "--max-time", "600", "-X", "POST",
+             "https://api.groq.com/openai/v1/audio/transcriptions",
+             "-H", f"Authorization: Bearer {key}",
+             "-F", f"file=@{path}",
+             "-F", f"model={model}",
+             "-F", "response_format=verbose_json"]
+            + (["-F", f"language={language}"] if language else []),
+            capture_output=True, text=True, timeout=660)
+        if r.returncode != 0 or not r.stdout.strip():
+            last_err = "Groq 无响应"
+            continue
+        try:
+            d = json.loads(r.stdout)
+        except json.JSONDecodeError:
+            last_err = f"Groq 返回非 JSON: {r.stdout[:200]}"
+            d = None
+            continue
+        if d.get("error"):
+            err_obj = d["error"]
+            msg = err_obj.get("message", str(err_obj)) if isinstance(err_obj, dict) else str(err_obj)
+            if "rate" in msg.lower() or "429" in msg or "quota" in msg.lower() or "limit" in msg.lower():
+                last_err = f"key 限流，换下一把: {msg[:300]}"
+                d = None
+                continue
+            last_err = f"Groq: {msg[:300]}"
+            d = None
+            continue
+        break
+    return d, last_err
+
+
 def _transcribe_groq(audio_path: str, model: str,
                      language: Optional[str]) -> Dict[str, Any]:
     """Groq 云端 whisper-large-v3-turbo：217x 实时速度，专有名词准。
 
-    免费档 2000 请求/天。音频 >25MB（免费档单文件上限）时先用 ffmpeg
-    压成 64k 单声道 opus——27 分钟音频约 12MB，足够。
-    key 在项目 .env 的 GROQ_API_KEY。
+    免费档 2000 请求/天、单文件 ≤25MB。音频超过 10 分钟时自动用 ffmpeg
+    按 10 分钟切片为 16k 单声道 32k mp3 逐段转写并拼接时间戳；短视频若
+    >24MB 则压成 64k 单声道 opus 直传。key 在配置/环境变量的 GROQ_API_KEY。
     """
     key = _groq_key()
     if not key:
@@ -368,48 +429,60 @@ def _transcribe_groq(audio_path: str, model: str,
             "")}
 
     import subprocess as _sp
+    import tempfile as _tf
 
     path = audio_path
     tmp_clean = None
     try:
+        duration_s = _probe_duration_s(audio_path)
+        ffmpeg_bin = _tool("ffmpeg") or "ffmpeg"
+        if duration_s is not None and duration_s > _GROQ_CHUNK_SECONDS and _tool("ffmpeg"):
+            with _tf.TemporaryDirectory(prefix="ed-groq-chunks-") as tmpdir:
+                pattern = os.path.join(tmpdir, "chunk_%03d.mp3")
+                r = _sp.run(
+                    [ffmpeg_bin, "-y", "-loglevel", "error", "-i", audio_path,
+                     "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k",
+                     "-f", "segment", "-segment_time", str(_GROQ_CHUNK_SECONDS),
+                     pattern],
+                    capture_output=True, timeout=600)
+                chunks = sorted(
+                    os.path.join(tmpdir, f) for f in os.listdir(tmpdir)
+                    if f.startswith("chunk_") and f.endswith(".mp3"))
+                if r.returncode == 0 and chunks:
+                    all_segs: List[Tuple[float, str]] = []
+                    offset_s = 0.0
+                    detected_lang = language or ""
+                    for idx, chunk_path in enumerate(chunks, 1):
+                        d, last_err = _groq_post_one(chunk_path, model, language)
+                        if d is None:
+                            return {"ok": False, **diagnose(
+                                "asr_failed",
+                                f"分段 {idx}/{len(chunks)} 失败: {last_err or 'Groq 全部 key 失败'}",
+                                "")}
+                        if not detected_lang and d.get("language"):
+                            detected_lang = d["language"]
+                        for s in d.get("segments", []):
+                            text = (s.get("text") or "").strip()
+                            if text:
+                                all_segs.append((offset_s + float(s.get("start", 0)), text))
+                        chunk_dur = _probe_duration_s(chunk_path) or float(d.get("duration") or _GROQ_CHUNK_SECONDS)
+                        offset_s += chunk_dur
+                    return {"ok": True, "segments": all_segs,
+                            "raw_text": "\n".join(f"[{_fmt(a)}] {t}" for a, t in all_segs),
+                            "lang": detected_lang,
+                            "asr": "groq-whisper", "model": model}
+
         size_mb = os.path.getsize(audio_path) / 1048576
         if size_mb > 24:
             # 压到 64k mono opus（语音识别质量无损，体积 /10）
             tmp_clean = audio_path + ".groq.opus"
-            ffmpeg_bin = _tool("ffmpeg") or "ffmpeg"
             r = _sp.run([ffmpeg_bin, "-y", "-loglevel", "error", "-i", audio_path,
                          "-ac", "1", "-b:a", "64k", tmp_clean],
                         capture_output=True, timeout=300)
             if r.returncode == 0 and os.path.getsize(tmp_clean) < 25 * 1048576:
                 path = tmp_clean
 
-        mime = "audio/opus" if path.endswith(".opus") else "audio/mpeg"
-        d = None
-        last_err = ""
-        for key in _groq_keys():
-            r = _sp.run(
-                ["curl", "-s", "--max-time", "600", "-X", "POST",
-                 "https://api.groq.com/openai/v1/audio/transcriptions",
-                 "-H", f"Authorization: Bearer {key}",
-                 "-F", f"file=@{path}",
-                 "-F", f"model={model}",
-                 "-F", "response_format=verbose_json"]
-                + (["-F", f"language={language}"] if language else []),
-                capture_output=True, text=True, timeout=660)
-            if r.returncode != 0 or not r.stdout.strip():
-                last_err = "Groq 无响应"
-                continue
-            d = json.loads(r.stdout)
-            if d.get("error"):
-                msg = str(d["error"])
-                if "rate" in msg.lower() or "429" in msg or "quota" in msg.lower():
-                    last_err = f"key 限流，换下一把: {msg[:80]}"
-                    d = None
-                    continue
-                last_err = f"Groq: {msg[:150]}"
-                d = None
-                continue
-            break
+        d, last_err = _groq_post_one(path, model, language)
         if d is None:
             return {"ok": False, **diagnose("asr_failed", last_err or "Groq 全部 key 失败", "")}
         segs = [(float(s.get("start", 0)), (s.get("text") or "").strip())

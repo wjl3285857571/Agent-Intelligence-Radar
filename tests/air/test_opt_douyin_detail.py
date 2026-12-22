@@ -194,6 +194,7 @@ def test_transcribe_media_accepts_the_cloud_asr_return_shape(monkeypatch, tmp_pa
 
     media = tmp_path / "douyin_media.mp4"
     media.write_bytes(b"media")
+    monkeypatch.setattr(douyin_module, "_extract_audio_stream", lambda url, workdir: None)
     monkeypatch.setattr(douyin_module, "_download_media", lambda url, workdir: str(media))
     monkeypatch.setattr(
         video,
@@ -356,3 +357,29 @@ def test_download_media_refuses_a_url_that_looks_like_a_curl_flag(monkeypatch, t
 
     assert douyin_module._download_media("-o/etc/passwd", tmp_path) is None
     assert douyin_module._download_media("--upload-file=/tmp/x", tmp_path) is None
+
+
+def test_extract_audio_stream_enforces_http_whitelist_and_rejects_bad_urls(monkeypatch, tmp_path):
+    """流式抽音频必须同样卡死 http(s) scheme，并给 ffmpeg 传 -protocol_whitelist。"""
+    import air.fetch.douyin as douyin_module
+
+    argv = {}
+
+    def fake_run(command, **kwargs):
+        argv["command"] = list(command)
+        target = Path(command[-1])
+        target.write_bytes(b"a" * 8192)
+        return type("Completed", (), {"returncode": 0})()
+
+    monkeypatch.setattr(douyin_module.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(douyin_module.subprocess, "run", fake_run)
+
+    for bad in ("file:///etc/passwd", "-i/etc/passwd", "ftp://x/a.mp4", ""):
+        assert douyin_module._extract_audio_stream(bad, tmp_path) is None
+    assert argv == {}
+
+    out = douyin_module._extract_audio_stream("https://aweme.snssdk.com/aweme/v1/play/?video_id=abc", tmp_path)
+    assert out and out.endswith("douyin_audio.mp3")
+    cmd = argv["command"]
+    assert cmd[cmd.index("-protocol_whitelist") + 1] == "http,https,tcp,tls,crypto"
+    assert "-vn" in cmd

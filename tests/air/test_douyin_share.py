@@ -369,3 +369,118 @@ def test_douyin_falls_back_to_bridge_when_share_page_is_blocked(monkeypatch):
 
     assert result["channel"] == "douyin_detail"
     assert result["text"] == "桥拿到的文案"
+
+
+def test_fetch_share_video_transcribes_when_enabled_and_skips_notes(monkeypatch):
+    from air.fetch import douyin
+
+    monkeypatch.setattr(douyin, "guest_cookie", lambda: "")
+    monkeypatch.setattr(douyin, "_http_get",
+                        lambda url, headers=None, timeout=30.0: (200, url, _share_html(_video_item())))
+    seen = {}
+
+    def fake_transcribe(video_url, params=None):
+        seen["video_url"] = video_url
+        return "[00:00:00] 第一句口播\n[00:00:05] 第二句口播"
+
+    monkeypatch.setattr(douyin, "transcribe_media", fake_transcribe)
+
+    result = douyin.fetch_douyin_share(VIDEO_URL, {"transcribe": True})
+
+    assert seen["video_url"].startswith("https://aweme.snssdk.com/aweme/v1/play/")
+    assert result["text_source"] == "audio_transcript"
+    assert "第一句口播" in result["text"]
+    assert result["title"] == "昨天巴菲特去世了：带进坟墓的，还有旧美国的资本野望"
+
+    # 图文帖即使开了 transcribe=True 也绝不触发转写。
+    monkeypatch.setattr(douyin, "resolve_short_link", lambda url, timeout=15.0: RESOLVED_NOTE)
+    monkeypatch.setattr(douyin, "_http_get",
+                        lambda url, headers=None, timeout=30.0: (200, url, _share_html(_note_item())))
+    monkeypatch.setattr(douyin, "transcribe_media",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("note must not transcribe")))
+    note_res = douyin.fetch_douyin_share(SHORT_NOTE, {"transcribe": True})
+    assert note_res["text_source"] == "share_page_desc"
+
+
+def test_fetch_share_video_keeps_desc_when_transcribe_fails(monkeypatch):
+    from air.fetch import douyin
+
+    monkeypatch.setattr(douyin, "guest_cookie", lambda: "")
+    monkeypatch.setattr(douyin, "_http_get",
+                        lambda url, headers=None, timeout=30.0: (200, url, _share_html(_video_item())))
+    monkeypatch.setattr(douyin, "transcribe_media", lambda video_url, params=None: None)
+
+    result = douyin.fetch_douyin_share(VIDEO_URL, {"transcribe": True})
+
+    assert result["text_source"] == "share_page_desc"
+    assert "昨天巴菲特去世了" in result["text"]
+
+
+def test_fetch_candidate_passes_transcribe_true_while_fetch_route_keeps_it_off(monkeypatch):
+    from air import pipeline
+
+    seen_params = []
+
+    def fake_share(url, params):
+        seen_params.append(dict(params))
+        return {"text": "口播全文", "title": "t", "complete": True,
+                "text_source": "audio_transcript", "content_kind": "video"}
+
+    monkeypatch.setattr(pipeline, "fetch_douyin_share", fake_share)
+
+    pipeline.fetch_candidate(_candidate(VIDEO_URL))
+    assert seen_params[-1].get("transcribe") is True
+
+    route = next(r for r in pipeline.FETCH_ROUTES if r["kind"] == "douyin")
+    route["callables"](VIDEO_URL)["douyin_share"]({})
+    assert not seen_params[-1].get("transcribe")
+
+
+def test_groq_long_audio_splits_into_chunks_and_merges_timestamps(monkeypatch, tmp_path):
+    """超过 600 秒的音频自动按 10 分钟切片、逐段上传并累加时间戳，报错信息完整透出。"""
+    import subprocess as sp
+    from pathlib import Path
+    from everything_distill.ingest import video
+
+    audio = tmp_path / "long.mp3"
+    audio.write_bytes(b"0" * 1024)
+
+    monkeypatch.setattr(video, "_groq_keys", lambda: ["fake-groq-key-placeholder"])
+    monkeypatch.setattr(video, "_tool", lambda name: f"/usr/bin/{name}" if name in ("ffmpeg", "ffprobe") else None)
+    monkeypatch.setattr(video, "_probe_duration_s",
+                        lambda p: 1300.0 if str(p) == str(audio) else 600.0)
+
+    def fake_ffmpeg(cmd, **kwargs):
+        pattern = cmd[-1]
+        out_dir = Path(pattern).parent
+        (out_dir / "chunk_000.mp3").write_bytes(b"a" * 512)
+        (out_dir / "chunk_001.mp3").write_bytes(b"b" * 512)
+        return type("Completed", (), {"returncode": 0})()
+
+    monkeypatch.setattr(sp, "run", fake_ffmpeg)
+
+    uploaded = []
+
+    def fake_post(path, model, language):
+        uploaded.append(Path(path).name)
+        if Path(path).name == "chunk_000.mp3":
+            return {"language": "zh", "duration": 600.0,
+                    "segments": [{"start": 5.0, "text": "第一段"}]}, ""
+        return {"language": "zh", "duration": 600.0,
+                "segments": [{"start": 10.0, "text": "第二段"}]}, ""
+
+    monkeypatch.setattr(video, "_groq_post_one", fake_post)
+
+    res = video._transcribe_groq(str(audio), "whisper-large-v3-turbo", "zh")
+    assert res["ok"] is True
+    assert uploaded == ["chunk_000.mp3", "chunk_001.mp3"]
+    assert res["segments"] == [(5.0, "第一段"), (610.0, "第二段")]
+    assert "[00:10:10] 第二段" in res["raw_text"]
+
+    # 报错场景：透出完整错误信息（不被截断成 80 字符）和分段编号。
+    long_msg = "Request too large for model whisper-large-v3-turbo in organization org_demo: " + "x" * 120
+    monkeypatch.setattr(video, "_groq_post_one", lambda path, m, l: (None, f"key 限流，换下一把: {long_msg}"))
+    err_res = video._transcribe_groq(str(audio), "whisper-large-v3-turbo", "zh")
+    assert err_res["ok"] is False
+    assert "分段 1/2 失败" in err_res["detail"]
+    assert "organization org_demo" in err_res["detail"]
