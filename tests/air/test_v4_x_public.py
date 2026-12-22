@@ -11,6 +11,14 @@ from air.health import HealthStore
 from air.registry import load_registry
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_x_public_legs(monkeypatch):
+    """Ensure x_public tests never touch live Keenable/Tavily even under --noconftest."""
+    monkeypatch.setenv("AIR_KEENABLE_SEARCH", "0")
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.delenv("TAVILY_API_KEY_2", raising=False)
+
+
 DDG_HTML_SAMPLE = """
 <html><body>
   <div class="result">

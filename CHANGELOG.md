@@ -3,6 +3,27 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.5] — 2026-12-23
+
+**Theme: Keenable Chinese multi-platform discovery fallback, X search Tavily+Keenable legs, zero-quota Zhihu/Keenable `doctor` probes, and Douyin streaming transcription.** Verified on 2026-12-23: `pytest` → **1582 passed** (0 failed, 0 skipped).
+
+### Added
+
+- **Keenable native discovery fallback (`air/discover/keenable.py`, `keenable_search`)**:
+  - Pure Python standard-library channel (`POST https://api.keenable.ai/v1/search` with `keenable_api_key` / `keenable_api_key_2` dual-key rotation and automatic failover; falls back to the keyless public pool `POST /v1/search/public` + `X-Keenable-Title` when no key is configured).
+  - Wired at the tail of 7 platform search chains (`search_xhs`, `search_douyin`, `search_weibo`, `search_zhihu`, `search_douban`, `search_tieba`, `search_bilibili`) with 30-minute short cooldown (`cooldown_hours: 0.5`) and 15s fast-skip timeout.
+  - Candidates explicitly carry `index_only=true`, `source="keenable"`, and preserved snippets; Xiaohongshu candidates carry `excerpt_only=true` noting that full-body reading still requires a logged-in browser bridge; mobile/static index URLs (`m.douban.com`, `static.tieba.baidu.com`) are normalized to AIR fetchable URLs.
+- **X public search primary & secondary index legs (`air/discover/x_public.py`)**:
+  - Upgraded `x_public_search` engine order to `tavily` (dual-key rotation, skipped if unconfigured) → `keenable` → `duckduckgo` → `bing` (Exa excluded).
+- **Douyin distillation streaming transcription & Groq long-audio chunking**:
+  - Wired `douyin_share` into `air distill` transcription, added `ffmpeg` protocol-whitelisted 32k audio extraction, automatic 10-minute Groq ASR chunking, and full error propagation.
+
+### Changed
+
+- **Zero-quota `doctor` probes for Zhihu & Keenable (`air/adapters.py`)**:
+  - `zhihu_open_api` and `zhihu_global_search` probes now perform zero-quota `ZHIHU_OPEN_SECRET` configuration checks instead of firing live search queries that burn Zhihu's tight free quota.
+  - `keenable_search` and `x_public_search` probes likewise perform zero-quota readiness checks.
+
 ## [0.4.4] — 2026-12-22
 
 **Theme: Zhihu column (`zhuanlan.zhihu.com`) routing fix and native pure-Python X public search & comments (removing external `muse-xkit` subprocess dependency).** Verified on 2026-12-22: `pytest` → **1569 passed** (0 failed, 0 skipped).
