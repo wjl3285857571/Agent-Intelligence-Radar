@@ -3,6 +3,16 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [Unreleased] — 2026-12-23
+
+### Fixed
+
+- **X Article full-text extraction via `fxtwitter` mirror (`air/fetch/x_post.py`, `air/pipeline.py`)**:
+  - When `tweet.article.content.blocks` is present (confirmed on `fxtwitter`; `vxtwitter` returns preview-only), AIR now reconstructs full Markdown article bodies (H1–H3 headings, unordered/ordered lists, blockquotes, fenced code blocks), merges with the carrying post text, and propagates `text_source="fxtwitter_article_blocks"` and completeness `diagnostics` into `manifest.json` and distillation provenance.
+  - `x.com/i/article/<id>` short URLs without a carrying post now return an actionable error directing callers to pass the carrying tweet URL (`https://x.com/<handle>/status/<id>`).
+- **Non-silent `x_thread` syndication HTTP 403 diagnostics (`air/fetch/x_thread.py`, `air/adapters.py`)**:
+  - When `cdn.syndication.twimg.com` returns HTTP 403 (egress blocked), `fetch_x_thread` now raises `PLATFORM_BLOCKED` with `diagnostics={"syndication_http_status": 403}` instead of masking it as `EMPTY_RESULT: start_post_unavailable`, and `air doctor` (`x_thread_syndication`) honestly reports `PLATFORM_BLOCKED` noting that `x_fxtwitter` remains available.
+
 ## [0.4.6] — 2026-12-23
 
 **Theme: Multi-source candidate merging/deduplication, explainable 5-signal quality ranking, and auto-pick full-text fetching with diversity & attempt ceiling.** Verified on 2026-12-23: `pytest` → **1588 passed** (0 failed, 0 skipped).

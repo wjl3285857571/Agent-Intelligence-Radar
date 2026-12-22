@@ -71,9 +71,10 @@ TCO_RE = re.compile(r"https://t\.co/\w+")
 class XThreadError(PlatformError):
     """失败带上 AIR 错误类，交由 registry 的熔断与回退处理。"""
 
-    def __init__(self, error_class, reason):
+    def __init__(self, error_class, reason, *, diagnostics=None):
         self.error_class = (error_class.value if isinstance(error_class, ErrorClass)
                             else str(error_class))
+        self.diagnostics = dict(diagnostics or {})
         super().__init__(reason)
 
 
@@ -589,6 +590,7 @@ def build_thread(start_id, transport, *, max_hops=MAX_HOPS, max_probe=None,
     # 功能一（上行）：顺着父帖指针回溯到根。
     current = start_id
     first = True
+    start_http_status = None
     while current and current not in known and len(thread.posts) < MAX_UP_POSTS:
         known.add(current)
         try:
@@ -598,9 +600,15 @@ def build_thread(start_id, transport, *, max_hops=MAX_HOPS, max_probe=None,
             break
         if payload is None:
             if first:
-                raise XThreadError(ErrorClass.UPSTREAM_BROKEN, "syndication_unreachable")
+                raise XThreadError(
+                    ErrorClass.UPSTREAM_BROKEN,
+                    "syndication_unreachable",
+                    diagnostics={"syndication_http_status": None},
+                )
             break
         if "__status" in payload:
+            if first:
+                start_http_status = payload["__status"]
             thread.excluded += 1
             break
         thread.posts.append(to_post(payload))
@@ -611,7 +619,31 @@ def build_thread(start_id, transport, *, max_hops=MAX_HOPS, max_probe=None,
     if current and len(thread.posts) >= MAX_UP_POSTS:
         thread.up_truncated = True
     if not thread.posts:
-        raise XThreadError(ErrorClass.EMPTY_RESULT, "start_post_unavailable")
+        diag = {"syndication_http_status": start_http_status}
+        if start_http_status == 403:
+            raise XThreadError(
+                ErrorClass.PLATFORM_BLOCKED,
+                "start_post_unavailable (syndication HTTP 403: egress blocked)",
+                diagnostics=diag,
+            )
+        if start_http_status == 429:
+            raise XThreadError(
+                ErrorClass.RATE_LIMITED,
+                "start_post_unavailable (syndication HTTP 429)",
+                diagnostics=diag,
+            )
+        if isinstance(start_http_status, int) and start_http_status >= 500:
+            raise XThreadError(
+                ErrorClass.UPSTREAM_BROKEN,
+                f"start_post_unavailable (syndication HTTP {start_http_status})",
+                diagnostics=diag,
+            )
+        detail = (
+            f"start_post_unavailable (syndication HTTP {start_http_status})"
+            if start_http_status is not None
+            else "start_post_unavailable"
+        )
+        raise XThreadError(ErrorClass.EMPTY_RESULT, detail, diagnostics=diag)
     thread.posts.sort(key=lambda item: id_cmp_key(item["id"]))
 
     # 起始帖到根之间的他人帖：从正文里摘出来，单独成区。
@@ -845,7 +877,11 @@ def fetch_x_thread(url, params):
         # （syndication 拿 article id 返回 404，实测），而未登录打开 x.com/i/article/<id>
         # 只会落到登录引导页。所以这里 0 请求就停下，并给出可执行的错误类 ——
         # 是「这个 URL 形态定位不到正文」，不是用户输错链接。
-        raise XThreadError(ErrorClass.UPSTREAM_BROKEN, ARTICLE_URL_REASON)
+        raise XThreadError(
+            ErrorClass.UPSTREAM_BROKEN,
+            f"{ARTICLE_URL_REASON}: X Article 短链无法直接定位承载推文，"
+            "请改传承载该长文的推文链接（https://x.com/<handle>/status/<id>）",
+        )
     _author, start_id = target
     transport = params.get("transport") or XThreadTransport(
         timeout_s=float(params.get("timeout_s") or DEFAULT_TIMEOUT_S))

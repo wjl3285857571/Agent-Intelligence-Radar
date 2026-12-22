@@ -2733,6 +2733,20 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 
 - **尝试次数上限（`max_attempts`）**：`pick_and_fetch` 与 `air pipeline --max-attempts` 支持配置最大抓取尝试上限（默认 `max(top * 3, 8)`），触顶立即停止并在 `stats` 写明 `max_attempts` 与 `hit_max_attempts`。
 
+### S.11 X 长文通道修复：fxtwitter 全文块重建与 syndication 403 诊断（2026-12-23，`fix/x-article-channel`）
+
+- **现状与通道主次变更**：
+  - `x_thread` 的 `cdn.syndication.twimg.com/tweet-result` 腿在部分机房/出口 IP 下返回 HTTP 403（出口被挡）；修复后不再静默映射成 `EMPTY_RESULT: start_post_unavailable`，改为抛 `PLATFORM_BLOCKED` 并在 `diagnostics.syndication_http_status` 记明 `403`，`air doctor`（`x_thread_syndication`）同步如实报 `PLATFORM_BLOCKED` 并提示 `x_fxtwitter` 仍可用。
+  - **`x_fxtwitter` 升级为免登录 X 长文全文主腿**：`air/fetch/x_post.py` 检测 `tweet.article.content.blocks`（及引用帖 `tweet.quote.article`），完整重建标题层级（H1–H3）、无序/有序列表、引用块与围栏代码块，与承载推文正文合并输出，透传 `text_source="fxtwitter_article_blocks"` 与 `diagnostics`（`article_extracted`/`article_complete`/`article_blocks`/`article_media_count`）。
+  - **`x_vxtwitter` 边界实测**：`vxtwitter` 仅返回 `article.{title, preview_text, image}`（无 `content.blocks`），通道诚实标注 `article_complete=False` 与 `text_source="vxtwitter_article_preview"`，不冒充全文。
+  - **Article 短链形态（`x.com/i/article/<id>`）**：`fetch_x_mirror` 与 `fetch_x_thread` 均给出可执行提示（改传承载推文链接 `https://x.com/<handle>/status/<id>`）。
+- **两条真链路样本验收（2026-12-23，当前出口 syndication 403 自动回退 `x_fxtwitter`）**：
+
+| 样本帖 | URL | 命中通道 | `text_source` | 块数 / 字数 | 完整性 |
+|---|---|---|---|---|---|
+| 样本 1（Gelen 长文承载帖） | `https://x.com/i/status/2134667281716453413` | `x_fxtwitter`（`x_thread` 403 自动回退） | `fxtwitter_article_blocks` | 315 块 / **5992 字**（6 图） | `article_complete=True` |
+| 样本 2（Eric H 长文帖） | `https://x.com/i/status/2130944041944777058` | `x_fxtwitter` | `fxtwitter_article_blocks` | 7 块 / **1524 字** | `article_complete=True` |
+
 
 
 

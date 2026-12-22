@@ -831,7 +831,7 @@ def fetch_candidate(candidate, *, health=None):
         outcome = _fetch_read_web_with_middle_tier(candidate.url, health=health)
     result = _result_text(outcome.value, candidate.url)
     # 正文来源标注：抖音（asr/描述）与微博（详情响应/DOM/HTTP 兜底）都带。
-    if candidate.platform in {"web", "bilibili", "youtube", "douyin", "weibo", "linkedin", "facebook",
+    if candidate.platform in {"x", "zhihu", "web", "bilibili", "youtube", "douyin", "weibo", "linkedin", "facebook",
                               "instagram", "boss", "hackernews", "arxiv", "semanticscholar",
                               "bluesky", "douban", "liepin", "xianyu", "maimai", "reddit",
                               "v2ex", "tieba"} \

@@ -610,7 +610,15 @@ def x_thread_syndication(timeout, channel):
     if payload is None:
         raise ProbeError("syndication transport failed", "UPSTREAM_BROKEN")
     if "__status" in payload:
-        raise ProbeError(f"syndication answered {payload['__status']}", "UPSTREAM_BROKEN")
+        status = payload["__status"]
+        if status == 403:
+            raise ProbeError(
+                "syndication HTTP 403 (current egress blocked; x_fxtwitter mirror remains available for posts/articles)",
+                "PLATFORM_BLOCKED",
+            )
+        if status == 429:
+            raise ProbeError("syndication answered 429 (rate limited)", "RATE_LIMITED")
+        raise ProbeError(f"syndication answered {status}", "UPSTREAM_BROKEN")
     text = str(payload.get("text") or "")
     if not text:
         raise ProbeError("syndication payload carries no text", "EMPTY_RESULT")
