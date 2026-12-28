@@ -65,6 +65,7 @@ def build_parser():
     fetch_parser.add_argument("url")
     fetch_parser.add_argument("--json", action="store_true")
     fetch_parser.add_argument("--timeout", type=float, default=None)
+    fetch_parser.add_argument("--limit", type=int, help="公开 Telegram 频道最近文字消息数（1..20，默认 10）")
     fetch_parser.add_argument(
         "--max-pages", type=int, default=None,
         help="requested page count for list-style fetches (default 1); "
@@ -116,7 +117,7 @@ def build_parser():
     login_parser.add_argument("--cdp-url", help="覆盖 CDP 调试端口地址")
     pipeline_parser = subparsers.add_parser("pipeline")
     pipeline_parser.add_argument("--source", choices=("youtube", "rss", "bilibili", "x",
-                                                      "xiaoyuzhou", "douyin", "xiaohongshu",
+                                                      "xiaoyuzhou", "telegram", "douyin", "xiaohongshu",
                                                       "github", "weibo", "linkedin",
                                                       "facebook", "boss",
                                                       "hackernews", "arxiv", "semanticscholar", "bluesky",
@@ -274,6 +275,10 @@ def main():
             # 其它路由的 builder 不接受这个键，所以按 kind 传。
             extra = ({"max_pages": args.max_pages}
                      if route["kind"] == "xiaoyuzhou" and args.max_pages is not None else {})
+            if args.limit is not None:
+                if route["kind"] != "telegram":
+                    raise ValueError("--limit is only supported for Telegram channel previews")
+                extra["limit"] = args.limit
             if route["kind"] == "x":
                 extra["x_replies"] = args.x_replies
             channels = route["callables"](args.url, args.timeout, fetch_x_mirror, **extra)

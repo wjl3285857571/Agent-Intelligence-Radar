@@ -8,6 +8,10 @@ defaults:
 # 相关性同档时排在可抓取候选之后。evidence 字段记录实测依据。
 # 未列出的平台 = 未实测 = 不降权（fetchability 为 unknown）。
 platform_fetch:
+  telegram:
+    fetchable: true
+    channel: telegram_public
+    evidence: "官方频道公开预览页 /s/telegram 取得 10 条文字消息并完成蒸馏，单帖 /telegram/83 独立定位（2026-12-28）"
   x:
     fetchable: true
     channel: x_browser
@@ -93,6 +97,13 @@ platform_fetch:
     channel: reddit_post_browser
     evidence: "游客态浏览器读 /r/<sub>/comments/<id> 实测：shreddit-post 的 post-title / author / score / comment-count=195 / created-timestamp + [slot=text-body] 正文；纯 HTTP 同一 URL 的 .json 是 HTTP 403 拦截页（2026-12-06）"
 actions:
+  fetch_telegram:
+    platform: telegram
+    kind: fetch
+    channels:
+      - id: telegram_public
+        probe: telegram_public
+        params: {timeout_s: 15, limit: 10}
   fetch_x_post:
     platform: x
     kind: fetch

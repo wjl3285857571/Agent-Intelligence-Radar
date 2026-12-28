@@ -633,6 +633,13 @@ def x_thread_syndication(timeout, channel):
     return True, f"syndication returned post {post_id} with {len(text)} characters"
 
 
+def telegram_public(timeout, channel):
+    from .fetch.telegram import fetch_telegram
+
+    result = fetch_telegram("https://t.me/s/telegram", {"timeout_s": timeout, "limit": 1})
+    return True, f"public text post {result['messages'][0]['id']} readable"
+
+
 def rss_http(timeout, channel):
     request = urllib.request.Request(
         "https://hnrss.org/frontpage", headers={"User-Agent": "Mozilla/5.0 AIR/1.0"})
@@ -1094,6 +1101,7 @@ def x_public_comments(timeout, channel):
 
 
 PROBES = {
+    "telegram_public": telegram_public,
     "x_status": x_status,
     "douyin_share": douyin_share,
     "generic_http": generic_http,

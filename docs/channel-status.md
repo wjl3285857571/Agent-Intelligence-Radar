@@ -2754,3 +2754,9 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 - `air doctor --fragile --json` 单独检查 `x_thread` 与 `x_fxtwitter`。任一失败或冷却时返回 1。普通 `doctor` 仍是状态清单。空壳、错帖、非预期响应均会报警，单帖 404 仍按帖子缺失处理。
 - `air fetch https://x.com/i/status/2134667281716453413 --json` 实测 syndication HTTP 403，诊断为 `PLATFORM_BLOCKED`。镜像探针通过，回退取得 315 块、5,992 字。另一承载帖 `2130944041944777058` 用 `air distill --prepare --no-x-replies` 取得 1,524 字。仅凭镜像无法确认完整串文。
 - `fetch`、`pipeline`、`distill` 默认收录页面可见的他人回复，可用 `--no-x-replies` 关闭额外枚举和收录。作者串仍需逐条校验候选。公开页面只给出下限。作者链、嵌套引用、长文补全、开关与故障降级已做离线验证，当前出口无法完成 syndication 在线验真。思路及原有改写出处为 [nyanshiba/muse-tan](https://github.com/nyanshiba/muse-tan)（MIT）。
+
+### T.2 Telegram 公开频道
+
+- `air doctor --action fetch_telegram` 探针为 `ok`。`air fetch https://t.me/s/telegram --limit 5 --json` 取得编号 456–460，合计 1,119 字（含标题与链接）。`air distill https://t.me/telegram/83 --prepare` 只命中 83，一块 423 字。
+- `air distill https://t.me/s/telegram --depth quick` 在已有模型配置下完成从取料到 Markdown 归档，原料 2,338 字。亦可用 `pipeline --source telegram --url https://t.me/s/telegram`。支持频道或单帖公开链接，按返回页选取最近有文字的消息（默认 10 条，按时间正序展示），附时间和原链接。纯媒体、未展示的历史、私密频道和邀请链接不抓取。页面最新一条时间为 2026-08-26，仅代表该次公开预览。
+- 依据 [Telegram 公开消息说明](https://core.telegram.org/widgets/post) 与[官方频道预览](https://t.me/s/telegram)，使用标准库解析 HTML，页面结构变化时会报错。

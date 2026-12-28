@@ -65,6 +65,7 @@ from .fetch.weibo import (fetch_weibo_comments, fetch_weibo_creator, fetch_weibo
                           fetch_weibo_http)
 from .fetch.weibo import kind_for_input as kind_for_weibo
 from .fetch.xianyu import fetch_xianyu_item, kind_for_xianyu, search_xianyu
+from .fetch.telegram import fetch_telegram, is_telegram_url
 from .fetch.xiaoyuzhou import fetch_podcast
 from .fetch.xiaoyuzhou import kind_for_url
 from .fetch.zhihu import fetch_zhihu, fetch_zhihu_comments, fetch_zhihu_creator
@@ -617,6 +618,15 @@ def _douyin_channels(url, timeout_override=None, mirror=None, *, transcribe=Fals
     }
 
 
+def _telegram_channels(url, timeout_override=None, mirror=None, *, limit=None):
+    options = {}
+    if timeout_override is not None:
+        options["timeout_s"] = timeout_override
+    if limit is not None:
+        options["limit"] = limit
+    return {"telegram_public": lambda params: fetch_telegram(url, {**params, **options})}
+
+
 def _single_channel(channel_id, fetch):
     # ``mirror`` is accepted (and ignored) so every route builder shares the
     # same signature the CLI calls with. ``max_pages`` (only meaningful for the
@@ -637,6 +647,8 @@ def _single_channel(channel_id, fetch):
 # 挤掉（路由是首个匹配获胜）。它们按 reddit 评论（fetch_reddit_comments）的
 # 先例走「独立 action」：registry 注册 + 模块函数 + 自己的桥，按名字调用。
 FETCH_ROUTES = (
+    {"kind": "telegram", "matches": is_telegram_url, "action": "fetch_telegram",
+     "callables": _telegram_channels, "raw_value": False},
     {"kind": "zhihu", "matches": kind_for_zhihu, "action": "fetch_zhihu",
      "callables": _single_channel("zhihu_guest", fetch_zhihu), "raw_value": True},
     {"kind": "v2ex_node", "matches": lambda value: kind_for_v2ex(value) == "node",
@@ -730,6 +742,9 @@ def fetch_candidate(candidate, *, health=None, x_replies=None):
         }, health=health)
         if isinstance(outcome.value, dict) and outcome.value.get("title"):
             title_override = outcome.value["title"]
+    elif candidate.platform == "telegram":
+        outcome = run_chain("fetch_telegram", _telegram_channels(candidate.url), health=health)
+        title_override = outcome.value["title"]
     elif candidate.platform == "xiaoyuzhou":
         outcome = run_chain("fetch_podcast", {
             "xiaoyuzhou_http": lambda params: fetch_podcast(candidate.url, params),
@@ -887,7 +902,7 @@ def fetch_candidate(candidate, *, health=None, x_replies=None):
         outcome = _fetch_read_web_with_middle_tier(candidate.url, health=health)
     result = _result_text(outcome.value, candidate.url)
     # 正文来源标注：抖音（asr/描述）与微博（详情响应/DOM/HTTP 兜底）都带。
-    if candidate.platform in {"x", "zhihu", "web", "bilibili", "youtube", "douyin", "weibo", "linkedin", "facebook",
+    if candidate.platform in {"x", "telegram", "zhihu", "web", "bilibili", "youtube", "douyin", "weibo", "linkedin", "facebook",
                               "instagram", "boss", "hackernews", "arxiv", "semanticscholar",
                               "bluesky", "douban", "liepin", "xianyu", "maimai", "reddit",
                               "v2ex", "tieba"} \
@@ -1219,7 +1234,9 @@ def _x_discovery(source, query, url, top, diagnostics=None):
 
 
 def _url_only_discovery(source, query, url, top):
-    """Discovery for the platforms that only accept a URL (xiaoyuzhou)."""
+    """Discovery for platforms that only accept a URL."""
+    if source == "telegram" and not is_telegram_url(url or ""):
+        raise ValueError("a public Telegram channel URL is required")
     return _url_direct_candidates(source, query, url)
 
 
@@ -1311,6 +1328,7 @@ _DISCOVERY_REGISTRY = {
     "weibo": _weibo_discovery,
     "rss": _rss_discovery,
     "xiaoyuzhou": _url_only_discovery,
+    "telegram": _url_only_discovery,
     "linkedin": _linkedin_discovery,
     "facebook": _facebook_discovery,
     "boss": _boss_discovery,
@@ -1344,7 +1362,7 @@ _DISCOVER_ACTIONS = {"youtube": "search_youtube", "rss": "fetch_feed",
 
 # 只接受 URL、没有关键词发现路径的平台。``--source all`` 是关键词轮次，
 # 这类平台没输入可跑：记「跳过」，不记错误。
-_URL_ONLY_SOURCES = frozenset({"xiaoyuzhou"})
+_URL_ONLY_SOURCES = frozenset({"xiaoyuzhou", "telegram"})
 
 
 def _discover_action(source, query, url):
@@ -1393,19 +1411,26 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
     seen = {}
     for source in sources:
         discover = _DISCOVERY_REGISTRY[source]
-        if source in _URL_ONLY_SOURCES and not url:
+        if source in _URL_ONLY_SOURCES and (not url or
+                (source == "telegram" and not is_telegram_url(url)) or
+                (source == "xiaoyuzhou" and is_telegram_url(url))):
             # 没有 URL 就没有输入：这是跳过，不是这条通道坏了。记成
             # INPUT_ERROR 会让每一轮 all 都挂一条假错误，把真错误淹掉。
             result["platforms"][source] = {"skipped": "url_only"}
             continue
-        action = _discover_action(source, query, url)
+        # A Telegram link must not be claimed by X's earlier direct-URL route.
+        input_url = None if source == "x" and is_telegram_url(url or "") else url
+        if source == "x" and not input_url and not query:
+            result["platforms"][source] = {"skipped": "no_query"}
+            continue
+        action = _discover_action(source, query, input_url)
         if action:
             result["counters"]["discover_actions"][action] = 1
         platform_diagnostics = {}
         try:
             if source == "x":
                 candidates, dropped, channel = discover(
-                    source=source, query=query, url=url,
+                    source=source, query=query, url=input_url,
                     top=max(top, 1), diagnostics=platform_diagnostics)
             else:
                 candidates, dropped, channel = discover(
@@ -1655,11 +1680,11 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
     if source == "all":
         # 纯发现轮不蒸馏：不该在干净环境里逼人先配模型/钥匙。
         return _discover_all(query=query, url=url, top=top, output_dir=output_dir, run_id=run_id)
-    if source == "xiaoyuzhou" and not url:
+    if source in _URL_ONLY_SOURCES and not url:
         raise ValueError(f"url is required for {source} source")
     if source == "x" and not url and not query:
         raise ValueError(f"url is required for {source} source")
-    if source not in {"x", "xiaoyuzhou"} and not query:
+    if source != "x" and source not in _URL_ONLY_SOURCES and not query:
         raise ValueError("query is required")
     if distill_model is None:
         distill_model = resolve_distill_model()

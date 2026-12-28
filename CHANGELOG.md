@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - X threads now follow nested long-form quotes, support `--no-x-replies`, and retry a missing Article body via the registered FxTwitter mirror. `air doctor --fragile` alerts on either unavailable endpoint or malformed payload. Based on the existing [muse-tan](https://github.com/nyanshiba/muse-tan) integration (MIT).
 
+- Added anonymous Telegram channel and exact-message reading (`telegram_public`), with `fetch --limit 1..20`, `doctor`, `distill` and URL-only pipeline support.
+
 ## [0.4.7] — 2026-12-23
 
 **Theme: X Article full-text reconstruction via `fxtwitter` blocks and non-silent `x_thread` syndication 403 diagnostics.** Verified on 2026-12-23: `pytest` → **1594 passed** (0 failed, 0 skipped).
