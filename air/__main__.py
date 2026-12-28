@@ -118,7 +118,7 @@ def build_parser():
     login_parser.add_argument("--cdp-url", help="覆盖 CDP 调试端口地址")
     pipeline_parser = subparsers.add_parser("pipeline")
     pipeline_parser.add_argument("--source", choices=("youtube", "rss", "bilibili", "x",
-                                                      "xiaoyuzhou", "telegram", "douyin", "xiaohongshu",
+                                                      "xiaoyuzhou", "telegram", "zhihu", "douyin", "xiaohongshu",
                                                       "github", "weibo", "linkedin",
                                                       "facebook", "boss",
                                                       "hackernews", *NEWS_SOURCES, "arxiv", "semanticscholar", "bluesky",

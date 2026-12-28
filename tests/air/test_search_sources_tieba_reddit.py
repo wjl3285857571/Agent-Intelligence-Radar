@@ -76,7 +76,7 @@ def _fake_every_platform(monkeypatch, pipeline):
     """把注册表里每个平台的发现函数换成空结果假实现（0 真实请求）。"""
     calls = []
 
-    def fake(source, query, url, top, diagnostics=None):
+    def fake(source, query, url, top, diagnostics=None, **kwargs):
         calls.append(source)
         return [], {}, f"fake_{source}"
 

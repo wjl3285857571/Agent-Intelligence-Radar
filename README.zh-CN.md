@@ -140,6 +140,8 @@ export AIR_REDDIT_PROXY="https://relay.example/"    # reader / relay 前缀（�
 
 **免密钥新闻检索**。用 `air search "机器人" --sources news --no-summary` 按标题检索，或用 `air pipeline --source news --query robotics` 写发现清单。含汉字的查询先搜 Google News RSS，其他查询先搜 GDELT，首选失败时换另一路。可单独指定 `gdelt` 或 `google_news`。RSS 中转链接仅作线索，自动挑选保留标题与来源。Telegram 公开频道支持 `air fetch https://t.me/s/telegram --limit 5` 与按单条消息链接蒸馏。
 
+**知乎额度**。聚合检索默认只走既有浏览器桥与 Keenable。显式指定 `--sources zhihu` 或 `pipeline --source zhihu` 才允许搜索链使用官方额度。发现层摘要会保留，全文未取到时不生成全文归档。官方搜索的 doctor 只检查配置。
+
 **`--sources all` 的口径。** `air search --sources all` 跑的是平台注册表（`air/pipeline.py` 的 `_DISCOVERY_REGISTRY`）里的默认发现入口，同一组新闻通道只跑一次。**贴吧**（`search_tieba`，游客移动端 JSON，不读 cookie、不需登录）与 **Reddit**（`search_reddit`，游客/登录态浏览器桥；没配桥报 `NEED_CONFIG`，桥报登录墙报 `NEED_CREDENTIAL`）现在都在这轮里，排在既有平台之后，不会抢既有平台的 canonical URL 归属。两样东西**刻意不进** all：**两件套**（`fetch_*_comments` / `fetch_*_creator`）是 fetch 不是 discover，不在 `all` 轮里；**快手关键词搜索**等登录态验过再接（注册表里留了 `# TODO` 标位）。见 [`docs/channel-status.md`](docs/channel-status.md) §R。
 
 4 条 `needs_credential` 里，3 条是缺配置键的通道（第 4 条是猎聘职位详情的登录墙，见上表），每条都写明配置键：

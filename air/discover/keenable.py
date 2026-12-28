@@ -24,7 +24,7 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
-from ..common import PlatformError, normalize_datetime
+from ..common import PlatformError, normalize_datetime, note_http_request
 from ..config import resolve_credential_pool
 from ..errors import ErrorClass
 from ..fetchability import platform_fetchability
@@ -139,6 +139,7 @@ def _http_post_json(
     }
     req = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
     try:
+        note_http_request(req.full_url)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             status = int(getattr(resp, "status", 200) or 200)
             raw = resp.read().decode("utf-8", errors="replace")

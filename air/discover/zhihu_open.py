@@ -190,6 +190,7 @@ def parse_open_results(payload, *, max_results=MAX_RESULTS, search_scope="zhihu"
             or item.get("UpdateTime")
             or item.get("CreateTime")
             or item.get("PublishedAt")
+            or item.get("EditTime")
         )
         metrics = {}
         vote_up = _int_or_none(item.get("VoteUpCount"))

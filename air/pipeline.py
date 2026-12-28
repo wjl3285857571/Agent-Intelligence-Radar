@@ -877,6 +877,8 @@ def fetch_candidate(candidate, *, health=None, x_replies=None):
         if desc:
             parts.append(desc)
         for ans in (parsed.get("answers") or []):
+            if isinstance(ans, dict) and ans.get("truncated"):
+                raise PipelineError("zhihu_answer_truncated", "EMPTY_RESULT")
             if not isinstance(ans, dict):
                 continue
             body = str(ans.get("content") or "").strip()
@@ -1315,6 +1317,10 @@ def _tieba_discovery(source, query, url, top):
     return search_tieba(query, top)
 
 
+def _zhihu_discovery(source, query, url, top, *, allow_official=True):
+    return discover_account_search("zhihu", query, top, allow_official=allow_official)
+
+
 def _reddit_discovery(source, query, url, top):
     # Reddit 的关键词搜索走登录态/游客桥通道（registry action ``search_reddit``
     # → 通道 ``reddit_search``）；未配桥报 NEED_CONFIG，配了桥但没登录报
@@ -1348,6 +1354,7 @@ _DISCOVERY_REGISTRY = {
     "liepin": _liepin_discovery,
     "xianyu": _xianyu_discovery,
     "maimai": _maimai_discovery,
+    "zhihu": _zhihu_discovery,
     # 贴吧（游客 JSON 搜索）与 Reddit（游客/登录态桥搜索）排在既有平台之后，
     # 不抢既有的 canonical URL 归属。
     "tieba": _tieba_discovery,
@@ -1365,6 +1372,7 @@ _DISCOVER_ACTIONS = {"youtube": "search_youtube", "rss": "fetch_feed",
                      "semanticscholar": "search_semantic_scholar", "bluesky": "search_bluesky",
                      "douban": "search_douban", "liepin": "search_liepin",
                      "xianyu": "search_xianyu", "maimai": "search_maimai",
+                     "zhihu": "search_zhihu",
                      "tieba": "search_tieba", "reddit": "search_reddit"}
 
 
@@ -1409,9 +1417,11 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
     ``Candidate`` objects themselves (they carry the fields the relevance
     sort reads), ``pipeline --source all`` needs the report fragment.
     """
-    if sources is None:
+    implicit_all = sources is None
+    if implicit_all:
         # The default round runs the chain once. The two provider names are explicit pins.
         sources = [s for s in _DISCOVERY_REGISTRY if s not in ("gdelt", "google_news")]
+    sources = list(dict.fromkeys(sources))
     unknown = [source for source in sources if source not in _DISCOVERY_REGISTRY]
     if unknown:
         raise ValueError("unsupported source: " + ", ".join(unknown))
@@ -1437,7 +1447,12 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
             result["counters"]["discover_actions"][action] = 1
         platform_diagnostics = {}
         try:
-            if source == "x" or source in NEWS_SOURCES:
+            if source == "zhihu" and implicit_all:
+                # Only an explicit Zhihu selection may use the limited official quota.
+                platform_diagnostics["official_search"] = "skipped_implicit_all"
+                candidates, dropped, channel = discover(
+                    source=source, query=query, url=url, top=max(top, 1), allow_official=False)
+            elif source == "x" or source in NEWS_SOURCES:
                 candidates, dropped, channel = discover(
                     source=source, query=query, url=input_url,
                     top=max(top, 1), diagnostics=platform_diagnostics)
@@ -1675,12 +1690,13 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
                  auto_pick=False, pick_strategy="diversity", max_per_platform=2,
                  max_attempts=None, sources=None, distill=False, x_replies=None):
     """Run discovery, quality gate, selection, registered fetch, ed, and archive."""
-    if source in NEWS_SOURCES:
+    discovery_only = source in NEWS_SOURCES or source == "zhihu"
+    if discovery_only:
         if not str(query or "").strip():
             raise ValueError("query is required")
         sources = [source]
         auto_pick = auto_pick or distill
-    if (source == "all" or source in NEWS_SOURCES) and auto_pick:
+    if (source == "all" or discovery_only) and auto_pick:
         return discover_and_autopick(
             query=query,
             sources=sources,
@@ -1696,7 +1712,7 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             distill_model=distill_model,
             distill_depth=distill_depth,
         )
-    if source == "all" or source in NEWS_SOURCES:
+    if source == "all" or discovery_only:
         # 纯发现轮不蒸馏：不该在干净环境里逼人先配模型/钥匙。
         return _discover_all(query=query, url=url, top=top, output_dir=output_dir,
                              run_id=run_id, sources=sources, source=source)

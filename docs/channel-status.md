@@ -2770,3 +2770,8 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 
 - `air doctor --action search_news --channel google_news_rss` 实测 `ok`。中文检索 `air discover google_news --query 人工智能 --limit 3` 得到 3 条，包含媒体名。英文 `air pipeline --source all --sources news --query robotics --top 5` 在 GDELT HTTP 429 后由 Google News 补上 5 条。总共 2 次 HTTP，故障原因见 `platforms.news.diagnostics.fallback`。反向回退由离线测试验证。
 - `news` 遇到含汉字的关键词先用中文 RSS，其他查询先走 GDELT。显式传 `google_news` 或 `gdelt` 只查该来源。3 个名称均支持 `discover`、`search` 和 `pipeline`。单独的新闻源默认只做发现，`--auto-pick` 可继续取正文。`all` 默认只运行一轮新闻链。Google News 的[关键词 RSS](https://news.google.com/rss/search?q=robotics&hl=en-US&gl=US&ceid=US:en) 为公开入口，非稳定 API。中转链接保留标题、发布时间和原链接，不当成发布方全文。
+
+### T.5 知乎候选与额度
+
+- `air pipeline --source all --sources zhihu --query 人工智能 --auto-pick --top 3` 可接力到已有的 `fetch_zhihu`。也可直接用 `--source zhihu`。显式选择知乎才允许调用[官方站内搜索](https://developer.zhihu.com/docs?key=zhihu_search)，每轮至多一次，Count 不超过 10，未配置或失败按原有浏览器桥、Keenable 顺序回退。普通 `all` 轮跳过官方接口。两项官方 `doctor` 继续只检查配置。
+- 2026-12-28 在无密钥隔离环境下用 `--source zhihu --query 人工智能 --auto-pick --top 3 --max-attempts 1`，发现侧实测 [Keenable 公共池](https://docs.keenable.ai/api-reference/search-public) 一次，返回 5 个专栏候选。已有浏览器桥从 [专栏样本](https://zhuanlan.zhihu.com/p/375549477) 返回 16,387 字。HTTP 计数不含浏览器内部流量。官方搜索未发请求，额度余量、真实鉴权效果未验证。官方候选、重复来源去重、摘要降级和探针零请求以离线用例验收。

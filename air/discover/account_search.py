@@ -192,6 +192,9 @@ def _candidate(row, spec, query, source_channel=None):
         return keenable_row_to_candidate(row, spec.platform, query)
     url = str(row.get("url") or "").strip()
     metrics = row.get("metrics")
+    if spec.platform == "zhihu" and source_channel == "zhihu_open_api":
+        metrics = dict(metrics or {})
+        metrics.update(index_only=True, snippet=str(row.get("summary") or "")[:800])
     return Candidate(
         platform=spec.platform,
         title=str(row.get("title") or "").strip(),
@@ -207,7 +210,7 @@ def _candidate(row, spec, query, source_channel=None):
     )
 
 
-def _search_callables(spec, query):
+def _search_callables(spec, query, *, limit, allow_official):
     mapping = {
         spec.channel: lambda params: search_account(spec, query, params),
     }
@@ -216,14 +219,16 @@ def _search_callables(spec, query):
         mapping[CHANNEL_SEARCH] = lambda params: search_reddit_arctic_shift(query, params)
     elif spec.platform == "zhihu":
         from .zhihu_open import CHANNEL_ID as ZHIHU_OPEN_CHANNEL, search_zhihu_open
-        mapping[ZHIHU_OPEN_CHANNEL] = lambda params: search_zhihu_open(query, params)
+        if allow_official:
+            mapping[ZHIHU_OPEN_CHANNEL] = lambda params: search_zhihu_open(
+                query, {**params, "limit": min(limit, int(params.get("limit", 10)))})
         from .keenable import CHANNEL_ID as KEENABLE_CHANNEL_ID, keenable_enabled, search_keenable
         if keenable_enabled():
             mapping[KEENABLE_CHANNEL_ID] = lambda params: search_keenable("zhihu", query, params)
     return mapping
 
 
-def discover_account_search(platform, query, limit=5, *, health=None,
+def discover_account_search(platform, query, limit=5, *, health=None, allow_official=True,
                             watch=False, source_id=None, watermark_store=None):
     """跑一个平台的登录态搜索，返回 ``(candidates, dropped, channel)``。
 
@@ -234,12 +239,8 @@ def discover_account_search(platform, query, limit=5, *, health=None,
     require_query_and_limit(query, limit, required="query must be non-empty",
                             strip=True, limit_first=True)
     try:
-        callables = _search_callables(spec, query)
-        channel_ids = None
-        if spec.platform == "zhihu":
-            from .keenable import keenable_enabled
-            if not keenable_enabled():
-                channel_ids = list(callables.keys())
+        callables = _search_callables(spec, query, limit=limit, allow_official=allow_official)
+        channel_ids = list(callables) if spec.platform == "zhihu" else None
         outcome = run_chain(spec.action, callables, health=health, channel_ids=channel_ids)
     except AllChannelsFailed as exc:
         # 未登录 / 没配置桥的 detail（缺什么 / 在哪登录 / 该设哪个变量）挂在 attempt
