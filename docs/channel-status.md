@@ -2775,3 +2775,11 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 
 - `air pipeline --source all --sources zhihu --query 人工智能 --auto-pick --top 3` 可接力到已有的 `fetch_zhihu`。也可直接用 `--source zhihu`。显式选择知乎才允许调用[官方站内搜索](https://developer.zhihu.com/docs?key=zhihu_search)，每轮至多一次，Count 不超过 10，未配置或失败按原有浏览器桥、Keenable 顺序回退。普通 `all` 轮跳过官方接口。两项官方 `doctor` 继续只检查配置。
 - 2026-12-28 在无密钥隔离环境下用 `--source zhihu --query 人工智能 --auto-pick --top 3 --max-attempts 1`，发现侧实测 [Keenable 公共池](https://docs.keenable.ai/api-reference/search-public) 一次，返回 5 个专栏候选。已有浏览器桥从 [专栏样本](https://zhuanlan.zhihu.com/p/375549477) 返回 16,387 字。HTTP 计数不含浏览器内部流量。官方搜索未发请求，额度余量、真实鉴权效果未验证。官方候选、重复来源去重、摘要降级和探针零请求以离线用例验收。
+
+### T.6 蒸馏分型与证据评分
+
+`air distill <链接或文件> --profile tech` 可换 `news`、`finance`、`creator` 或可信本地 `.md`。`pipeline --profile` 在发现、自动挑选和单源蒸馏中使用相同规则。默认流程不变。`--prepare` 把模板与评分要求交给宿主，未调用模型，不能当作已成稿。
+
+- 复制 `everything_distill/templates/profile_tech.md` 修改即可。文件头的五项权重控制候选相关性、摘要信息量、时效、来源、互动，总和 100。下方各节按 `## 标题 | 正整数权重` 写，权重另计 100，段落写本节规则。仅使用自己审阅过的模板。
+- 分型正文按输入块完整读取，每节给出短引和 0 至 5 分。程序压平空白并检查连续原文，缺引或无法定位计零且省略对应断言。每块总分按各节加权，记入 `profile_scores`。这衡量材料覆盖程度，事实真伪与引文是否支持解读仍需核对。深度控制篇幅，沿用最多 8 块、每块 6 万字符的上限，超出标截断。
+- 实测通过。新闻、创作者素材分别取 [Telegram 频道](https://t.me/s/telegram)和[单条消息](https://t.me/telegram/83)，技术深挖取 [Python itertools](https://docs.python.org/3/library/itertools.html)，财经取[美联储 2024 年 9 月声明](https://www.federalreserve.gov/newsevents/pressreleases/monetary20240918a.htm)。四篇各 4 节，分数复算一致。离线覆盖改权重、错误引用、长文分块和非法输入。

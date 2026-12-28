@@ -649,10 +649,17 @@ def cmd_brief(args) -> int:
     return 0 if report["通过"] else 2
 
 
-def cmd_run(args) -> int:
-    rc = cmd_ingest(args)
-    if rc:
-        return rc
+def _write_distillation(args):
+    if getattr(args, "profile", None):
+        from .distill.profile import load_profile, run_profile
+        doc = workspace.load_document(args.workdir)
+        md, score = run_profile(doc.text, args.title or doc.source.title or "未命名",
+                                load_profile(args.profile), make_runner(args), args.depth)
+        with open(args.out, "w", encoding="utf-8") as out:
+            out.write(md)
+        with open(os.path.join(args.workdir, "profile-score.json"), "w", encoding="utf-8") as out:
+            json.dump(score, out)
+        return 0
 
     # 1) 先讲一遍：不管输入是什么，先让模型把大致内容讲出来
     rc = cmd_brief(args)
@@ -677,6 +684,16 @@ def cmd_run(args) -> int:
             return rc
     else:
         print("内容较短：只出蒸馏版，不做逐章讲述，也不做个人关联。")
+
+    return 0
+
+
+def cmd_run(args) -> int:
+    rc = cmd_ingest(args)
+    if not rc:
+        rc = _write_distillation(args)
+    if rc:
+        return rc
 
     # 3) 可选：再出一份洞察版（给 AI 用）
     if not getattr(args, "deep", False):
@@ -852,6 +869,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.set_defaults(func=cmd_frames)
 
     p = sub.add_parser("run", help="全流程")
+    p.add_argument("--profile", help="使用内置分型或本地 Markdown 评分规则")
     p.add_argument("input")
     p.add_argument("--workdir", required=True)
     p.add_argument("--out", required=True)

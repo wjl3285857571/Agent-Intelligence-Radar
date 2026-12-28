@@ -233,11 +233,15 @@ def score_candidate(
     query: str,
     *,
     now: datetime | None = None,
+    weights: dict[str, int] | None = None,
 ) -> tuple[float, list[str]]:
     """Compute an explainable 0..100 quality score and human-readable reasons."""
     now_dt = now or datetime.now(timezone.utc)
     metrics = candidate.metrics if isinstance(candidate.metrics, dict) else {}
     reasons: list[str] = []
+
+    def scaled(signal, raw, maximum):
+        return raw if weights is None else round(raw * weights[signal] / maximum, 2)
 
     # 1. Relevance (0..30): title + snippet token match against query.
     tokens = _query_tokens(query)
@@ -250,10 +254,11 @@ def score_candidate(
         # Weight title hits higher than snippet-only hits.
         weighted = (title_hits * 1.0 + max(0, all_hits - title_hits) * 0.6) / len(tokens)
         rel_score = round(min(30.0, weighted * 30.0), 2)
+        rel_score = scaled("relevance", rel_score, 30)
         reasons.append(f"relevance:+{rel_score:.1f} (title {title_hits}/{len(tokens)}, total {all_hits}/{len(tokens)})")
     else:
-        rel_score = 15.0
-        reasons.append("relevance:+15.0 (no query tokens)")
+        rel_score = scaled("relevance", 15.0, 30)
+        reasons.append(f"relevance:+{rel_score:.1f} (no query tokens)")
 
     # 2. Snippet / information density (0..20).
     info_len = len(snippet)
@@ -267,6 +272,7 @@ def score_candidate(
         snip_score = 6.0
     else:
         snip_score = 3.0 if len((candidate.title or "").strip()) >= 15 else 1.0
+    snip_score = scaled("snippet", snip_score, 20)
     reasons.append(f"snippet:+{snip_score:.1f} ({info_len} chars)")
 
     # 3. Freshness (0..20).
@@ -291,6 +297,7 @@ def score_candidate(
             fresh_label = f"{int(round(age_days))}d ago"
         except (ValueError, TypeError, OverflowError):
             pass
+    fresh_score = scaled("freshness", fresh_score, 20)
     reasons.append(f"freshness:+{fresh_score:.1f} ({fresh_label})")
 
     # 4. Source credibility + multi-source corroboration (0..20).
@@ -303,12 +310,14 @@ def score_candidate(
             best_tier_score, best_tier_label = t_score, t_label
     corroboration_bonus = min(3.0, float(source_count - 1) * 3.0)
     src_score = min(20.0, best_tier_score + corroboration_bonus)
+    src_score = scaled("source", src_score, 20)
     reasons.append(f"source:+{src_score:.1f} ({best_tier_label}, {source_count} src)")
 
     # 5. Engagement (0..10): log10 scaled if present.
     eng_val = _max_engagement(metrics)
     if eng_val > 0:
         eng_score = round(min(10.0, math.log10(eng_val + 1.0) * 2.5), 2)
+        eng_score = scaled("engagement", eng_score, 10)
         reasons.append(f"engagement:+{eng_score:.1f} (max={int(eng_val)})")
     else:
         eng_score = 0.0
@@ -323,6 +332,7 @@ def merge_and_rank(
     query: str,
     *,
     now: datetime | None = None,
+    weights: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Validate, merge cross-source duplicates, and sort candidates by explainable score."""
     raw_list = list(candidates)
@@ -351,7 +361,7 @@ def merge_and_rank(
 
     indexed: list[tuple[int, Candidate]] = []
     for idx, cand in enumerate(merged):
-        score, reasons = score_candidate(cand, query, now=now)
+        score, reasons = score_candidate(cand, query, now=now, weights=weights)
         cand.score = score
         cand.score_reasons = reasons
         indexed.append((idx, cand))

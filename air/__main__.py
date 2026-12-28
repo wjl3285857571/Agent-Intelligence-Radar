@@ -152,6 +152,8 @@ def build_parser():
         help="蒸馏模型；不传则用 AIR_DISTILL_MODEL 或 $AIR_CONFIG 的 [distill].model"
              "（没有内置默认值，缺配置会报 NEED_CONFIG）")
     pipeline_parser.add_argument("--json", action="store_true")
+    for command in (distill_parser, pipeline_parser):
+        command.add_argument("--profile", help="分型 news / tech / finance / creator 或可信本地 .md 文件")
     for command in (fetch_parser, distill_parser, pipeline_parser):
         command.add_argument("--x-replies", action=argparse.BooleanOptionalAction,
                              help="是否收录 X 公开页可见的他人回复（默认开启，不影响作者串和引用）")
@@ -197,13 +199,13 @@ def main():
             if args.prepare:
                 report = prepare_distill(args.target, insights=args.insights,
                                          depth=args.depth, output_dir=args.output_dir,
-                                         run_id=args.run_id, x_replies=args.x_replies)
+                                         run_id=args.run_id, x_replies=args.x_replies, profile=args.profile)
                 print(redact_text(json.dumps(report, ensure_ascii=False, indent=2))
                       if args.json else render_prepare(report))
             else:
                 report = run_distill(args.target, insights=args.insights, model=args.model,
                                      depth=args.depth, output_dir=args.output_dir,
-                                     run_id=args.run_id, x_replies=args.x_replies)
+                                     run_id=args.run_id, x_replies=args.x_replies, profile=args.profile)
                 print(redact_text(json.dumps(report, ensure_ascii=False, indent=2))
                       if args.json else render_distill(report))
         except Exception as exc:
@@ -259,7 +261,7 @@ def main():
                                   max_per_platform=args.max_per_platform,
                                   max_attempts=args.max_attempts,
                                   sources=pick_sources,
-                                  distill=args.distill, x_replies=args.x_replies)
+                                  distill=args.distill, x_replies=args.x_replies, profile=args.profile)
             print(redact_text(render_pipeline(report)) if args.json else
                   f"run_id={report['run_id']} selected={report['selected']} archived={len(report['archived'])} errors={len(report['errors'])}")
             if report["errors"]:

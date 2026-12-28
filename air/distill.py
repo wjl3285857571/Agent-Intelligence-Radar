@@ -16,10 +16,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from everything_distill.distill.profile import INSTRUCTIONS, load_profile
+
 from .config import resolve_distill_model
 from .fetchability import platform_fetchability
 from .models import Candidate
-from .pipeline import (CHUNK_PROVENANCE, DISTILL_CHUNK_CHARS,
+from .pipeline import (DISTILL_PROVENANCE, DISTILL_CHUNK_CHARS,
                        DISTILL_CHUNK_THRESHOLD, DISTILL_MAX_CHUNKS,
                        FETCH_ROUTES, PIPELINE_VERSION, PipelineError, _distill_document,
                        _distill_insights, _write_manifest, archive_item,
@@ -124,17 +126,18 @@ def load_target(target, *, x_replies=None):
 
 
 def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEPTH,
-                output_dir=None, run_id=None, x_replies=None):
+                output_dir=None, run_id=None, x_replies=None, profile=None):
     """蒸馏单个目标；``insights=True`` 时额外出洞察版。
 
     深度决定两件事（写进 README，不靠猜）：``quick`` 走 ed 的 ``--fast``（长文
     按章采样，快）；``standard`` / ``deep`` 走完整通读 + 逐章讲述（慢但完整）。
     """
+    profile = load_profile(profile)
     if depth not in DISTILL_DEPTHS:
         raise ValueError(f"unsupported depth: {depth} (expected one of {', '.join(DISTILL_DEPTHS)})")
     if model is None:
         model = resolve_distill_model()
-    fast = depth == "quick"
+    fast = depth == "quick" and not profile
     run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M%S")
     run_dir = Path(output_dir or Path("runs") / run_id).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -149,14 +152,15 @@ def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEP
     title_state = {"patched": False}
     # 不开 fast 时整篇交给 ed（它自己按 --max-chars 分批、按章讲述）；只有 fast
     # 路径才由 AIR 切块 —— 那时 ed 的 brief 只采样首尾，切块是为了少丢内容。
-    chunk_threshold = DISTILL_CHUNK_THRESHOLD if fast else len(source["text"]) + 1
+    # 分型按块读完整正文，各块有自己的证据和分数。
+    chunk_threshold = DISTILL_CHUNK_THRESHOLD if fast or profile else len(source["text"]) + 1
     body, provenance = _distill_document(
         source["text"], run_dir=run_dir, run_id=run_id, title=title, model=model,
-        depth=depth, chunk_threshold=chunk_threshold, fast=fast,
+        depth=depth, chunk_threshold=chunk_threshold, fast=fast, profile=profile,
         on_subprocess=count_subprocess,
         on_title_patched=lambda value: title_state.__setitem__("patched", value))
     chunk_provenance = {key: provenance[key]
-                        for key in CHUNK_PROVENANCE if key in provenance}
+                        for key in DISTILL_PROVENANCE if key in provenance}
     metadata = {
         "run_id": run_id, "query": target, "source": "distill",
         "discovered_channel": "direct", "fetch_channel": source["channel"],
@@ -208,12 +212,13 @@ def _template_paths(*, insights=False, depth=DEFAULT_DISTILL_DEPTH):
 
 
 def prepare_distill(target, *, insights=False, depth=DEFAULT_DISTILL_DEPTH,
-                    output_dir=None, run_id=None, x_replies=None):
+                    output_dir=None, run_id=None, x_replies=None, profile=None):
     """宿主模式（零配置）：只做取料、分块、定位模板并落盘 manifest，不调外部模型。
 
     全程不读 AIR_DISTILL_MODEL / OPENAI_API_KEY，也不抛 NEED_CONFIG；
     成文由宿主 agent 当前对话的模型完成，并写入 ``expected_outputs`` 指定的归档路径。
     """
+    profile = load_profile(profile)
     if depth not in DISTILL_DEPTHS:
         raise ValueError(f"unsupported depth: {depth} (expected one of {', '.join(DISTILL_DEPTHS)})")
     run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M%S")
@@ -278,6 +283,13 @@ def prepare_distill(target, *, insights=False, depth=DEFAULT_DISTILL_DEPTH,
         "expected_outputs": expected_outputs,
         "provenance": provenance,
     }
+    if profile:
+        rules = run_dir / "profile.md"
+        rules.write_text(profile.markdown, encoding="utf-8")
+        report["templates"] = {k: v for k, v in report["templates"].items() if k.startswith("stage1")}
+        report["templates"]["profile.md"] = str(rules)
+        report["profile_instructions"] = INSTRUCTIONS
+        provenance["profile"] = profile.name
     _write_manifest(run_dir, report)
     report["manifest"] = str(run_dir / "manifest.json")
     return report
@@ -296,6 +308,8 @@ def render_prepare(report):
         f"  模板：{', '.join(report['templates'].values())}",
         f"  待写入蒸馏版：{report['expected_outputs']['distill']}",
     ]
+    if report.get("profile_instructions"):
+        lines.append(report["profile_instructions"])
     if report["expected_outputs"].get("insights"):
         lines.append(f"  待写入洞察版：{report['expected_outputs']['insights']}")
     lines.append(f"  记录：{report['manifest']}")
@@ -312,6 +326,8 @@ def render_distill(report):
     if report["artifacts"].get("insights"):
         lines.append(f"  洞察版：{report['artifacts']['insights']}")
     provenance = report["provenance"]
+    if provenance.get("profile"):
+        lines.append(f"  分型 {provenance['profile']} · 各块材料覆盖分 {provenance['profile_scores']}")
     lines.append(f"  正文 {provenance['content_chars']:,} 字 ｜ 蒸馏输入 "
                  f"{provenance['distill_input_chars']:,} 字"
                  + ("（已截断）" if provenance["truncated_for_distill"] else ""))

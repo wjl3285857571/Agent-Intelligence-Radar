@@ -15,6 +15,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - Zhihu now feeds pipeline discovery and auto-pick, preserving summary fallbacks. Implicit all-source searches skip the quota-limited official endpoint. Explicit selection can use it. `doctor` remains configuration-only for both official searches.
 
+- Added editable Markdown profiles for news, technical analysis, finance and creative research. Pipeline ranking uses the configured signal weights. Distillation scores each section against a verified source excerpt.
+
 ## [0.4.7] — 2026-12-23
 
 **Theme: X Article full-text reconstruction via `fxtwitter` blocks and non-silent `x_thread` syndication 403 diagnostics.** Verified on 2026-12-23: `pytest` → **1594 passed** (0 failed, 0 skipped).

@@ -155,6 +155,8 @@ export AIR_REDDIT_PROXY="https://relay.example/"    # reader / relay 前缀（�
 
 ## 两种分开的蒸馏能力
 
+**可选分型**。`air distill ./论文.pdf --profile tech --prepare` 交给宿主按技术规则成文。另有 `news`（新闻）、`finance`（财经）和 `creator`（创作者素材）。`pipeline` 同样支持 `--profile`。复制 [Markdown 模板](everything_distill/templates/profile_tech.md)后可用 `--profile ./自定.md` 调整候选权重、正文小节与评分规则。[评分和证据边界](docs/channel-status.md#t6-蒸馏分型与证据评分)详见通道记录。
+
 - **普通蒸馏（`air distill`）**：**给人读的**——提炼脉络、结构与重点，让你快速读懂这篇内容在讲什么。
 - **洞察蒸馏（`air distill --insights`）**：**专门给 AI 看的证据级蒸馏，与普通蒸馏是分开的能力**。默认不会运行，只有在你明确要求“蒸给 AI 看 / 喂给 AI 做深度讨论、核查或推理”时加 `--insights` 才会额外启动。它会产出单独的 `<名>-洞察版.md`，包含文档结构表与逐条原子洞察——**每条洞察都强制锚定类型、原文位置（块号/章节）、逐字原文摘录与唯一编号**，让 AI 严格基于可核对的原文证据跟你对话，而不是靠印象自由发挥。
 

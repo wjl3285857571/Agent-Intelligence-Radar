@@ -19,6 +19,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import yaml
 
+from everything_distill.distill.profile import load_profile
+
 from .common import (PlatformError, _TextExtractor, http_request_delta, http_request_stats,
                      note_http_request)
 from .config import (DEFAULT_DISTILL_BASE_URL, DISTILL_BASE_URL_ENV, DISTILL_MODEL_ENV,
@@ -156,6 +158,7 @@ X_THREAD_PROVENANCE = (
 # 长文分块蒸馏的溯源字段：块数 + 每块字数。只在真的分块时写出去；短文保持
 # 老归档形状不变（不多出无意义的字段）。
 CHUNK_PROVENANCE = ("distill_chunks", "distill_chunk_chars")
+DISTILL_PROVENANCE = CHUNK_PROVENANCE + ("profile", "profile_scores")
 
 
 def x_thread_provenance(diagnostics):
@@ -933,7 +936,7 @@ def is_loopback_base_url(base_url):
 def _run_ed(text, *, run_dir, run_id, title, model=None,
             max_chars=DISTILL_MAX_CHARS, depth=DISTILL_DEPTH, timeout=None,
             base_url=None, fast=True, deep=False, on_subprocess=None,
-            on_title_patched=None):
+            on_title_patched=None, profile=None, on_profile_score=None):
     """跑一次 ed，返回 ``(蒸馏版正文, 洞察版正文或 None)``。
 
     ``deep=True`` 对应 ed 的 ``--deep``：ed 在蒸馏版之后继续跑第一段/第二段，
@@ -974,7 +977,11 @@ def _run_ed(text, *, run_dir, run_id, title, model=None,
             "--model", model, "--depth", depth,
             f"--title={title}", "--max-chars", str(max_chars),
         ]
-        if fast:
+        if profile:
+            rules = workdir / "profile.md"
+            rules.write_text(profile.markdown, encoding="utf-8")
+            command.extend(["--profile", str(rules)])
+        elif fast:
             command.append("--fast")
         if deep:
             command.append("--deep")
@@ -995,11 +1002,19 @@ def _run_ed(text, *, run_dir, run_id, title, model=None,
                                 "UPSTREAM_BROKEN") from exc
         if not output.exists() or not output.read_text(encoding="utf-8").strip():
             raise PipelineError("no_content: ed returned empty output", "EMPTY_RESULT")
+        if profile and on_profile_score:
+            try:
+                score = json.loads((workdir / "profile-score.json").read_text(encoding="utf-8"))
+                if type(score) not in (int, float) or not 0 <= score <= 100:
+                    raise ValueError("invalid score")
+            except (OSError, ValueError) as exc:
+                raise PipelineError("missing or invalid profile score", "UPSTREAM_BROKEN") from exc
+            on_profile_score(score)
         distilled = output.read_text(encoding="utf-8")
         lines = distilled.splitlines()
         title_patched = bool(lines and lines[0].strip() == "# input.md")
         if on_title_patched:
-            on_title_patched(title_patched)
+            on_title_patched(bool(profile) or title_patched)
         if title_patched:
             from everything_distill.render.document import clean_title
 
@@ -1019,13 +1034,15 @@ def _run_ed(text, *, run_dir, run_id, title, model=None,
 
 def _distill(text, *, run_dir, run_id, title, model=None,
              max_chars=DISTILL_MAX_CHARS, depth=DISTILL_DEPTH, timeout=None,
-             base_url=None, fast=True, on_subprocess=None, on_title_patched=None):
+             base_url=None, fast=True, on_subprocess=None, on_title_patched=None,
+             profile=None, on_profile_score=None):
     """单次蒸馏（管线一直用的形状）：只返回蒸馏版正文。"""
     distilled, _ = _run_ed(text, run_dir=run_dir, run_id=run_id, title=title,
                            model=model, max_chars=max_chars, depth=depth,
                            timeout=timeout, base_url=base_url, fast=fast,
                            on_subprocess=on_subprocess,
-                           on_title_patched=on_title_patched)
+                           on_title_patched=on_title_patched, profile=profile,
+                           on_profile_score=on_profile_score)
     return distilled
 
 
@@ -1111,7 +1128,7 @@ def merge_chunk_distillations(parts, title):
 def _distill_document(text, *, run_dir, run_id, title, model=None, depth=DISTILL_DEPTH,
                       chunk_threshold=DISTILL_CHUNK_THRESHOLD,
                       chunk_chars=DISTILL_CHUNK_CHARS, max_chunks=DISTILL_MAX_CHUNKS,
-                      fast=True, on_subprocess=None, on_title_patched=None):
+                      fast=True, on_subprocess=None, on_title_patched=None, profile=None):
     """蒸馏一份可能很长的正文，返回 ``(body, provenance)``。
 
     正文不超过 ``chunk_threshold`` 时就是一次普通蒸馏（行为与以前一致）；超过就按
@@ -1121,11 +1138,15 @@ def _distill_document(text, *, run_dir, run_id, title, model=None, depth=DISTILL
     """
     if not str(text or "").strip():
         raise PipelineError("no_content", "EMPTY_RESULT")
+    scores = []
+    options = {"profile": profile, "on_profile_score": scores.append} if profile else {}
+    extra = {"profile": profile.name, "profile_scores": scores} if profile else {}
     if len(text) <= chunk_threshold:
         body = _distill(text, run_dir=run_dir, run_id=run_id, title=title,
                         model=model, max_chars=chunk_chars, depth=depth, fast=fast,
-                        on_subprocess=on_subprocess, on_title_patched=on_title_patched)
-        return body, {"distill_input_chars": len(text), "truncated_for_distill": False}
+                        on_subprocess=on_subprocess, on_title_patched=on_title_patched,
+                        **options)
+        return body, {**extra, "distill_input_chars": len(text), "truncated_for_distill": False}
     chunks, dropped = split_for_distill(text, chunk_chars=chunk_chars, max_chunks=max_chunks)
     if len(chunks) == 0:
         raise PipelineError("no_content", "EMPTY_RESULT")
@@ -1133,13 +1154,14 @@ def _distill_document(text, *, run_dir, run_id, title, model=None, depth=DISTILL
     if len(chunks) == 1 and not dropped:
         body = _distill(chunks[0], run_dir=run_dir, run_id=run_id, title=title,
                         model=model, max_chars=chunk_chars, depth=depth, fast=fast,
-                        on_subprocess=on_subprocess, on_title_patched=on_title_patched)
-        return body, {"distill_input_chars": fed, "truncated_for_distill": False}
+                        on_subprocess=on_subprocess, on_title_patched=on_title_patched,
+                        **options)
+        return body, {**extra, "distill_input_chars": fed, "truncated_for_distill": False}
     bodies = []
     for chunk in chunks:
         distilled = _distill(chunk, run_dir=run_dir, run_id=run_id, title=title,
                              model=model, max_chars=chunk_chars, depth=depth, fast=fast,
-                             on_subprocess=on_subprocess)
+                             on_subprocess=on_subprocess, **options)
         bodies.append((len(chunk), distilled))
     merged = merge_chunk_distillations(bodies, title)
     # 合并稿的标题是 AIR 按候选标题写的（每块的 ed 标题都被去掉），所以这一步
@@ -1147,6 +1169,7 @@ def _distill_document(text, *, run_dir, run_id, title, model=None, depth=DISTILL
     if on_title_patched:
         on_title_patched(True)
     return merged, {
+        **extra,
         "distill_input_chars": fed,
         "truncated_for_distill": bool(dropped),
         "distill_chunks": len(chunks),
@@ -1170,7 +1193,7 @@ def archive_item(output_dir, filename, metadata, body):
     for key in X_THREAD_PROVENANCE:
         if key in metadata:
             provenance[key] = metadata[key]
-    for key in CHUNK_PROVENANCE:
+    for key in DISTILL_PROVENANCE:
         if key in metadata:
             provenance[key] = metadata[key]
     for key in ("pick_score", "pick_reasons", "pick_sources", "excerpt_only"):
@@ -1489,7 +1512,7 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
 
 
 def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None,
-                  sources=None, source="all"):
+                  sources=None, source="all", profile=None):
     """Run discovery on every registered platform and aggregate one manifest."""
     run_id = run_id or datetime.now().strftime("air-all-%Y%m%d-%H%M")
     run_dir = Path(output_dir or Path("runs") / run_id)
@@ -1497,8 +1520,17 @@ def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None,
     http_before = http_request_stats()
     discovered = discover_all_candidates(query=query, url=url, top=top, sources=sources)
     selected_candidates = discovered["candidates"]
+    if profile:
+        from .ranking import merge_and_rank
+        ranked = merge_and_rank(selected_candidates, query or url or "", weights=profile.weights)
+        selected_candidates = ranked["candidates"]
+        discovered["duplicates"].extend(ranked["duplicates"])
+        for reason, count in ranked["dropped"].items():
+            dropped = discovered["quality_dropped"]
+            dropped[reason] = dropped.get(reason, 0) + count
     report = {"run_id": run_id, "source": source, "query": query or url,
               "pipeline_version": PIPELINE_VERSION,
+              **({"profile": profile.name} if profile else {}),
               "quality_dropped": discovered["quality_dropped"],
               "selected": len(selected_candidates),
               "selected_candidates": [
@@ -1506,6 +1538,8 @@ def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None,
                    "title": candidate.title, "canonical_url": candidate.canonical_url,
                    "fetchability": candidate.fetchability,
                    "published_at": candidate.published_at, "source_channel": candidate.source_channel,
+                   **({"score": candidate.score, "score_reasons": candidate.score_reasons}
+                      if profile else {}),
                    **({"seen_at": candidate.metrics["seen_at"]}
                       if (candidate.metrics or {}).get("seen_at") else {}),
                    **({"excerpt_only": True} if (candidate.metrics or {}).get("excerpt_only") else {})}
@@ -1528,7 +1562,7 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
                           max_attempts=None,
                           output_dir=None, run_id=None,
                           distill=False, distill_model=None,
-                          distill_depth=DISTILL_DEPTH, fetcher=None):
+                          distill_depth=DISTILL_DEPTH, fetcher=None, profile=None):
     """Multi-source discovery → merge/dedupe + explainable ranking → auto-pick top N fetch.
 
     Automatically advances to the next candidate on fetch failure, preserves
@@ -1540,6 +1574,7 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
         raise ValueError("query is required")
     if top <= 0:
         raise ValueError("top must be positive")
+    profile = load_profile(profile)
     if distill and distill_model is None:
         distill_model = resolve_distill_model()
 
@@ -1553,7 +1588,8 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
     discovered = discover_all_candidates(
         query=query, top=max(per_source_top, top), sources=sources,
     )
-    ranked_bundle = merge_and_rank(discovered["candidates"], query)
+    ranked_bundle = merge_and_rank(discovered["candidates"], query,
+                                   weights=profile.weights if profile else None)
     ranked_candidates = ranked_bundle["candidates"]
     pick_result = pick_and_fetch(
         ranked_candidates,
@@ -1586,13 +1622,13 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
             title_state = {"patched": False}
             body, distill_provenance = _distill_document(
                 item["text"], run_dir=run_dir, run_id=run_id, title=title,
-                model=distill_model, depth=distill_depth,
+                model=distill_model, depth=distill_depth, profile=profile,
                 on_subprocess=lambda: None,
                 on_title_patched=lambda value: title_state.__setitem__("patched", value),
             )
-            ed_count += 1
+            ed_count += distill_provenance.get("distill_chunks", 1)
             chunk_provenance = {key: distill_provenance[key]
-                                for key in CHUNK_PROVENANCE if key in distill_provenance}
+                                for key in DISTILL_PROVENANCE if key in distill_provenance}
             metadata = {
                 "run_id": run_id, "query": query, "source": item["platform"],
                 "discovered_channel": item["source_channel"],
@@ -1601,7 +1637,7 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
                 "distill_model": distill_model,
                 "distilled_at": datetime.now(timezone.utc).isoformat(),
                 "distill_depth": distill_depth,
-                "distill_sampled": is_sampled_depth(distill_depth),
+                "distill_sampled": not profile and is_sampled_depth(distill_depth),
                 "complete": item["complete"], "pipeline_version": PIPELINE_VERSION,
                 "content_chars": item["text_chars"],
                 "distill_input_chars": distill_provenance["distill_input_chars"],
@@ -1622,6 +1658,7 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
         "run_id": run_id,
         "source": "all" if not sources else ",".join(sources),
         "query": query,
+        **({"profile": profile.name} if profile else {}),
         "pipeline_version": PIPELINE_VERSION,
         "merge_stats": {
             "raw_candidates": ranked_bundle["raw_count"] + len(discovered["duplicates"]),
@@ -1688,8 +1725,11 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
 def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id=None,
                  distill_model=None, distill_depth=DISTILL_DEPTH,
                  auto_pick=False, pick_strategy="diversity", max_per_platform=2,
-                 max_attempts=None, sources=None, distill=False, x_replies=None):
+                 max_attempts=None, sources=None, distill=False, x_replies=None, profile=None):
     """Run discovery, quality gate, selection, registered fetch, ed, and archive."""
+    if top <= 0:
+        raise ValueError("top must be positive")
+    profile = load_profile(profile)
     discovery_only = source in NEWS_SOURCES or source == "zhihu"
     if discovery_only:
         if not str(query or "").strip():
@@ -1710,12 +1750,12 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             fetcher=(None if x_replies is None else
                      lambda item: fetch_candidate(item, x_replies=x_replies)),
             distill_model=distill_model,
-            distill_depth=distill_depth,
+            distill_depth=distill_depth, profile=profile,
         )
     if source == "all" or discovery_only:
         # 纯发现轮不蒸馏：不该在干净环境里逼人先配模型/钥匙。
         return _discover_all(query=query, url=url, top=top, output_dir=output_dir,
-                             run_id=run_id, sources=sources, source=source)
+                             run_id=run_id, sources=sources, source=source, profile=profile)
     if source in _URL_ONLY_SOURCES and not url:
         raise ValueError(f"url is required for {source} source")
     if source == "x" and not url and not query:
@@ -1729,8 +1769,9 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     http_before = http_request_stats()
     report = {"run_id": run_id, "source": source, "query": query or url,
+              **({"profile": profile.name} if profile else {}),
               "distill_model": distill_model,
-              "distill_depth": distill_depth, "distill_sampled": is_sampled_depth(distill_depth),
+              "distill_depth": distill_depth, "distill_sampled": not profile and is_sampled_depth(distill_depth),
               "quality_dropped": {}, "selected": 0, "selected_candidates": [],
               "archived": [], "fetches": [], "errors": [],
               "candidate_failures": [], "counters": {"discover_actions": {},
@@ -1749,14 +1790,18 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             # 发现侧诊断（X 话题翻页：请求页数/实捕页数/游标是否跟进）。
             report["discover_diagnostics"] = dict(discover_diagnostics)
         report["quality_dropped"] = discovered_dropped
-        selected, selected_dropped = select_candidates(
-            candidates, query or url,
-            YOUTUBE_MAX_CANDIDATES if source == "youtube" else top)
+        limit = YOUTUBE_MAX_CANDIDATES if source == "youtube" else top
+        if profile:
+            from .ranking import merge_and_rank
+            ranked = merge_and_rank(list(annotate(candidates)), query or url, weights=profile.weights)
+            selected, selected_dropped = ranked["candidates"][:limit], ranked["dropped"]
+        else:
+            from .ranking import score_candidate
+            selected, selected_dropped = select_candidates(candidates, query or url, limit)
+            for cand in selected:
+                cand.score, cand.score_reasons = score_candidate(cand, query or url or "")
         for key, value in selected_dropped.items():
             report["quality_dropped"][key] = report["quality_dropped"].get(key, 0) + value
-        from .ranking import score_candidate
-        for cand in selected:
-            cand.score, cand.score_reasons = score_candidate(cand, query or url or "")
         report["selected"] = len(selected)
         report["selected_candidates"] = [
             {"url": candidate.url, "title": candidate.title,
@@ -1815,20 +1860,20 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             # 长文分块蒸馏：超过 60,000 字就切块蒸馏再合并，不再一截了之。
             body, distill_provenance = _distill_document(
                 fetched["text"], run_dir=run_dir, run_id=run_id, title=title,
-                model=distill_model, depth=distill_depth,
+                model=distill_model, depth=distill_depth, profile=profile,
                 on_subprocess=lambda: report["counters"].__setitem__(
                     "ed_subprocesses", report["counters"]["ed_subprocesses"] + 1),
                 on_title_patched=lambda value: title_state.__setitem__("patched", value),
             )
             title_patched = title_state["patched"]
             chunk_provenance = {key: distill_provenance[key]
-                                for key in CHUNK_PROVENANCE if key in distill_provenance}
+                                for key in DISTILL_PROVENANCE if key in distill_provenance}
             metadata = {
                 "run_id": run_id, "query": query or url, "source": source,
                 "discovered_channel": discovered_channel, "fetch_channel": fetched["channel"],
                 "url": candidate.url, "fetched_at": fetched_at,
                 "distill_model": distill_model, "distilled_at": datetime.now(timezone.utc).isoformat(),
-                "distill_depth": distill_depth, "distill_sampled": is_sampled_depth(distill_depth),
+                "distill_depth": distill_depth, "distill_sampled": not profile and is_sampled_depth(distill_depth),
                 "complete": fetched["complete"], "pipeline_version": PIPELINE_VERSION,
                 "content_chars": content_chars,
                 "distill_input_chars": distill_provenance["distill_input_chars"],
