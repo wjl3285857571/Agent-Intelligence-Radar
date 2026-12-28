@@ -220,6 +220,20 @@ def test_maimai_search_maps_cards_and_keeps_page_url(monkeypatch):
     assert kept[0].published_at is None
 
 
+def test_maimai_search_login_wall_stops_before_returning_any_rows(monkeypatch):
+    from air.errors import ErrorClass
+    from air.fetch import maimai
+    from air.registry import AllChannelsFailed
+
+    payload = dict(_MAIMAI_SEARCH_PAYLOAD, login_required=True)
+    monkeypatch.setattr(maimai, "run_bridge", _fake_bridge(payload))
+    monkeypatch.setattr(maimai, "_command", lambda params: ["fake-bridge"])
+    with pytest.raises(AllChannelsFailed) as excinfo:
+        maimai.search_maimai("离线测试", 1)
+    assert excinfo.value.error_class == ErrorClass.NEED_CREDENTIAL.value
+    assert len(excinfo.value.attempts) == 1
+
+
 def test_maimai_search_empty_results_is_empty_result(monkeypatch):
     from air.errors import ErrorClass
     from air.fetch import maimai

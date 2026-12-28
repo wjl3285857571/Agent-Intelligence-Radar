@@ -25,6 +25,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - Normalize Douban subject and Liepin job links before calling the browser bridge. Douban detail probes skip unrelated search hits.
 
+- Verified the existing Maimai login requirement offline for both search and detail. No live account check was performed.
+
 ## [0.4.7] — 2026-12-23
 
 **Theme: X Article full-text reconstruction via `fxtwitter` blocks and non-silent `x_thread` syndication 403 diagnostics.** Verified on 2026-12-23: `pytest` → **1594 passed** (0 failed, 0 skipped).
