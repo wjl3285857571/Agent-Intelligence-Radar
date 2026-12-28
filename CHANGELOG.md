@@ -19,6 +19,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - Distillation now links related local archives, marks bounded sentence-level changes and skips repeat model calls for identical complete inputs and recipes. `--library` and `--topic` also work with `--prepare` and pipeline archives.
 
+- `pipeline --days N` produces a dated, multi-source Markdown report. A shared UTC window filters results before merging or auto-pick. Explicit `--top 1` is now respected.
+
 ## [0.4.7] — 2026-12-23
 
 **Theme: X Article full-text reconstruction via `fxtwitter` blocks and non-silent `x_thread` syndication 403 diagnostics.** Verified on 2026-12-23: `pytest` → **1594 passed** (0 failed, 0 skipped).

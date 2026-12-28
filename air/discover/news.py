@@ -121,16 +121,19 @@ def google_news(query, limit, params):
     return kept[:limit], dropped
 
 
-def search_news(query, limit=5, *, source="news", health=None, diagnostics=None):
+def search_news(query, limit=5, *, source="news", health=None, diagnostics=None, days=None):
     """Use one ordered registry chain, optionally pinning a single provider."""
     require_query_and_limit(query, limit, strip=True)
     if source not in NEWS_SOURCES:
         raise ValueError("unsupported news source")
+    if days is not None and (type(days) is not int or days < 1):
+        raise ValueError("days must be a positive integer")
+    window = {"days": days} if days else {}
     pinned = {"gdelt": ["gdelt_doc"], "google_news": ["google_news_rss"]}
     preferred = "google_news_rss" if _HAN.search(query) else "gdelt_doc"
     outcome = run_chain("search_news", {
-        "gdelt_doc": lambda params: gdelt(query.strip(), limit, params),
-        "google_news_rss": lambda params: google_news(query.strip(), limit, params),
+        "gdelt_doc": lambda params: gdelt(query.strip(), limit, {**params, **window}),
+        "google_news_rss": lambda params: google_news(query.strip(), limit, {**params, **window}),
     }, health=health, channel_ids=pinned.get(source), preferred_channel=preferred)
     if diagnostics is not None:
         failures = [{"channel": a.channel_id,

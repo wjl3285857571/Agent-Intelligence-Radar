@@ -79,6 +79,7 @@ from .models import Candidate
 from .quality import canonicalize_url, filter_candidates
 from .redact import redact_text
 from .registry import AllChannelsFailed, run_chain
+from .time_window import filter_window, make_window, write_window_report
 
 
 PIPELINE_VERSION = "1.0"
@@ -1311,12 +1312,13 @@ def _boss_discovery(source, query, url, top):
     return search_boss(query, top)
 
 
-def _news_discovery(source, query, url, top, diagnostics=None):
-    return search_news(query, top, source=source, diagnostics=diagnostics)
+def _news_discovery(source, query, url, top, diagnostics=None, window=None):
+    options = {"days": window["days"]} if window else {}
+    return search_news(query, top, source=source, diagnostics=diagnostics, **options)
 
 
-def _hackernews_discovery(source, query, url, top):
-    return search_hackernews(query, top)
+def _hackernews_discovery(source, query, url, top, window=None):
+    return search_hackernews(query, top, window=window) if window else search_hackernews(query, top)
 
 
 def _arxiv_discovery(source, query, url, top):
@@ -1438,7 +1440,7 @@ def _discover(*, source, query, url, top, diagnostics=None):
     return discover(source=source, query=query, url=url, top=top)
 
 
-def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
+def discover_all_candidates(*, query=None, url=None, top=1, sources=None, days=None):
     """Run discovery on every registered platform and return raw candidates.
 
     Single-platform failures are recorded per platform (error_class kept) and
@@ -1451,6 +1453,7 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
     ``Candidate`` objects themselves (they carry the fields the relevance
     sort reads), ``pipeline --source all`` needs the report fragment.
     """
+    window = make_window(days, query, url)
     implicit_all = sources is None
     if implicit_all:
         # The default round runs the chain once. The two provider names are explicit pins.
@@ -1461,6 +1464,8 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
         raise ValueError("unsupported source: " + ", ".join(unknown))
     result = {"candidates": [], "platforms": {}, "duplicates": [], "errors": [],
               "quality_dropped": {}, "counters": {"discover_actions": {}}}
+    if window:
+        result["time_window"] = window
     seen = {}
     for source in sources:
         discover = _DISCOVERY_REGISTRY[source]
@@ -1480,6 +1485,11 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
         if action:
             result["counters"]["discover_actions"][action] = 1
         platform_diagnostics = {}
+        # Ask the time-aware feeds for one page, then independently check
+        # every date before applying the per-source cap and cross-source dedupe.
+        native = window and (source in NEWS_SOURCES or source == "hackernews")
+        options = {"window": window} if native else {}
+        limit = max(top, 10) if native else max(top, 1)
         try:
             if source == "zhihu" and implicit_all:
                 # Only an explicit Zhihu selection may use the limited official quota.
@@ -1489,19 +1499,24 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
             elif source == "x" or source in NEWS_SOURCES:
                 candidates, dropped, channel = discover(
                     source=source, query=query, url=input_url,
-                    top=max(top, 1), diagnostics=platform_diagnostics)
+                    top=limit, diagnostics=platform_diagnostics, **options)
             else:
                 candidates, dropped, channel = discover(
                     source=source, query=query, url=url,
-                    top=YOUTUBE_MAX_CANDIDATES if source == "youtube" else max(top, 1))
+                    top=YOUTUBE_MAX_CANDIDATES if source == "youtube" else limit, **options)
         except Exception as exc:
             classified = classify(exc)
             result["errors"].append({"platform": source,
                                      "error_class": classified.error_class.value,
                                      "detail": classified.detail})
             continue
+        discovered_count = len(candidates)
+        if window:
+            candidates, time_counts = filter_window(candidates, window)
         kept = 0
         for candidate in annotate(candidates):
+            if window and kept >= top:
+                break
             key = candidate.canonical_url or candidate.url
             if key and key in seen:
                 result["duplicates"].append({
@@ -1515,7 +1530,9 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
             kept += 1
         result["quality_dropped"][source] = dict(dropped)
         platform_entry = {"discovered_channel": channel,
-                          "discovered": len(candidates), "kept": kept}
+                          "discovered": discovered_count, "kept": kept}
+        if window:
+            platform_entry["time_filter"] = time_counts
         if platform_diagnostics:
             platform_entry["diagnostics"] = dict(platform_diagnostics)
         result["platforms"][source] = platform_entry
@@ -1523,13 +1540,14 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
 
 
 def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None,
-                  sources=None, source="all", profile=None):
+                  sources=None, source="all", profile=None, days=None):
     """Run discovery on every registered platform and aggregate one manifest."""
-    run_id = run_id or datetime.now().strftime("air-all-%Y%m%d-%H%M")
+    run_id = run_id or datetime.now().strftime("air-all-%Y%m%d-%H%M%S-%f")
     run_dir = Path(output_dir or Path("runs") / run_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     http_before = http_request_stats()
-    discovered = discover_all_candidates(query=query, url=url, top=top, sources=sources)
+    discovered = discover_all_candidates(
+        query=query, url=url, top=top, sources=sources, **({"days": days} if days is not None else {}))
     selected_candidates = discovered["candidates"]
     if profile:
         from .ranking import merge_and_rank
@@ -1563,6 +1581,7 @@ def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None,
               "platforms": discovered["platforms"]}
     report["counters"]["http_requests"] = http_request_delta(http_before)
     report["counters"]["http_requests_scope"] = HTTP_REQUEST_SCOPE
+    write_window_report(run_dir, report, discovered)
     _write_manifest(run_dir, report)
     report["manifest"] = str(run_dir / "manifest.json")
     return report
@@ -1574,7 +1593,7 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
                           output_dir=None, run_id=None,
                           distill=False, distill_model=None,
                           distill_depth=DISTILL_DEPTH, fetcher=None, profile=None,
-                          library=None, topic=None):
+                          library=None, topic=None, days=None):
     """Multi-source discovery → merge/dedupe + explainable ranking → auto-pick top N fetch.
 
     Automatically advances to the next candidate on fetch failure, preserves
@@ -1600,6 +1619,7 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
 
     discovered = discover_all_candidates(
         query=query, top=max(per_source_top, top), sources=sources,
+        **({"days": days} if days is not None else {}),
     )
     ranked_bundle = merge_and_rank(discovered["candidates"], query,
                                    weights=profile.weights if profile else None)
@@ -1696,6 +1716,9 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
                 "canonical_url": cand.canonical_url,
                 "fetchability": cand.fetchability,
                 "source_channel": cand.source_channel,
+                **({"published_at": cand.published_at, "seen_at": (cand.metrics or {}).get("seen_at"),
+                    "excerpt_only": bool((cand.metrics or {}).get("excerpt_only"))}
+                   if days is not None else {}),
                 "sources": list((cand.metrics or {}).get("sources") or [cand.source_channel]),
                 "score": cand.score,
                 "score_reasons": list(cand.score_reasons or []),
@@ -1738,6 +1761,7 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
     }
     report["counters"]["http_requests"] = http_request_delta(http_before)
     report["counters"]["http_requests_scope"] = HTTP_REQUEST_SCOPE
+    write_window_report(run_dir, report, discovered)
     _write_manifest(run_dir, report)
     report["manifest"] = str(run_dir / "manifest.json")
     return report
@@ -1747,17 +1771,20 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
                  distill_model=None, distill_depth=DISTILL_DEPTH,
                  auto_pick=False, pick_strategy="diversity", max_per_platform=2,
                  max_attempts=None, sources=None, distill=False, x_replies=None, profile=None,
-                 library=None, topic=None):
+                 library=None, topic=None, days=None):
     """Run discovery, quality gate, selection, registered fetch, ed, and archive."""
     if top <= 0:
         raise ValueError("top must be positive")
     validate_history_options(library, topic)
     profile = load_profile(profile)
-    discovery_only = source in NEWS_SOURCES or source == "zhihu"
+    if days is not None and (url or source in _URL_ONLY_SOURCES):
+        raise ValueError("days requires a keyword query, not a direct URL source")
+    discovery_only = source in NEWS_SOURCES or source == "zhihu" or days is not None
     if discovery_only:
         if not str(query or "").strip():
             raise ValueError("query is required")
-        sources = [source]
+        if source != "all":
+            sources = [source]
         auto_pick = auto_pick or distill
     if (source == "all" or discovery_only) and auto_pick:
         return discover_and_autopick(
@@ -1773,12 +1800,12 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             fetcher=(None if x_replies is None else
                      lambda item: fetch_candidate(item, x_replies=x_replies)),
             distill_model=distill_model,
-            distill_depth=distill_depth, profile=profile, library=library, topic=topic,
+            distill_depth=distill_depth, profile=profile, library=library, topic=topic, days=days,
         )
     if source == "all" or discovery_only:
         # 纯发现轮不蒸馏：不该在干净环境里逼人先配模型/钥匙。
         return _discover_all(query=query, url=url, top=top, output_dir=output_dir,
-                             run_id=run_id, sources=sources, source=source, profile=profile)
+                             run_id=run_id, sources=sources, source=source, profile=profile, days=days)
     if source in _URL_ONLY_SOURCES and not url:
         raise ValueError(f"url is required for {source} source")
     if source == "x" and not url and not query:

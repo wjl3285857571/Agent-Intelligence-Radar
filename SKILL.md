@@ -32,6 +32,8 @@ air search "智能体记忆系统" --sources bilibili,weibo --top 8 --no-summary
 - 宿主完成：读取清单（仅标题 / 平台 / 作者，不读正文），用当前对话模型做一段 300–500 字整体归纳（题材分布 / 共识 / 分歧），并把归纳补写或直接呈现给用户。
 - **严守边界**：归纳只基于标题层，看不出的结论直接说「从标题看不出」；不逐条摘要，需要深挖单篇时再跑 `distill`。
 
+- 用户明确要求近 N 天的多源检索报告时，使用 `air pipeline --source all --sources google_news,hackernews --query robotics --days 30 --top 5`，按请求替换来源、话题、天数。交付 `report.md` 时保留来源失败、收录时间和日期待核提示。未要求全文时只做发现。
+
 ### 二、蒸馏（给人读）
 
 ```bash

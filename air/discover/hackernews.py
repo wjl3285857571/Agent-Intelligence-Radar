@@ -27,12 +27,17 @@ def _candidate(hit, query):
     )
 
 
-def _search(params, query):
+def _search(params, query, window=None):
     base = params.get("api_base", ALGOLIA_SEARCH).rstrip("/")
-    query_string = urllib.parse.urlencode({
+    fields = {
         "query": query, "tags": "story",
         "hitsPerPage": int(params.get("page_size", 10)),
-    })
+    }
+    if window:
+        start = int(datetime.fromisoformat(window["start_utc"]).timestamp())
+        end = int(datetime.fromisoformat(window["end_utc"]).timestamp())
+        fields["numericFilters"] = f"created_at_i>={start},created_at_i<={end}"
+    query_string = urllib.parse.urlencode(fields)
     payload = _json(f"{base}?{query_string}", float(params.get("timeout_s", 20)),
                     min_interval_ms=int(params.get("min_interval_ms", 200)))
     hits = payload.get("hits") if isinstance(payload, dict) else None
@@ -41,10 +46,10 @@ def _search(params, query):
     return hits
 
 
-def search_hackernews(query, limit=5, *, health=None):
+def search_hackernews(query, limit=5, *, health=None, window=None):
     require_query_and_limit(query, limit, strip=True)
     outcome = run_chain("search_hackernews", {
-        CHANNEL_SEARCH: lambda params: _search(params, query),
+        CHANNEL_SEARCH: lambda params: _search(params, query, window),
     }, health=health)
     candidates = [_candidate(hit, query) for hit in outcome.value if hit.get("objectID")]
     kept, dropped = filter_candidates(candidates)

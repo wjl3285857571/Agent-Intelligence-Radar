@@ -2791,3 +2791,11 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 - 同一原文、模型、深度与完整分型模板，且两次来源完整、往期未截断，直接引用已有蒸馏版。独立要求的洞察版仍单独生成。宿主模式把引用说明放入 `history_note`，由宿主写入成稿。
 - 新材料仍完整走蒸馏流程。取每篇前 128 个不重复、至少 8 字符的可比句，归一空白后做本地比对。增量指文字差异，不能据此认定首次报道。无可比依据的旧稿只作引用。旧稿正文不会进入模型。
 - 实测 [Telegram 单条](https://t.me/telegram/460) 连跑两次，蒸馏进程计数 1 → 0，第二次链接指回第一期。再跑[频道](https://t.me/s/telegram)计数为 1，样本中 5 句重复、31 句往期未见。
+
+### T.8 近 N 天多源检索报告
+
+`air pipeline --source all --sources google_news,hackernews --query robotics --days 30 --top 5` 在运行目录生成 `report.md` 和 `manifest.json`，无需配置模型。`--days` 接受正整数，适用于关键词。以本轮开始的 UTC 时间为上界，向前 N × 24 小时，含起止两端。按各通道提供的发布或更新时间过滤，GDELT 单列收录时间，不用抓取时间替代未知日期。缺日期放在待核区，过期和未来记录不进入时间线和自动挑选。
+
+[新闻索引的时间参数](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/)、Google News 的 `when:Nd` 和 [Algolia 数字过滤](https://www.algolia.com/doc/api-reference/api-parameters/numericFilters)先缩小范围，AIR 再统一复核。其余来源只筛选本轮返回的候选，不承诺完整覆盖。`--top` 在纯发现时为每源保留上限（时间窗默认 5），`--auto-pick` 时为最终抓取目标数（默认 3），显式 1 只选 1 条。时间窗下 `--distill` 启用自动挑选并蒸馏。
+
+实测 `robotics` 近 30 天，两源各保留 5 条，10 条日期全部在窗内。另加 `--auto-pick --top 1 --distill --profile tech` 只抓取并归档了 [Hacker News 帖子](https://news.ycombinator.com/item?id=50913514)，不含外链正文。`climate change` 近 7 天的 GDELT 单源实测仍为 `RATE_LIMITED`。离线覆盖时间边界、时区、缺日期、去重前筛选、来源故障、标题转义与隐式知乎零额度。

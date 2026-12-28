@@ -138,6 +138,8 @@ export AIR_REDDIT_PROXY="https://relay.example/"    # reader / relay 前缀（�
 
 配了以后 JSON 通道排在链首，游客态浏览器桥继续做兜底；`air doctor --action fetch_reddit_post` 会做一次真实 `.json` 读取。不配时这两条报 `NEED_CONFIG`（缺配置，不是缺登录），请求由浏览器路线完成。**这条 JSON 路线在本机没有可用代理，未对真实上游验证过**——见 [`docs/channel-status.md`](docs/channel-status.md) §M.5。
 
+**近 N 天检索报告**。`air pipeline --source all --sources google_news,hackernews --query robotics --days 30 --top 5` 输出时间线、来源统计、缺日期条目和失败记录。加 `--auto-pick --top 1` 最多抓取 1 条成功结果，`--distill` 可继续成文。[时间与覆盖口径](docs/channel-status.md#t8-近-n-天多源检索报告)。
+
 **免密钥新闻检索**。用 `air search "机器人" --sources news --no-summary` 按标题检索，或用 `air pipeline --source news --query robotics` 写发现清单。含汉字的查询先搜 Google News RSS，其他查询先搜 GDELT，首选失败时换另一路。可单独指定 `gdelt` 或 `google_news`。RSS 中转链接仅作线索，自动挑选保留标题与来源。Telegram 公开频道支持 `air fetch https://t.me/s/telegram --limit 5` 与按单条消息链接蒸馏。
 
 **知乎额度**。聚合检索默认只走既有浏览器桥与 Keenable。显式指定 `--sources zhihu` 或 `pipeline --source zhihu` 才允许搜索链使用官方额度。发现层摘要会保留，全文未取到时不生成全文归档。官方搜索的 doctor 只检查配置。

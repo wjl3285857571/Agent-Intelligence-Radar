@@ -126,7 +126,10 @@ def build_parser():
                                                       "all"), required=True)
     pipeline_parser.add_argument("--query")
     pipeline_parser.add_argument("--url")
-    pipeline_parser.add_argument("--top", type=int, default=1)
+    pipeline_parser.add_argument("--top", type=int, default=None,
+                                 help="每源候选数，自动挑选时为最终抓取数上限")
+    pipeline_parser.add_argument("--days", type=int,
+                                 help="检索近 N 天并写出 report.md，缺日期线索单列，默认只发现")
     pipeline_parser.add_argument(
         "--auto-pick", action="store_true",
         help="多源合并打分后自动挑 top N（默认 3）接力抓全文，失败自动顺延")
@@ -256,9 +259,11 @@ def main():
                 [s.strip() for s in args.sources.split(",") if s.strip()]
                 if args.sources else None
             )
-            effective_top = 3 if (args.auto_pick and args.top == 1) else args.top
+            picking = args.auto_pick or (args.days is not None and args.distill)
+            default_top = 3 if picking else (5 if args.days is not None else 1)
+            effective_top = args.top if args.top is not None else default_top
             report = run_pipeline(source=args.source, query=args.query, url=args.url,
-                                  top=effective_top, output_dir=args.output_dir, run_id=args.run_id,
+                                  top=effective_top, days=args.days, output_dir=args.output_dir, run_id=args.run_id,
                                   distill_model=args.model,
                                   auto_pick=args.auto_pick,
                                   pick_strategy=args.pick_strategy,
@@ -269,6 +274,8 @@ def main():
                                   library=args.library, topic=args.topic)
             print(redact_text(render_pipeline(report)) if args.json else
                   f"run_id={report['run_id']} selected={report['selected']} archived={len(report['archived'])} errors={len(report['errors'])}")
+            if not args.json and report.get("report_path"):
+                print(redact_text(report["report_path"]))
             if report["errors"]:
                 raise SystemExit(1)
         except Exception as exc:
