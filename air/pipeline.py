@@ -74,6 +74,7 @@ from .fetch.xiaoyuzhou import kind_for_url
 from .fetch.zhihu import fetch_zhihu, fetch_zhihu_comments, fetch_zhihu_creator
 from .fetch.zhihu import kind_for_input as kind_for_zhihu
 from .health import HealthStore
+from .history import history_note, lookup_history, validate_history_options
 from .models import Candidate
 from .quality import canonicalize_url, filter_candidates
 from .redact import redact_text
@@ -1128,7 +1129,7 @@ def merge_chunk_distillations(parts, title):
 def _distill_document(text, *, run_dir, run_id, title, model=None, depth=DISTILL_DEPTH,
                       chunk_threshold=DISTILL_CHUNK_THRESHOLD,
                       chunk_chars=DISTILL_CHUNK_CHARS, max_chunks=DISTILL_MAX_CHUNKS,
-                      fast=True, on_subprocess=None, on_title_patched=None, profile=None):
+                      fast=True, on_subprocess=None, on_title_patched=None, profile=None, history=None):
     """蒸馏一份可能很长的正文，返回 ``(body, provenance)``。
 
     正文不超过 ``chunk_threshold`` 时就是一次普通蒸馏（行为与以前一致）；超过就按
@@ -1138,6 +1139,13 @@ def _distill_document(text, *, run_dir, run_id, title, model=None, depth=DISTILL
     """
     if not str(text or "").strip():
         raise PipelineError("no_content", "EMPTY_RESULT")
+    if history and history["reused"]:
+        if on_title_patched:
+            on_title_patched(True)
+        return "# 本期沿用往期蒸馏", {
+            "distill_input_chars": 0, "truncated_for_distill": False,
+            **({"profile": profile.name} if profile else {}),
+        }
     scores = []
     options = {"profile": profile, "on_profile_score": scores.append} if profile else {}
     extra = {"profile": profile.name, "profile_scores": scores} if profile else {}
@@ -1177,7 +1185,7 @@ def _distill_document(text, *, run_dir, run_id, title, model=None, depth=DISTILL
     }
 
 
-def archive_item(output_dir, filename, metadata, body):
+def archive_item(output_dir, filename, metadata, body, *, source_text=None):
     """Write one Markdown artifact with all required provenance fields."""
     missing = [key for key in REQUIRED_PROVENANCE if key not in metadata]
     if missing:
@@ -1196,7 +1204,7 @@ def archive_item(output_dir, filename, metadata, body):
     for key in DISTILL_PROVENANCE:
         if key in metadata:
             provenance[key] = metadata[key]
-    for key in ("pick_score", "pick_reasons", "pick_sources", "excerpt_only"):
+    for key in ("pick_score", "pick_reasons", "pick_sources", "excerpt_only", "history"):
         if key in metadata and metadata[key] is not None:
             provenance[key] = metadata[key]
     front_matter = yaml.safe_dump(provenance, allow_unicode=True, sort_keys=False).strip()
@@ -1212,6 +1220,9 @@ def archive_item(output_dir, filename, metadata, body):
                            f"（采样模式：长文经 ed 采样处理，可能仅覆盖首尾；引用请回原文核对）\n\n")
         else:
             header_note = f"> 蒸馏深度：{depth}（采样模式；引用请回原文核对）\n\n"
+    note = history_note(metadata.get("history") or {}, source_text)
+    if note:
+        body = body.rstrip() + "\n\n" + note
     path.write_text(f"---\n{front_matter}\n---\n\n{header_note}{body.rstrip()}\n",
                     encoding="utf-8")
     return path
@@ -1562,7 +1573,8 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
                           max_attempts=None,
                           output_dir=None, run_id=None,
                           distill=False, distill_model=None,
-                          distill_depth=DISTILL_DEPTH, fetcher=None, profile=None):
+                          distill_depth=DISTILL_DEPTH, fetcher=None, profile=None,
+                          library=None, topic=None):
     """Multi-source discovery → merge/dedupe + explainable ranking → auto-pick top N fetch.
 
     Automatically advances to the next candidate on fetch failure, preserves
@@ -1574,13 +1586,14 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
         raise ValueError("query is required")
     if top <= 0:
         raise ValueError("top must be positive")
+    validate_history_options(library, topic)
     profile = load_profile(profile)
     if distill and distill_model is None:
         distill_model = resolve_distill_model()
 
     from .ranking import merge_and_rank, pick_and_fetch
 
-    run_id = run_id or datetime.now().strftime("air-autopick-%Y%m%d-%H%M")
+    run_id = run_id or datetime.now().strftime("air-autopick-%Y%m%d-%H%M%S-%f")
     run_dir = Path(output_dir or Path("runs") / run_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     http_before = http_request_stats()
@@ -1619,14 +1632,20 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
         })
         if distill:
             title = item["title"]
+            history = lookup_history(
+                run_dir=run_dir, text=item["text"], title=title, url=item["url"], query=query,
+                model=distill_model, depth=distill_depth, profile=profile, complete=item["complete"],
+                library=library, topic=topic)
+            fetches[-1]["history"] = history
             title_state = {"patched": False}
             body, distill_provenance = _distill_document(
                 item["text"], run_dir=run_dir, run_id=run_id, title=title,
-                model=distill_model, depth=distill_depth, profile=profile,
+                model=distill_model, depth=distill_depth, profile=profile, history=history,
                 on_subprocess=lambda: None,
                 on_title_patched=lambda value: title_state.__setitem__("patched", value),
             )
-            ed_count += distill_provenance.get("distill_chunks", 1)
+            if not history["reused"]:
+                ed_count += distill_provenance.get("distill_chunks", 1)
             chunk_provenance = {key: distill_provenance[key]
                                 for key in DISTILL_PROVENANCE if key in distill_provenance}
             metadata = {
@@ -1637,7 +1656,8 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
                 "distill_model": distill_model,
                 "distilled_at": datetime.now(timezone.utc).isoformat(),
                 "distill_depth": distill_depth,
-                "distill_sampled": not profile and is_sampled_depth(distill_depth),
+                "history": history,
+                "distill_sampled": not history["reused"] and not profile and is_sampled_depth(distill_depth),
                 "complete": item["complete"], "pipeline_version": PIPELINE_VERSION,
                 "content_chars": item["text_chars"],
                 "distill_input_chars": distill_provenance["distill_input_chars"],
@@ -1651,7 +1671,8 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
                 **chunk_provenance,
             }
             slug = re.sub(r"[^a-z0-9]+", "-", title.casefold()).strip("-")[:60] or "item"
-            path = archive_item(run_dir, f"{idx:02d}-{item['platform']}-{slug}.md", metadata, body)
+            path = archive_item(run_dir, f"{idx:02d}-{item['platform']}-{slug}.md", metadata, body,
+                                source_text=item["text"])
             archived.append(path.name)
 
     report = {
@@ -1725,10 +1746,12 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
 def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id=None,
                  distill_model=None, distill_depth=DISTILL_DEPTH,
                  auto_pick=False, pick_strategy="diversity", max_per_platform=2,
-                 max_attempts=None, sources=None, distill=False, x_replies=None, profile=None):
+                 max_attempts=None, sources=None, distill=False, x_replies=None, profile=None,
+                 library=None, topic=None):
     """Run discovery, quality gate, selection, registered fetch, ed, and archive."""
     if top <= 0:
         raise ValueError("top must be positive")
+    validate_history_options(library, topic)
     profile = load_profile(profile)
     discovery_only = source in NEWS_SOURCES or source == "zhihu"
     if discovery_only:
@@ -1750,7 +1773,7 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             fetcher=(None if x_replies is None else
                      lambda item: fetch_candidate(item, x_replies=x_replies)),
             distill_model=distill_model,
-            distill_depth=distill_depth, profile=profile,
+            distill_depth=distill_depth, profile=profile, library=library, topic=topic,
         )
     if source == "all" or discovery_only:
         # 纯发现轮不蒸馏：不该在干净环境里逼人先配模型/钥匙。
@@ -1764,7 +1787,7 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
         raise ValueError("query is required")
     if distill_model is None:
         distill_model = resolve_distill_model()
-    run_id = run_id or datetime.now().strftime("air-%Y%m%d-%H%M")
+    run_id = run_id or datetime.now().strftime("air-%Y%m%d-%H%M%S-%f")
     run_dir = Path(output_dir or Path("runs") / run_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     http_before = http_request_stats()
@@ -1856,11 +1879,16 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             })
             content_chars = len(fetched["text"])
             title = fetched.get("title") or candidate.title
+            history = lookup_history(
+                run_dir=run_dir, text=fetched["text"], title=title, url=candidate.url, query=query,
+                model=distill_model, depth=distill_depth, profile=profile, complete=fetched["complete"],
+                library=library, topic=topic)
+            report["fetches"][-1]["history"] = history
             title_state = {"patched": False}
             # 长文分块蒸馏：超过 60,000 字就切块蒸馏再合并，不再一截了之。
             body, distill_provenance = _distill_document(
                 fetched["text"], run_dir=run_dir, run_id=run_id, title=title,
-                model=distill_model, depth=distill_depth, profile=profile,
+                model=distill_model, depth=distill_depth, profile=profile, history=history,
                 on_subprocess=lambda: report["counters"].__setitem__(
                     "ed_subprocesses", report["counters"]["ed_subprocesses"] + 1),
                 on_title_patched=lambda value: title_state.__setitem__("patched", value),
@@ -1873,7 +1901,8 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
                 "discovered_channel": discovered_channel, "fetch_channel": fetched["channel"],
                 "url": candidate.url, "fetched_at": fetched_at,
                 "distill_model": distill_model, "distilled_at": datetime.now(timezone.utc).isoformat(),
-                "distill_depth": distill_depth, "distill_sampled": not profile and is_sampled_depth(distill_depth),
+                "distill_depth": distill_depth, "history": history,
+                "distill_sampled": not history["reused"] and not profile and is_sampled_depth(distill_depth),
                 "complete": fetched["complete"], "pipeline_version": PIPELINE_VERSION,
                 "content_chars": content_chars,
                 "distill_input_chars": distill_provenance["distill_input_chars"],
@@ -1887,7 +1916,8 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             }
             slug = re.sub(r"[^a-z0-9]+", "-", title.casefold()).strip("-")[:60] or "item"
             archived_index += 1
-            path = archive_item(run_dir, f"{archived_index:02d}-{source}-{slug}.md", metadata, body)
+            path = archive_item(run_dir, f"{archived_index:02d}-{source}-{slug}.md", metadata, body,
+                                source_text=fetched["text"])
             report["archived"].append(path.name)
             if source == "youtube":
                 break

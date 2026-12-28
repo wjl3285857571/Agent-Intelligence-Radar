@@ -155,6 +155,8 @@ export AIR_REDDIT_PROXY="https://relay.example/"    # reader / relay 前缀（�
 
 ## 两种分开的蒸馏能力
 
+**同话题往期**。默认在 `runs/` 内查找同源或相近话题的成稿。`air distill ./新材料.md --topic 机器人 --library ./往期` 指定已有库和话题。`--prepare` 会给宿主返回 `history_note`。同一原文和设置可直接引用完整旧稿，其他情况标注文字增量。[比对范围与限制](docs/channel-status.md#t7-本地往期引用)。
+
 **可选分型**。`air distill ./论文.pdf --profile tech --prepare` 交给宿主按技术规则成文。另有 `news`（新闻）、`finance`（财经）和 `creator`（创作者素材）。`pipeline` 同样支持 `--profile`。复制 [Markdown 模板](everything_distill/templates/profile_tech.md)后可用 `--profile ./自定.md` 调整候选权重、正文小节与评分规则。[评分和证据边界](docs/channel-status.md#t6-蒸馏分型与证据评分)详见通道记录。
 
 - **普通蒸馏（`air distill`）**：**给人读的**——提炼脉络、结构与重点，让你快速读懂这篇内容在讲什么。

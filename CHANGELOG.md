@@ -17,6 +17,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - Added editable Markdown profiles for news, technical analysis, finance and creative research. Pipeline ranking uses the configured signal weights. Distillation scores each section against a verified source excerpt.
 
+- Distillation now links related local archives, marks bounded sentence-level changes and skips repeat model calls for identical complete inputs and recipes. `--library` and `--topic` also work with `--prepare` and pipeline archives.
+
 ## [0.4.7] — 2026-12-23
 
 **Theme: X Article full-text reconstruction via `fxtwitter` blocks and non-silent `x_thread` syndication 403 diagnostics.** Verified on 2026-12-23: `pytest` → **1594 passed** (0 failed, 0 skipped).

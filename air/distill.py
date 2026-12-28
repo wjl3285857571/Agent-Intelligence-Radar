@@ -20,6 +20,7 @@ from everything_distill.distill.profile import INSTRUCTIONS, load_profile
 
 from .config import resolve_distill_model
 from .fetchability import platform_fetchability
+from .history import history_note, lookup_history, validate_history_options
 from .models import Candidate
 from .pipeline import (DISTILL_PROVENANCE, DISTILL_CHUNK_CHARS,
                        DISTILL_CHUNK_THRESHOLD, DISTILL_MAX_CHUNKS,
@@ -126,24 +127,28 @@ def load_target(target, *, x_replies=None):
 
 
 def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEPTH,
-                output_dir=None, run_id=None, x_replies=None, profile=None):
+                output_dir=None, run_id=None, x_replies=None, profile=None, library=None, topic=None):
     """蒸馏单个目标；``insights=True`` 时额外出洞察版。
 
     深度决定两件事（写进 README，不靠猜）：``quick`` 走 ed 的 ``--fast``（长文
     按章采样，快）；``standard`` / ``deep`` 走完整通读 + 逐章讲述（慢但完整）。
     """
+    validate_history_options(library, topic)
     profile = load_profile(profile)
     if depth not in DISTILL_DEPTHS:
         raise ValueError(f"unsupported depth: {depth} (expected one of {', '.join(DISTILL_DEPTHS)})")
     if model is None:
         model = resolve_distill_model()
     fast = depth == "quick" and not profile
-    run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M%S")
+    run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M%S-%f")
     run_dir = Path(output_dir or Path("runs") / run_id).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     source = load_target(target, x_replies=x_replies)
     title = source["title"] or "untitled"
     slug = slug_for(title)
+    history = lookup_history(
+        run_dir=run_dir, text=source["text"], title=title, url=source["url"], complete=source["complete"],
+        model=model, depth=depth, profile=profile, library=library, topic=topic)
     counters = {"ed_subprocesses": 0}
 
     def count_subprocess():
@@ -156,7 +161,7 @@ def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEP
     chunk_threshold = DISTILL_CHUNK_THRESHOLD if fast or profile else len(source["text"]) + 1
     body, provenance = _distill_document(
         source["text"], run_dir=run_dir, run_id=run_id, title=title, model=model,
-        depth=depth, chunk_threshold=chunk_threshold, fast=fast, profile=profile,
+        depth=depth, chunk_threshold=chunk_threshold, fast=fast, profile=profile, history=history,
         on_subprocess=count_subprocess,
         on_title_patched=lambda value: title_state.__setitem__("patched", value))
     chunk_provenance = {key: provenance[key]
@@ -167,7 +172,8 @@ def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEP
         "url": source["url"], "fetched_at": source["fetched_at"],
         "distill_model": model,
         "distilled_at": datetime.now(timezone.utc).isoformat(),
-        "distill_depth": depth, "distill_sampled": fast and is_sampled_depth(depth),
+        "distill_depth": depth, "distill_sampled": not history["reused"] and fast and is_sampled_depth(depth),
+        "history": history,
         "complete": source["complete"], "pipeline_version": PIPELINE_VERSION,
         "content_chars": len(source["text"]),
         "distill_input_chars": provenance["distill_input_chars"],
@@ -179,7 +185,7 @@ def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEP
         **chunk_provenance,
     }
     distilled_path = archive_item(run_dir, f"{slug}{DISTILL_ARTIFACT_SUFFIX}.md",
-                                  metadata, body)
+                                  metadata, body, source_text=source["text"])
     report = {
         "run_id": run_id, "target": target, "kind": source["kind"],
         "title": title, "model": model, "depth": depth, "fast": fast,
@@ -212,21 +218,25 @@ def _template_paths(*, insights=False, depth=DEFAULT_DISTILL_DEPTH):
 
 
 def prepare_distill(target, *, insights=False, depth=DEFAULT_DISTILL_DEPTH,
-                    output_dir=None, run_id=None, x_replies=None, profile=None):
+                    output_dir=None, run_id=None, x_replies=None, profile=None, library=None, topic=None):
     """宿主模式（零配置）：只做取料、分块、定位模板并落盘 manifest，不调外部模型。
 
     全程不读 AIR_DISTILL_MODEL / OPENAI_API_KEY，也不抛 NEED_CONFIG；
     成文由宿主 agent 当前对话的模型完成，并写入 ``expected_outputs`` 指定的归档路径。
     """
+    validate_history_options(library, topic)
     profile = load_profile(profile)
     if depth not in DISTILL_DEPTHS:
         raise ValueError(f"unsupported depth: {depth} (expected one of {', '.join(DISTILL_DEPTHS)})")
-    run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M%S")
+    run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M%S-%f")
     run_dir = Path(output_dir or Path("runs") / run_id).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     source = load_target(target, x_replies=x_replies)
     title = source["title"] or "untitled"
     slug = slug_for(title)
+    history = lookup_history(
+        run_dir=run_dir, text=source["text"], title=title, url=source["url"], complete=source["complete"],
+        model="host", depth=depth, profile=profile, library=library, topic=topic)
     source_path = run_dir / "source.md"
     source_path.write_text(source["text"], encoding="utf-8")
 
@@ -256,6 +266,7 @@ def prepare_distill(target, *, insights=False, depth=DEFAULT_DISTILL_DEPTH,
         "url": source["url"],
         "fetched_at": source["fetched_at"],
         "distill_model": "host",
+        "history": history,
         "distill_depth": depth,
         "complete": source["complete"],
         "pipeline_version": PIPELINE_VERSION,
@@ -278,6 +289,7 @@ def prepare_distill(target, *, insights=False, depth=DEFAULT_DISTILL_DEPTH,
         "distill_version": DISTILL_VERSION,
         "fetch_channel": source["channel"],
         "source_file": str(source_path),
+        "history_note": history_note(history),
         "chunks": chunk_files,
         "templates": _template_paths(insights=insights, depth=depth),
         "expected_outputs": expected_outputs,
@@ -308,6 +320,8 @@ def render_prepare(report):
         f"  模板：{', '.join(report['templates'].values())}",
         f"  待写入蒸馏版：{report['expected_outputs']['distill']}",
     ]
+    if report.get("history_note"):
+        lines.append(report["history_note"])
     if report.get("profile_instructions"):
         lines.append(report["profile_instructions"])
     if report["expected_outputs"].get("insights"):
@@ -321,12 +335,15 @@ def render_distill(report):
     lines = [f"蒸馏完成：{report['title']}",
              f"  目标：{report['target']}（{report['kind']}，通道 {report['fetch_channel']}）",
              f"  模型：{report['model']} ｜ 深度：{report['depth']}"
-             + ("（fast 采样）" if report["fast"] else "（完整通读）"),
+             + ("（沿用往期）" if report["provenance"].get("history", {}).get("reused") else
+                "（fast 采样）" if report["fast"] else "（完整通读）"),
              f"  蒸馏版：{report['artifacts']['distill']}"]
     if report["artifacts"].get("insights"):
         lines.append(f"  洞察版：{report['artifacts']['insights']}")
     provenance = report["provenance"]
-    if provenance.get("profile"):
+    if provenance.get("history", {}).get("reused"):
+        lines.append("  已复用同一原文的往期蒸馏版。")
+    elif provenance.get("profile"):
         lines.append(f"  分型 {provenance['profile']} · 各块材料覆盖分 {provenance['profile_scores']}")
     lines.append(f"  正文 {provenance['content_chars']:,} 字 ｜ 蒸馏输入 "
                  f"{provenance['distill_input_chars']:,} 字"
