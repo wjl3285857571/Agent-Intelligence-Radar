@@ -1,3 +1,4 @@
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -6,7 +7,8 @@ import yaml
 def test_air_exposes_version():
     import air
 
-    assert air.__version__
+    project = Path(__file__).parents[2] / "pyproject.toml"
+    assert air.__version__ == tomllib.loads(project.read_text(encoding="utf-8"))["project"]["version"]
 
 
 def test_registry_declares_phase_one_actions():

@@ -2747,7 +2747,7 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 | 样本 1（Gelen 长文承载帖） | `https://x.com/i/status/2134667281716453413` | `x_fxtwitter`（`x_thread` 403 自动回退） | `fxtwitter_article_blocks` | 315 块 / **5992 字**（6 图） | `article_complete=True` |
 | 样本 2（Eric H 长文帖） | `https://x.com/i/status/2130944041944777058` | `x_fxtwitter` | `fxtwitter_article_blocks` | 7 块 / **1524 字** | `article_complete=True` |
 
-## T · 未发布的升级验证（2026-12-28）
+## T · v0.4.8 升级验证（2026-12-28）
 
 ### T.1 X 公开串文与长文
 

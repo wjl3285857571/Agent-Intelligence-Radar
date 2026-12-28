@@ -3,29 +3,33 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.4.8] — 2026-12-28
+
+**Telegram, news discovery, Zhihu auto-pick and evidence-based distillation.** All 1,722 tests passed. See the [channel verification notes](docs/channel-status.md#t1-x-公开串文与长文) for live results and limitations.
+
+### Discovery and fetching
 
 - X threads now follow nested long-form quotes, support `--no-x-replies`, and retry a missing Article body via the registered FxTwitter mirror. `air doctor --fragile` alerts on either unavailable endpoint or malformed payload. Based on the existing [muse-tan](https://github.com/nyanshiba/muse-tan) integration (MIT).
-
 - Added anonymous Telegram channel and exact-message reading (`telegram_public`), with `fetch --limit 1..20`, `doctor`, `distill` and URL-only pipeline support.
-
 - Wired free GDELT DOC 2.0 article discovery into `discover`, `search` and both pipeline modes. Pure discovery now honors `--sources` as well as auto-pick.
-
 - Added Google News RSS and bidirectional failover for `news`. Single-provider names pin discovery. Google intermediary links stay excerpt-only and are excluded from full-body distillation.
-
 - Zhihu now feeds pipeline discovery and auto-pick, preserving summary fallbacks. Implicit all-source searches skip the quota-limited official endpoint. Explicit selection can use it. `doctor` remains configuration-only for both official searches.
 
+### Distillation, time windows and test isolation
+
 - Added editable Markdown profiles for news, technical analysis, finance and creative research. Pipeline ranking uses the configured signal weights. Distillation scores each section against a verified source excerpt.
-
 - Distillation now links related local archives, marks bounded sentence-level changes and skips repeat model calls for identical complete inputs and recipes. `--library` and `--topic` also work with `--prepare` and pipeline archives.
-
 - `pipeline --days N` produces a dated, multi-source Markdown report. A shared UTC window filters results before merging or auto-pick. Explicit `--top 1` is now respected.
-
 - Tightened offline tests for the expanded registry and X attempt traces. Tests isolate provider settings and per-channel browser commands, reject unintended socket access, and avoid probing external tools and the system keychain.
 
-- Normalize Douban subject and Liepin job links before calling the browser bridge. Douban detail probes skip unrelated search hits.
+### Browser channels
 
+- Normalized Douban subject and Liepin job links before calling the browser bridge. Douban detail probes skip unrelated search hits.
 - Verified the existing Maimai login requirement offline for both search and detail. No live account check was performed.
+
+### Packaging
+
+- Aligned the Python package version with the distribution metadata and added a regression check.
 
 ## [0.4.7] — 2026-12-23
 
