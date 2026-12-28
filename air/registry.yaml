@@ -97,6 +97,14 @@ platform_fetch:
     channel: reddit_post_browser
     evidence: "游客态浏览器读 /r/<sub>/comments/<id> 实测：shreddit-post 的 post-title / author / score / comment-count=195 / created-timestamp + [slot=text-body] 正文；纯 HTTP 同一 URL 的 .json 是 HTTP 403 拦截页（2026-12-06）"
 actions:
+  search_news:
+    platform: news
+    kind: search
+    channels:
+      - id: gdelt_doc
+        probe: gdelt_doc
+        cooldown_hours: 0.5
+        params: {timeout_s: 20}
   fetch_telegram:
     platform: telegram
     kind: fetch

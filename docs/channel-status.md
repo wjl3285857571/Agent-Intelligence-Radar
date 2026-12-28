@@ -2760,3 +2760,8 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 - `air doctor --action fetch_telegram` 探针为 `ok`。`air fetch https://t.me/s/telegram --limit 5 --json` 取得编号 456–460，合计 1,119 字（含标题与链接）。`air distill https://t.me/telegram/83 --prepare` 只命中 83，一块 423 字。
 - `air distill https://t.me/s/telegram --depth quick` 在已有模型配置下完成从取料到 Markdown 归档，原料 2,338 字。亦可用 `pipeline --source telegram --url https://t.me/s/telegram`。支持频道或单帖公开链接，按返回页选取最近有文字的消息（默认 10 条，按时间正序展示），附时间和原链接。纯媒体、未展示的历史、私密频道和邀请链接不抓取。页面最新一条时间为 2026-08-26，仅代表该次公开预览。
 - 依据 [Telegram 公开消息说明](https://core.telegram.org/widgets/post) 与[官方频道预览](https://t.me/s/telegram)，使用标准库解析 HTML，页面结构变化时会报错。
+
+### T.3 GDELT 新闻检索
+
+- `air discover gdelt --query "climate change" --limit 10` 和 `air pipeline --source all --sources gdelt --query "climate change" --top 10` 通过 `search_news / gdelt_doc` 查询 [GDELT DOC 2.0](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/)，无需密钥。可用 `air doctor --action search_news --channel gdelt_doc` 单独探测。跨语言检索优先使用英文关键词。返回文章链接和标题，`metrics.seen_at` 表示索引收录时间，媒体发布时间未知时留空。
+- 2026-12-28 单独请求官方接口，关键词 climate change、7 天范围取得 10 条。随后 AIR 管线的 climate change 与 artificial intelligence 查询均返回 HTTP 429，清单保留 `RATE_LIMITED`。该次未验通在线完整管线。解析、候选去重、单源限定、自动挑选和限流分类有离线测试。

@@ -9,6 +9,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - Added anonymous Telegram channel and exact-message reading (`telegram_public`), with `fetch --limit 1..20`, `doctor`, `distill` and URL-only pipeline support.
 
+- Wired free GDELT DOC 2.0 article discovery into `discover`, `search` and both pipeline modes. Pure discovery now honors `--sources` as well as auto-pick.
+
 ## [0.4.7] — 2026-12-23
 
 **Theme: X Article full-text reconstruction via `fxtwitter` blocks and non-silent `x_thread` syndication 403 diagnostics.** Verified on 2026-12-23: `pytest` → **1594 passed** (0 failed, 0 skipped).

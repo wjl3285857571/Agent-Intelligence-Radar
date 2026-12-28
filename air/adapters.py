@@ -633,6 +633,13 @@ def x_thread_syndication(timeout, channel):
     return True, f"syndication returned post {post_id} with {len(text)} characters"
 
 
+def gdelt_doc(timeout, channel):
+    from .discover.news import gdelt
+
+    rows, _ = gdelt("climate change", 1, {"timeout_s": timeout})
+    return True, f"GDELT returned {len(rows)} article link(s)"
+
+
 def telegram_public(timeout, channel):
     from .fetch.telegram import fetch_telegram
 
@@ -1101,6 +1108,7 @@ def x_public_comments(timeout, channel):
 
 
 PROBES = {
+    "gdelt_doc": gdelt_doc,
     "telegram_public": telegram_public,
     "x_status": x_status,
     "douyin_share": douyin_share,

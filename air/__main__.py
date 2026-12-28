@@ -19,6 +19,7 @@ from .discover.arxiv import search_arxiv
 from .discover.bluesky import search_bluesky
 from .discover.facebook import search_facebook
 from .discover.hackernews import search_hackernews
+from .discover.news import search_news
 from .discover.semanticscholar import search_semantic_scholar
 from .discover.x_timeline import discover_x_timeline
 from .discover.x_topic import discover_x_topic
@@ -120,7 +121,7 @@ def build_parser():
                                                       "xiaoyuzhou", "telegram", "douyin", "xiaohongshu",
                                                       "github", "weibo", "linkedin",
                                                       "facebook", "boss",
-                                                      "hackernews", "arxiv", "semanticscholar", "bluesky",
+                                                      "hackernews", "gdelt", "arxiv", "semanticscholar", "bluesky",
                                                       "douban", "liepin", "xianyu", "maimai",
                                                       "all"), required=True)
     pipeline_parser.add_argument("--query")
@@ -140,7 +141,7 @@ def build_parser():
         help="自动挑帖最大抓全文尝试次数上限（默认 max(top*3, 8)）")
     pipeline_parser.add_argument(
         "--sources", default=None,
-        help="配合 --source all --auto-pick 指定逗号分隔的多源平台列表")
+        help="配合 --source all 限定发现源，逗号分隔，纯发现与自动挑选均有效")
     pipeline_parser.add_argument(
         "--distill", action="store_true",
         help="配合 --auto-pick 对抓到的全文做蒸馏归档（默认只抓全文并写 manifest）")
@@ -157,7 +158,7 @@ def build_parser():
     discover_parser = subparsers.add_parser("discover")
     discover_subparsers = discover_parser.add_subparsers(dest="platform", required=True)
     for platform in ("youtube", "rss", "bilibili", "x", "linkedin", "facebook", "boss",
-                     "hackernews", "arxiv", "semanticscholar", "bluesky",
+                     "hackernews", "gdelt", "arxiv", "semanticscholar", "bluesky",
                      "douban", "liepin", "xianyu", "maimai", "kuaishou",
                      "kuaishou-hot", "tieba", *login_gated_platforms()):
         command_parser = discover_subparsers.add_parser(platform)
@@ -359,6 +360,9 @@ def main():
                 # air login boss），由下面的错误分支打印，不输出空结果。
                 warnings = []
                 candidates, dropped, channel = search_boss(query, args.limit)
+            elif args.platform == "gdelt":
+                warnings = []
+                candidates, dropped, channel = search_news(query, args.limit, source=args.platform)
             elif args.platform == "hackernews":
                 warnings = []
                 candidates, dropped, channel = search_hackernews(query, args.limit)

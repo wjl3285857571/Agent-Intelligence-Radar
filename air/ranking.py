@@ -58,6 +58,7 @@ _OFFICIAL_NATIVE_CHANNELS = {
     "linkedin_jobs_http",
 }
 _INDEX_FALLBACK_CHANNELS = {
+    "gdelt_doc",
     "keenable_search",
     "x_public_search",
 }

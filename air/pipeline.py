@@ -30,6 +30,7 @@ from .discover.bluesky import search_bluesky
 from .discover.facebook import search_facebook
 from .discover.github import search_github
 from .discover.hackernews import search_hackernews
+from .discover.news import search_news
 from .discover.rss import discover_rss
 from .discover.semanticscholar import search_semantic_scholar
 from .discover.site_search import discover_douyin, discover_weibo, discover_xhs
@@ -1272,6 +1273,10 @@ def _boss_discovery(source, query, url, top):
     return search_boss(query, top)
 
 
+def _news_discovery(source, query, url, top):
+    return search_news(query, top, source=source)
+
+
 def _hackernews_discovery(source, query, url, top):
     return search_hackernews(query, top)
 
@@ -1333,6 +1338,7 @@ _DISCOVERY_REGISTRY = {
     "facebook": _facebook_discovery,
     "boss": _boss_discovery,
     "hackernews": _hackernews_discovery,
+    "gdelt": _news_discovery,
     "arxiv": _arxiv_discovery,
     "semanticscholar": _semanticscholar_discovery,
     "bluesky": _bluesky_discovery,
@@ -1352,6 +1358,7 @@ _DISCOVER_ACTIONS = {"youtube": "search_youtube", "rss": "fetch_feed",
                      "douyin": "search_douyin", "xiaohongshu": "search_xhs",
                      "weibo": "search_weibo", "linkedin": "search_linkedin",
                      "facebook": "search_facebook", "boss": "search_boss",
+                     "gdelt": "search_news",
                      "hackernews": "search_hackernews", "arxiv": "search_arxiv",
                      "semanticscholar": "search_semantic_scholar", "bluesky": "search_bluesky",
                      "douban": "search_douban", "liepin": "search_liepin",
@@ -1464,13 +1471,13 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
     return result
 
 
-def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None):
+def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None, sources=None):
     """Run discovery on every registered platform and aggregate one manifest."""
     run_id = run_id or datetime.now().strftime("air-all-%Y%m%d-%H%M")
     run_dir = Path(output_dir or Path("runs") / run_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     http_before = http_request_stats()
-    discovered = discover_all_candidates(query=query, url=url, top=top)
+    discovered = discover_all_candidates(query=query, url=url, top=top, sources=sources)
     selected_candidates = discovered["candidates"]
     report = {"run_id": run_id, "source": "all", "query": query or url,
               "pipeline_version": PIPELINE_VERSION,
@@ -1679,7 +1686,8 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
         )
     if source == "all":
         # 纯发现轮不蒸馏：不该在干净环境里逼人先配模型/钥匙。
-        return _discover_all(query=query, url=url, top=top, output_dir=output_dir, run_id=run_id)
+        return _discover_all(query=query, url=url, top=top, output_dir=output_dir,
+                             run_id=run_id, sources=sources)
     if source in _URL_ONLY_SOURCES and not url:
         raise ValueError(f"url is required for {source} source")
     if source == "x" and not url and not query:

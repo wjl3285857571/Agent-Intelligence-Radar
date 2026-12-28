@@ -124,6 +124,7 @@ def test_source_all_aggregates_dedupes_and_isolates_failures(monkeypatch, tmp_pa
     monkeypatch.setattr(pipeline, "search_github", broken_github)
     monkeypatch.setattr(pipeline, "discover_weibo", _fixture([]))
     monkeypatch.setattr(pipeline, "discover_rss", _fixture([]))
+    monkeypatch.setattr(pipeline, "search_news", _fixture([]))
     # 阶段 C 上半新增：LinkedIn / Facebook 的公开发现通道在 all 轮次里离线。
     monkeypatch.setattr(pipeline, "search_linkedin_jobs", _fixture([]))
     monkeypatch.setattr(pipeline, "search_facebook", _fixture([]))
@@ -184,6 +185,7 @@ def test_source_all_runs_discovery_only_without_distill_or_fetch(monkeypatch, tm
     monkeypatch.setattr(pipeline, "search_github", _fixture([]))
     monkeypatch.setattr(pipeline, "discover_weibo", _fixture([]))
     monkeypatch.setattr(pipeline, "discover_rss", _fixture([]))
+    monkeypatch.setattr(pipeline, "search_news", _fixture([]))
     monkeypatch.setattr(pipeline, "fetch_candidate",
                         lambda *args, **kwargs: pytest.fail("all mode must not fetch"))
     monkeypatch.setattr(pipeline, "_distill",
@@ -279,7 +281,7 @@ _PATCHED_DISCOVERIES = (
     # 阶段 I：脉脉职言（登录态浏览器桥）同样打桩。
     "search_maimai",
     # 卡F：贴吧（游客 JSON）与 Reddit（登录态/游客桥）同样打桩，测试不联网。
-    "search_tieba", "discover_account_search",
+    "search_tieba", "discover_account_search", "search_news",
 )
 
 
