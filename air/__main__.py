@@ -19,7 +19,7 @@ from .discover.arxiv import search_arxiv
 from .discover.bluesky import search_bluesky
 from .discover.facebook import search_facebook
 from .discover.hackernews import search_hackernews
-from .discover.news import search_news
+from .discover.news import NEWS_SOURCES, search_news
 from .discover.semanticscholar import search_semantic_scholar
 from .discover.x_timeline import discover_x_timeline
 from .discover.x_topic import discover_x_topic
@@ -121,7 +121,7 @@ def build_parser():
                                                       "xiaoyuzhou", "telegram", "douyin", "xiaohongshu",
                                                       "github", "weibo", "linkedin",
                                                       "facebook", "boss",
-                                                      "hackernews", "gdelt", "arxiv", "semanticscholar", "bluesky",
+                                                      "hackernews", *NEWS_SOURCES, "arxiv", "semanticscholar", "bluesky",
                                                       "douban", "liepin", "xianyu", "maimai",
                                                       "all"), required=True)
     pipeline_parser.add_argument("--query")
@@ -158,7 +158,7 @@ def build_parser():
     discover_parser = subparsers.add_parser("discover")
     discover_subparsers = discover_parser.add_subparsers(dest="platform", required=True)
     for platform in ("youtube", "rss", "bilibili", "x", "linkedin", "facebook", "boss",
-                     "hackernews", "gdelt", "arxiv", "semanticscholar", "bluesky",
+                     "hackernews", *NEWS_SOURCES, "arxiv", "semanticscholar", "bluesky",
                      "douban", "liepin", "xianyu", "maimai", "kuaishou",
                      "kuaishou-hot", "tieba", *login_gated_platforms()):
         command_parser = discover_subparsers.add_parser(platform)
@@ -360,9 +360,11 @@ def main():
                 # air login boss），由下面的错误分支打印，不输出空结果。
                 warnings = []
                 candidates, dropped, channel = search_boss(query, args.limit)
-            elif args.platform == "gdelt":
+            elif args.platform in NEWS_SOURCES:
                 warnings = []
-                candidates, dropped, channel = search_news(query, args.limit, source=args.platform)
+                diagnostics = {}
+                candidates, dropped, channel = search_news(query, args.limit, source=args.platform,
+                                                           diagnostics=diagnostics)
             elif args.platform == "hackernews":
                 warnings = []
                 candidates, dropped, channel = search_hackernews(query, args.limit)
@@ -421,7 +423,7 @@ def main():
                        "source_channel": [channel]}
             if warnings:
                 payload["warnings"] = warnings
-            if args.platform == "x" and diagnostics:
+            if (args.platform == "x" or args.platform in NEWS_SOURCES) and diagnostics:
                 # 翻页诊断：请求页数 / 实捕页数 / 游标是否跟进 —— 「只抓到第 1 页」
                 # 与「翻页确实跟进了」在产物上要能区分。
                 payload["diagnostics"] = diagnostics

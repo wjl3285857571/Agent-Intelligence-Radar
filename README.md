@@ -59,6 +59,8 @@ Outputs land in `runs/<run_id>/`: staged source/chunks, Markdown artifacts, and 
 
 ---
 
+**Keyless news and Telegram.** Use `air pipeline --source news --query robotics` for discovery. Han-script queries prefer Google News RSS, other queries prefer GDELT. A failed source falls back to its peer. Pin a provider with `gdelt` or `google_news`. Google redirect links remain headline leads. Use `air fetch https://t.me/s/telegram --limit 5` to read a public channel, or pass a public message URL to `air distill`.
+
 ## Everyday use: just talk to your agent
 
 Once A.I.R is installed as a skill, day-to-day use needs no commands at all — just say it in plain words:

@@ -30,7 +30,7 @@ from .discover.bluesky import search_bluesky
 from .discover.facebook import search_facebook
 from .discover.github import search_github
 from .discover.hackernews import search_hackernews
-from .discover.news import search_news
+from .discover.news import NEWS_SOURCES, search_news
 from .discover.rss import discover_rss
 from .discover.semanticscholar import search_semantic_scholar
 from .discover.site_search import discover_douyin, discover_weibo, discover_xhs
@@ -743,6 +743,8 @@ def fetch_candidate(candidate, *, health=None, x_replies=None):
         }, health=health)
         if isinstance(outcome.value, dict) and outcome.value.get("title"):
             title_override = outcome.value["title"]
+    elif candidate.platform == "google_news" and (candidate.metrics or {}).get("excerpt_only"):
+        raise PipelineError("google_news_index_only: publisher URL unavailable", "EMPTY_RESULT")
     elif candidate.platform == "telegram":
         outcome = run_chain("fetch_telegram", _telegram_channels(candidate.url), health=health)
         title_override = outcome.value["title"]
@@ -1273,8 +1275,8 @@ def _boss_discovery(source, query, url, top):
     return search_boss(query, top)
 
 
-def _news_discovery(source, query, url, top):
-    return search_news(query, top, source=source)
+def _news_discovery(source, query, url, top, diagnostics=None):
+    return search_news(query, top, source=source, diagnostics=diagnostics)
 
 
 def _hackernews_discovery(source, query, url, top):
@@ -1338,7 +1340,7 @@ _DISCOVERY_REGISTRY = {
     "facebook": _facebook_discovery,
     "boss": _boss_discovery,
     "hackernews": _hackernews_discovery,
-    "gdelt": _news_discovery,
+    **dict.fromkeys(NEWS_SOURCES, _news_discovery),
     "arxiv": _arxiv_discovery,
     "semanticscholar": _semanticscholar_discovery,
     "bluesky": _bluesky_discovery,
@@ -1358,7 +1360,7 @@ _DISCOVER_ACTIONS = {"youtube": "search_youtube", "rss": "fetch_feed",
                      "douyin": "search_douyin", "xiaohongshu": "search_xhs",
                      "weibo": "search_weibo", "linkedin": "search_linkedin",
                      "facebook": "search_facebook", "boss": "search_boss",
-                     "gdelt": "search_news",
+                     **dict.fromkeys(NEWS_SOURCES, "search_news"),
                      "hackernews": "search_hackernews", "arxiv": "search_arxiv",
                      "semanticscholar": "search_semantic_scholar", "bluesky": "search_bluesky",
                      "douban": "search_douban", "liepin": "search_liepin",
@@ -1388,8 +1390,7 @@ def _discover(*, source, query, url, top, diagnostics=None):
     discover = _DISCOVERY_REGISTRY.get(source)
     if discover is None:
         raise ValueError(f"unsupported source: {source}")
-    if source == "x":
-        # 只有话题搜索会填诊断（翻页了几页、游标有没有跟进）；直链没有发现步骤。
+    if source == "x" or source in NEWS_SOURCES:
         return discover(source=source, query=query, url=url, top=top,
                         diagnostics=diagnostics)
     return discover(source=source, query=query, url=url, top=top)
@@ -1409,7 +1410,8 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
     sort reads), ``pipeline --source all`` needs the report fragment.
     """
     if sources is None:
-        sources = list(_DISCOVERY_REGISTRY)
+        # The default round runs the chain once. The two provider names are explicit pins.
+        sources = [s for s in _DISCOVERY_REGISTRY if s not in ("gdelt", "google_news")]
     unknown = [source for source in sources if source not in _DISCOVERY_REGISTRY]
     if unknown:
         raise ValueError("unsupported source: " + ", ".join(unknown))
@@ -1435,7 +1437,7 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
             result["counters"]["discover_actions"][action] = 1
         platform_diagnostics = {}
         try:
-            if source == "x":
+            if source == "x" or source in NEWS_SOURCES:
                 candidates, dropped, channel = discover(
                     source=source, query=query, url=input_url,
                     top=max(top, 1), diagnostics=platform_diagnostics)
@@ -1471,7 +1473,8 @@ def discover_all_candidates(*, query=None, url=None, top=1, sources=None):
     return result
 
 
-def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None, sources=None):
+def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None,
+                  sources=None, source="all"):
     """Run discovery on every registered platform and aggregate one manifest."""
     run_id = run_id or datetime.now().strftime("air-all-%Y%m%d-%H%M")
     run_dir = Path(output_dir or Path("runs") / run_id)
@@ -1479,14 +1482,18 @@ def _discover_all(*, query=None, url=None, top=1, output_dir=None, run_id=None, 
     http_before = http_request_stats()
     discovered = discover_all_candidates(query=query, url=url, top=top, sources=sources)
     selected_candidates = discovered["candidates"]
-    report = {"run_id": run_id, "source": "all", "query": query or url,
+    report = {"run_id": run_id, "source": source, "query": query or url,
               "pipeline_version": PIPELINE_VERSION,
               "quality_dropped": discovered["quality_dropped"],
               "selected": len(selected_candidates),
               "selected_candidates": [
                   {"platform": candidate.platform, "url": candidate.url,
                    "title": candidate.title, "canonical_url": candidate.canonical_url,
-                   "fetchability": candidate.fetchability}
+                   "fetchability": candidate.fetchability,
+                   "published_at": candidate.published_at, "source_channel": candidate.source_channel,
+                   **({"seen_at": candidate.metrics["seen_at"]}
+                      if (candidate.metrics or {}).get("seen_at") else {}),
+                   **({"excerpt_only": True} if (candidate.metrics or {}).get("excerpt_only") else {})}
                   for candidate in selected_candidates],
               "duplicates": discovered["duplicates"], "archived": [], "fetches": [],
               "candidate_failures": [], "errors": discovered["errors"],
@@ -1668,7 +1675,12 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
                  auto_pick=False, pick_strategy="diversity", max_per_platform=2,
                  max_attempts=None, sources=None, distill=False, x_replies=None):
     """Run discovery, quality gate, selection, registered fetch, ed, and archive."""
-    if source == "all" and auto_pick:
+    if source in NEWS_SOURCES:
+        if not str(query or "").strip():
+            raise ValueError("query is required")
+        sources = [source]
+        auto_pick = auto_pick or distill
+    if (source == "all" or source in NEWS_SOURCES) and auto_pick:
         return discover_and_autopick(
             query=query,
             sources=sources,
@@ -1684,10 +1696,10 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             distill_model=distill_model,
             distill_depth=distill_depth,
         )
-    if source == "all":
+    if source == "all" or source in NEWS_SOURCES:
         # 纯发现轮不蒸馏：不该在干净环境里逼人先配模型/钥匙。
         return _discover_all(query=query, url=url, top=top, output_dir=output_dir,
-                             run_id=run_id, sources=sources)
+                             run_id=run_id, sources=sources, source=source)
     if source in _URL_ONLY_SOURCES and not url:
         raise ValueError(f"url is required for {source} source")
     if source == "x" and not url and not query:

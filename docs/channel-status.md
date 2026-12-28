@@ -2765,3 +2765,8 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 
 - `air discover gdelt --query "climate change" --limit 10` 和 `air pipeline --source all --sources gdelt --query "climate change" --top 10` 通过 `search_news / gdelt_doc` 查询 [GDELT DOC 2.0](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/)，无需密钥。可用 `air doctor --action search_news --channel gdelt_doc` 单独探测。跨语言检索优先使用英文关键词。返回文章链接和标题，`metrics.seen_at` 表示索引收录时间，媒体发布时间未知时留空。
 - 2026-12-28 单独请求官方接口，关键词 climate change、7 天范围取得 10 条。随后 AIR 管线的 climate change 与 artificial intelligence 查询均返回 HTTP 429，清单保留 `RATE_LIMITED`。该次未验通在线完整管线。解析、候选去重、单源限定、自动挑选和限流分类有离线测试。
+
+### T.4 Google News RSS 与新闻互备
+
+- `air doctor --action search_news --channel google_news_rss` 实测 `ok`。中文检索 `air discover google_news --query 人工智能 --limit 3` 得到 3 条，包含媒体名。英文 `air pipeline --source all --sources news --query robotics --top 5` 在 GDELT HTTP 429 后由 Google News 补上 5 条。总共 2 次 HTTP，故障原因见 `platforms.news.diagnostics.fallback`。反向回退由离线测试验证。
+- `news` 遇到含汉字的关键词先用中文 RSS，其他查询先走 GDELT。显式传 `google_news` 或 `gdelt` 只查该来源。3 个名称均支持 `discover`、`search` 和 `pipeline`。单独的新闻源默认只做发现，`--auto-pick` 可继续取正文。`all` 默认只运行一轮新闻链。Google News 的[关键词 RSS](https://news.google.com/rss/search?q=robotics&hl=en-US&gl=US&ceid=US:en) 为公开入口，非稳定 API。中转链接保留标题、发布时间和原链接，不当成发布方全文。

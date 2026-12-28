@@ -633,6 +633,13 @@ def x_thread_syndication(timeout, channel):
     return True, f"syndication returned post {post_id} with {len(text)} characters"
 
 
+def google_news_rss(timeout, channel):
+    from .discover.news import google_news
+
+    rows, _ = google_news("robotics", 1, {"timeout_s": timeout})
+    return True, f"Google News RSS returned {len(rows)} headline(s)"
+
+
 def gdelt_doc(timeout, channel):
     from .discover.news import gdelt
 
@@ -1109,6 +1116,7 @@ def x_public_comments(timeout, channel):
 
 PROBES = {
     "gdelt_doc": gdelt_doc,
+    "google_news_rss": google_news_rss,
     "telegram_public": telegram_public,
     "x_status": x_status,
     "douyin_share": douyin_share,

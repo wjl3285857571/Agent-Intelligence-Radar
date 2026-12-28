@@ -112,3 +112,92 @@ def test_gdelt_explicit_interval_and_rate_limit():
     with patch("urllib.request.urlopen", side_effect=error), pytest.raises(AllChannelsFailed) as failure:
         news.search_news("coffee", source="gdelt")
     assert failure.value.error_class == "RATE_LIMITED"
+
+RSS = """<rss version="2.0"><channel><title>Google News</title>
+<item><title>Robot launch - Daily</title><link>https://news.google.com/rss/articles/example</link>
+<pubDate>Sun, 27 Dec 2026 02:00:47 GMT</pubDate><source url="https://daily.example">Daily</source>
+<description>&lt;a href="https://other.example/"&gt;untrusted&lt;/a&gt;</description></item>
+</channel></rss>"""
+
+
+def test_google_news_encodes_keywords_preserves_publisher_and_marks_index_only():
+    with patch("urllib.request.urlopen", return_value=Response(RSS)) as get:
+        rows, _, channel = news.search_news("机器人 & AI", source="google_news")
+    req = get.call_args.args[0]
+    assert urlsplit(req.full_url).hostname == "news.google.com"
+    assert parse_qs(urlsplit(req.full_url).query)["q"] == ["机器人 & AI"]
+    assert parse_qs(urlsplit(req.full_url).query)["hl"] == ["zh-CN"]
+    assert channel == "google_news_rss"
+    hit = rows[0]
+    assert hit.platform == "google_news" and hit.metrics["excerpt_only"] is True
+    assert hit.author == "Daily"
+    assert hit.url.endswith("articles/example")
+    assert hit.published_at == "2026-12-27T02:00:47Z"
+    with pytest.raises(pipeline.PipelineError, match="google_news_index_only"):
+        pipeline.fetch_candidate(hit)
+
+
+@pytest.mark.parametrize("bad,kind", [
+    ({"articles": []}, "EMPTY_RESULT"), ("not json", "UPSTREAM_BROKEN"),
+    ("Please limit requests to one every 5 seconds.", "RATE_LIMITED")])
+def test_google_news_takes_over_and_retains_failure_reason(tmp_path, bad, kind):
+    with patch("urllib.request.urlopen", side_effect=[Response(bad), Response(RSS)]) as get:
+        result = pipeline.run_pipeline(source="all", sources=["news"], query="robotics", top=2,
+                                       auto_pick=True, output_dir=tmp_path)
+    assert get.call_count == 2
+    assert not result["errors"] and not result["fetches"]
+    assert result["auto_pick"]["excerpt_fallbacks"][0]["excerpt_only"]
+    platform = result["platforms"]["news"]
+    assert platform["discovered_channel"] == "google_news_rss"
+    assert platform["diagnostics"]["fallback"] == [{"channel": "gdelt_doc", "error_class": kind}]
+    assert result["selected_candidates"][0]["platform"] == "google_news"
+
+
+def test_primary_success_does_not_duplicate_requests():
+    with patch("urllib.request.urlopen", return_value=Response({"articles": [ARTICLE]})) as get:
+        rows, _, via = news.search_news("robotics")
+    assert via == "gdelt_doc" and len(rows) == get.call_count == 1
+
+
+@pytest.mark.parametrize("feed,kind", [
+    ("<rss><channel/></rss>", "EMPTY_RESULT"),
+    ("<html>captcha</html>", "UPSTREAM_BROKEN"),
+    ("<!DOCTYPE rss><rss/>", "UPSTREAM_BROKEN"),
+    (RSS.replace("https://news.google.com", "http://localhost"), "UPSTREAM_BROKEN"),
+])
+def test_invalid_google_news_is_not_a_success(feed, kind):
+    with patch("urllib.request.urlopen", return_value=Response(feed)), pytest.raises(AllChannelsFailed) as exc:
+        news.search_news("topic", source="google_news")
+    assert exc.value.error_class == kind
+
+
+def test_news_single_source_does_not_require_a_model_or_touch_other_platforms(tmp_path, monkeypatch):
+    monkeypatch.delenv("AIR_DISTILL_MODEL")
+    with patch("urllib.request.urlopen", return_value=Response(RSS)) as get:
+        result = pipeline.run_pipeline(source="google_news", query="robotics", output_dir=tmp_path)
+    assert result["source"] == "google_news" and get.call_count == 1
+    assert result["selected_candidates"][0]["published_at"] == "2026-12-27T02:00:47Z"
+    assert not result["errors"] and result["selected"] == 1
+
+def test_han_query_prefers_localized_rss_and_can_fall_back_to_gdelt():
+    diag = {}
+    with patch("urllib.request.urlopen", side_effect=[Response("<html/>"), Response({"articles": [ARTICLE]})]) as get:
+        rows, _, channel = news.search_news("机器人", diagnostics=diag)
+    hosts = [urlsplit(call.args[0].full_url).hostname for call in get.call_args_list]
+    assert hosts == ["news.google.com", "api.gdeltproject.org"]
+    assert channel == "gdelt_doc" and rows[0].platform == "gdelt"
+    assert diag["fallback"] == [{"channel": "google_news_rss", "error_class": "UPSTREAM_BROKEN"}]
+
+
+def test_all_invokes_news_once_even_when_both_aliases_are_available(monkeypatch):
+    def blank(**kwargs):
+        return [], {}, "empty"
+
+    for source in list(pipeline._DISCOVERY_REGISTRY):
+        if source not in news.NEWS_SOURCES:
+            monkeypatch.setitem(pipeline._DISCOVERY_REGISTRY, source, blank)
+    with patch("urllib.request.urlopen", return_value=Response(RSS)) as get:
+        result = pipeline.discover_all_candidates(query="机器人")
+    assert get.call_count == 1
+    assert result["platforms"]["news"]["kept"] == 1
+    assert not {"google_news", "gdelt"} & result["platforms"].keys()

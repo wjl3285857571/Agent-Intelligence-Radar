@@ -59,6 +59,7 @@ _OFFICIAL_NATIVE_CHANNELS = {
 }
 _INDEX_FALLBACK_CHANNELS = {
     "gdelt_doc",
+    "google_news_rss",
     "keenable_search",
     "x_public_search",
 }
@@ -442,7 +443,7 @@ def pick_and_fetch(
         metrics = cand.metrics if isinstance(cand.metrics, dict) else {}
 
         # Known excerpt-only platform/candidate (e.g., Xiaohongshu from Keenable without bridge).
-        if metrics.get("excerpt_only") and plat == "xiaohongshu":
+        if metrics.get("excerpt_only") and plat in {"xiaohongshu", "google_news"}:
             failed_count += 1
             excerpt_fallbacks.append({
                 **base,
@@ -450,7 +451,7 @@ def pick_and_fetch(
                 "excerpt_only": True,
                 "text": base["snippet"] or cand.title,
                 "text_chars": len(base["snippet"] or cand.title),
-                "fetch_error_class": "NEED_CREDENTIAL",
+                "fetch_error_class": "EMPTY_RESULT" if plat == "google_news" else "NEED_CREDENTIAL",
                 "fetch_error_detail": metrics.get("note") or "小红书全文需登录态浏览器桥，保留发现层摘录",
             })
             return False

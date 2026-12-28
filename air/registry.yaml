@@ -105,6 +105,10 @@ actions:
         probe: gdelt_doc
         cooldown_hours: 0.5
         params: {timeout_s: 20}
+      - id: google_news_rss
+        probe: google_news_rss
+        cooldown_hours: 0.5
+        params: {timeout_s: 15}
   fetch_telegram:
     platform: telegram
     kind: fetch

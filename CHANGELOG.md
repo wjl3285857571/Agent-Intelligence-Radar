@@ -11,6 +11,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - Wired free GDELT DOC 2.0 article discovery into `discover`, `search` and both pipeline modes. Pure discovery now honors `--sources` as well as auto-pick.
 
+- Added Google News RSS and bidirectional failover for `news`. Single-provider names pin discovery. Google intermediary links stay excerpt-only and are excluded from full-body distillation.
+
 ## [0.4.7] — 2026-12-23
 
 **Theme: X Article full-text reconstruction via `fxtwitter` blocks and non-silent `x_thread` syndication 403 diagnostics.** Verified on 2026-12-23: `pytest` → **1594 passed** (0 failed, 0 skipped).

@@ -186,7 +186,8 @@ def _credential_for_need(reference):
         return None
 
 
-def run_chain(action, callables, *, health=None, now=None, channel_ids=None):
+def run_chain(action, callables, *, health=None, now=None, channel_ids=None,
+              preferred_channel=None):
     registry = load_registry()
     defaults = registry["defaults"]
     health = health or HealthStore()
@@ -199,6 +200,9 @@ def run_chain(action, callables, *, health=None, now=None, channel_ids=None):
         if unknown:
             raise RegistryError(f"Unknown channel(s) for {action}: {', '.join(sorted(unknown))}")
         ordered = [channel for channel in ordered if channel["id"] in selected]
+    if preferred_channel is not None:
+        # Preference never adds a disabled channel or removes its cooldown.
+        ordered.sort(key=lambda item: item["id"] != preferred_channel)
     skipped_attempts = [ChannelAttempt(channel["id"], False, detail="cooling", at=now, skipped=True)
                         for channel in ordered if channel["skipped"]]
     attempts = []

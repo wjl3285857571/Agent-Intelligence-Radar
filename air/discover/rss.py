@@ -78,6 +78,8 @@ def parse_feed(payload, feed_url, source_channel, query):
     discovered_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     for entry in entries:
         title, url, author, published_at = _entry_values(entry, atom)
+        if source_channel == "google_news_rss":
+            author = _text(entry, "source") or author
         if not title or not url:
             dropped["missing_field"] = dropped.get("missing_field", 0) + 1
             continue
