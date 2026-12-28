@@ -6,6 +6,8 @@
 """
 
 import json
+from pathlib import Path
+import shlex
 import sys
 
 import pytest
@@ -50,6 +52,10 @@ def test_douban_subject_urls_are_recognised(value, kind):
     "https://www.douban.com/search?q=x",
     "https://www.douban.com/people/someone/",
     "https://movie.douban.com/subject/abc/",
+    "https://movie.douban.com/subject/１２３/",
+    "https://x@movie.douban.com/subject/1/",
+    "https://m.douban.com/people/subject/1/",
+    "https://movie.douban.com/subject/1\n2/",
     "https://example.com/subject/1292052/",
     "",
 ])
@@ -276,6 +282,9 @@ def test_liepin_job_urls_are_recognised(value):
     "https://www.liepin.com/zhaopin/?key=python",
     "https://www.liepin.com/",
     "https://example.com/job/1.shtml",
+    "https://m.liepin.com/job/１２３.shtml",
+    "https://x@liepin.com/job/1.shtml",
+    "https://www.liepin.com/job/1\n2.shtml",
     "",
 ])
 def test_liepin_non_job_urls_are_rejected(value):
@@ -582,3 +591,52 @@ def _fake_bridge(payload):
         return _FakeResult(payload)
 
     return run_bridge
+
+@pytest.mark.parametrize("source,script,expected", [
+    ("http://movie.douban.com/subject/1292052/?from=share", "douban_subject",
+     "https://movie.douban.com/subject/1292052/"),
+    ("https://m.douban.com/book/subject/1829226?from=share", "douban_subject",
+     "https://book.douban.com/subject/1829226/"),
+    ("https://music.douban.com/subject/1395661/reviews#more", "douban_subject",
+     "https://music.douban.com/subject/1395661/"),
+    ("https://www.liepin.com/job/1986683341.shtml?pgRef=share", "liepin_job",
+     "https://www.liepin.com/job/1986683341.shtml"),
+    ("http://m.liepin.com/job/1986683341.shtml#job", "liepin_job",
+     "https://www.liepin.com/job/1986683341.shtml"),
+])
+def test_shared_detail_urls_reach_real_script_as_canonical_targets(
+        monkeypatch, tmp_path, source, script, expected):
+    from air.fetch.douban import fetch_douban_subject
+    from air.fetch.liepin import fetch_liepin_job
+
+    # 走真实 shell 参数校验与暂存。仅用离线驱动回显桥收到的目标，不启动浏览器。
+    driver = tmp_path / "driver.py"
+    driver.write_text(
+        'import json, re, sys, pathlib\n'
+        "path = re.search(r'readFileSync\\(\"([^\"]+/url)\"', sys.stdin.read())[1]\n"
+        'url = pathlib.Path(path).read_text()\n'
+        'print("__AIR_JSON__" + json.dumps(dict(title=url, description="JD")))\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AIR_BRIDGE_CMD", shlex.join([sys.executable, str(driver)]))
+    bridge = Path(__file__).resolve().parents[2] / "examples/browser_bridge" / f"{script}.sh"
+    fetch = fetch_douban_subject if script == "douban_subject" else fetch_liepin_job
+    result = fetch(source, dict(FAST, command=["bash", str(bridge)]))
+    assert result["title"] == result["final_url"] == expected
+    assert result["url"] == source
+
+
+def test_douban_probe_skips_non_subject_search_results(monkeypatch):
+    from types import SimpleNamespace
+    from air import adapters
+    from air.fetch import douban
+
+    rows = [SimpleNamespace(url="https://www.douban.com/group/topic/1/")]
+    monkeypatch.setattr(adapters, "_douban_probe_rows", lambda *_: rows)
+    with pytest.raises(adapters.ProbeError) as exc:
+        adapters.douban_subject(10, {})
+    assert exc.value.error_class == "EMPTY_RESULT"
+    rows.append(SimpleNamespace(url="https://movie.douban.com/subject/1292052/"))
+    monkeypatch.setattr(douban, "_run", lambda *_: _DOUBAN_SUBJECT_PAYLOAD)
+    ok, detail = adapters.douban_subject(10, {})
+    assert ok and "1292052" in detail

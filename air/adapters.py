@@ -845,10 +845,13 @@ def douban_search(timeout, channel):
 
 def douban_subject(timeout, channel):
     """fetch_douban_subject / douban_subject_browser：条目页仍读到标题 + 评分。"""
-    from .fetch.douban import fetch_douban_subject
+    from .fetch.douban import fetch_douban_subject, kind_for_douban
 
     rows = _douban_probe_rows(timeout, channel)
-    url = rows[0].url
+    # 索引兜底可能返回小组或影评，不能把它们作为条目页的探针参数。
+    url = next((row.url for row in rows if kind_for_douban(row.url)), None)
+    if not url:
+        raise ProbeError("豆瓣搜索没有可用的书影音条目", "EMPTY_RESULT")
     # 不走 _v3_params：它会把 doctor 的 10 秒预算写进 timeout_s，浏览器导航
     # 一次就要几秒，多点几下必然超时。通道 registry 的 timeout_s（90s）才是
     # 这里该用的预算。
@@ -856,7 +859,7 @@ def douban_subject(timeout, channel):
     if not result["text"].strip():
         raise ProbeError("豆瓣条目页没有正文", "EMPTY_RESULT")
     rating = result["rating"] if result["rating_available"] else "无评分"
-    return True, (f"{result['kind']} {url.rsplit('/', 2)[-2]} 返回正文 "
+    return True, (f"{result['kind']} {result['subject_id']} 返回正文 "
                   f"{len(result['text'])} 字（评分 {rating}）")
 
 

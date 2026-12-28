@@ -59,20 +59,25 @@ class DoubanError(PlatformError):
 
 def _subject_parts(value):
     """``(kind, subject_id)`` —— 解析 ``<movie|book|music>.douban.com/subject/<id>/``。"""
+    if not isinstance(value, str) or not value.isprintable():
+        return None
     try:
-        parsed = urllib.parse.urlparse((value or "").strip())
+        parsed = urllib.parse.urlsplit(value.strip())
     except ValueError:
         return None
     if parsed.scheme not in {"http", "https"}:
         return None
-    kind = _HOST_KINDS.get((parsed.hostname or "").lower())
-    if kind is None:
+    host = parsed.netloc.lower()
+    path = parsed.path
+    if host == "m.douban.com":
+        kind, _, rest = path.removeprefix("/").partition("/")
+        path = "/" + rest
+    else:
+        kind = _HOST_KINDS.get(host)
+    if kind not in KIND_HOSTS or not path.startswith(_SUBJECT_PATH):
         return None
-    path = parsed.path or ""
-    if not path.startswith(_SUBJECT_PATH):
-        return None
-    subject_id = path[len(_SUBJECT_PATH):].strip("/").split("/", 1)[0]
-    if not subject_id.isdigit():
+    subject_id = path[len(_SUBJECT_PATH):].split("/", 1)[0]
+    if not subject_id.isascii() or not subject_id.isdigit():
         return None
     return kind, subject_id
 
@@ -176,9 +181,10 @@ def fetch_douban_subject(url, params=None):
     params = dict(params or {})
     parts = _subject_parts(url)
     if parts is None:
-        raise DoubanError(f"not a Douban subject URL: {url}", ErrorClass.INPUT_ERROR)
+        raise DoubanError("not a Douban subject URL", ErrorClass.INPUT_ERROR)
     kind, subject_id = parts
-    payload = _run(url, params, CHANNEL_SUBJECT)
+    target = subject_url(kind, subject_id)
+    payload = _run(target, params, CHANNEL_SUBJECT)
     text = _subject_text(payload, kind)
     if not text:
         raise DoubanError("豆瓣条目页没有可读内容", ErrorClass.EMPTY_RESULT)
@@ -189,7 +195,7 @@ def fetch_douban_subject(url, params=None):
         "kind": kind,
         "subject_id": subject_id,
         "url": url,
-        "final_url": payload.get("final_url") or url,
+        "final_url": payload.get("final_url") or target,
         "title": str(payload.get("title") or "").strip(),
         "year": str(payload.get("year") or "").strip(),
         "rating": rating,

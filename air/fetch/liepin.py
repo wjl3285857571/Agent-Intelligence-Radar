@@ -41,7 +41,7 @@ SEARCH_BASE = "https://www.liepin.com/zhaopin/"
 JOB_BASE = "https://www.liepin.com/job/"
 _HOSTS = {"www.liepin.com", "liepin.com", "m.liepin.com"}
 
-_JOB_PATH = re.compile(r"^/job/(\d+)\.shtml$")
+_JOB_PATH = re.compile(r"^/job/([0-9]+)\.shtml$")
 # 薪资原样文本：13-24k / 15-25K·13薪 / 30-50万 / 8-9k
 _SALARY = re.compile(r"\d+(?:\.\d+)?-\d+(?:\.\d+)?\s*[kK万](?:·\d+薪)?")
 _EXPERIENCE = re.compile(r"(应届生|在校生|经验不限|\d+年以下|\d+-\d+年|\d+年以上|\d+年)")
@@ -55,11 +55,13 @@ class LiepinError(PlatformError):
 
 
 def _job_parts(value):
+    if not isinstance(value, str) or not value.isprintable():
+        return None
     try:
-        parsed = urllib.parse.urlparse((value or "").strip())
+        parsed = urllib.parse.urlsplit(value.strip())
     except ValueError:
         return None
-    if parsed.scheme not in {"http", "https"} or (parsed.hostname or "").lower() not in _HOSTS:
+    if parsed.scheme not in {"http", "https"} or parsed.netloc.lower() not in _HOSTS:
         return None
     match = _JOB_PATH.match(parsed.path or "")
     return match.group(1) if match else None
@@ -133,8 +135,9 @@ def fetch_liepin_job(url, params=None):
     params = dict(params or {})
     job_id = _job_parts(url)
     if job_id is None:
-        raise LiepinError(f"not a Liepin job URL: {url}", ErrorClass.INPUT_ERROR)
-    payload = _run(url, params, CHANNEL_JOB)
+        raise LiepinError("not a Liepin job URL", ErrorClass.INPUT_ERROR)
+    target = job_url(job_id)
+    payload = _run(target, params, CHANNEL_JOB)
     if payload.get("job_status") in {"paused", "closed"}:
         raise LiepinError(
             f"猎聘职位 {job_id} 已暂停招聘 / 下线，页面没有 JD 正文"
@@ -168,7 +171,7 @@ def fetch_liepin_job(url, params=None):
         "kind": "job",
         "job_id": job_id,
         "url": url,
-        "final_url": payload.get("final_url") or url,
+        "final_url": payload.get("final_url") or target,
         "title": title,
         "company": company,
         "salary": salary,
