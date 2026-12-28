@@ -742,3 +742,127 @@ def test_complete_parent_chain_is_not_marked_truncated():
     thread = build_thread(SELF_2, thread_transport())
     assert thread.up_truncated is False
     assert thread_diagnostics(thread, render_text(thread))["up_truncated"] is False
+
+def test_replies_off_retains_self_replies_and_follows_nested_quotes_once():
+    transport = thread_transport()
+    inner = payload("2050000000000000001", "inside", "二层全文")
+    outer = payload("2050000000000000002", "outside", "一层全文", quoted=inner)
+    transport.posts[ROOT]["quoted_tweet"] = outer
+    transport.posts[SELF_1]["quoted_tweet"] = outer
+    transport.posts[outer["id_str"]] = outer
+    transport.posts[inner["id_str"]] = inner
+    result = fetch_x_thread(f"https://x.com/a/status/{SELF_2}",
+                            {"transport": transport, "include_replies": False})
+    diag = result["diagnostics"]
+    assert diag["posts"] == 4 and diag["replies"] == 0
+    assert diag["replies_enabled"] is False
+    assert "别人的回复" not in result["text"]
+    assert "第三段自回复" in result["text"] and "二层全文" in result["text"]
+    assert diag["quoted"] == 2
+    assert transport.calls.count(("json", outer["id_str"])) == 1
+
+
+def test_disabled_replies_skip_reply_only_pass_and_avoid_foreign_branches():
+    old = "2070000000000000002"
+    outsider = "2082663972772479310"
+    child = "2082663972772479311"
+    posts = {ROOT: payload(ROOT, "a", "主题"), old: payload(old, "b", "旧推荐"),
+             outsider: payload(outsider, "b", "推荐帖"),
+             child: payload(child, "c", "推荐帖的回复", parent=outsider)}
+    transport = FakeTransport(posts, {ROOT: page_with_ids([old, outsider, child])})
+    assert not build_thread(ROOT, transport).replies
+    transport.calls.clear()
+    build_thread(ROOT, transport, include_replies=False)
+    assert ("json", old) not in transport.calls
+
+
+@pytest.mark.parametrize("bad", [{"__status": "empty"}, {"id_str": ROOT, "text": " "},
+                                  {"id_str": SELF_1, "text": "wrong id"}])
+def test_syndication_invalid_body_fails_loudly(bad):
+    with pytest.raises(XThreadError) as exc:
+        fetch_x_thread(ROOT, {"transport": FakeTransport({ROOT: bad})})
+    assert exc.value.error_class == "UPSTREAM_BROKEN"
+
+
+def test_syndication_structured_note_and_quoted_note_are_not_truncated():
+    quote = payload(SELF_1, "b", "引用…", note=True)
+    quote["note_tweet"]["note_tweet_results"]["result"]["text"] = "引用的完整正文"
+    start = payload(ROOT, "a", "开头…", note=True, quoted=quote)
+    start["note_tweet"]["note_tweet_results"]["result"]["text"] = "开头和后面完整的长文"
+    thread = build_thread(ROOT, FakeTransport({ROOT: start, SELF_1: quote}))
+    assert "开头和后面完整的长文" in render_text(thread)
+    assert "引用的完整正文" in render_text(thread)
+    assert thread.uncompleted_longform == 0
+
+
+def test_missing_quote_warns_and_unavailable_page_is_not_retried():
+    quote = payload(SELF_1, "b", "引用片段")
+    transport = FakeTransport({ROOT: payload(ROOT, "a", "主题", quoted=quote)})
+    result = fetch_x_thread(ROOT, {"transport": transport})
+    assert transport.calls.count(("page", ROOT)) == 1
+    assert "引用片段" in result["text"]
+    assert result["diagnostics"]["unresolved_quotes"] == 1
+
+
+def test_partial_article_tries_registered_fxtwitter_and_preserves_preview_on_failure(monkeypatch):
+    from air import pipeline
+
+    transport = FakeTransport({ROOT: payload(ROOT, "a", "承载帖", article={
+        "title": "长文", "preview_text": "预览"})})
+    monkeypatch.setattr(pipeline, "fetch_x_thread",
+                        lambda url, params: fetch_x_thread(url, {**params, "transport": transport}))
+    monkeypatch.setattr(pipeline, "fetch_x_mirror", lambda url, params: {
+        "text": "镜像全文", "complete": True, "diagnostics": {"article_complete": True},
+        "text_source": "fxtwitter_article_blocks"})
+    candidate = _direct_x_candidate()
+    richer = pipeline.fetch_candidate(candidate)
+    assert richer["attempts"] == ["x_thread", "x_fxtwitter"]
+    assert richer["channel"] == "x_fxtwitter"
+    assert "镜像全文" in richer["text"]
+    assert richer["diagnostics"]["fallback_from"] == ["x_thread"]
+
+    def down(url, params):
+        raise XThreadError(ErrorClass.PLATFORM_BLOCKED, "denied")
+
+    monkeypatch.setattr(pipeline, "fetch_x_mirror", down)
+    limited = pipeline.fetch_candidate(candidate)
+    assert limited["channel"] == "x_thread" and "预览" in limited["text"]
+    assert limited["diagnostics"]["content_missing"]
+    assert "x_fxtwitter=PLATFORM_BLOCKED" in limited["diagnostics"]["warnings"]
+
+
+def test_cli_x_replies_switch_and_prepare_provenance(tmp_path, monkeypatch, capsys):
+    import json
+    import sys
+    from air import __main__, pipeline
+
+    monkeypatch.setattr(pipeline, "fetch_x_thread", lambda url, params: fetch_x_thread(
+        url, {**params, "transport": thread_transport()}))
+    url = f"https://x.com/a/status/{SELF_2}"
+    monkeypatch.setattr(sys, "argv", ["air", "fetch", url, "--no-x-replies", "--json"])
+    __main__.main()
+    assert "别人的回复" not in json.loads(capsys.readouterr().out)["text"]
+    monkeypatch.setattr(sys, "argv", ["air", "distill", url, "--prepare", "--no-x-replies",
+                                     "--output-dir", str(tmp_path), "--json"])
+    __main__.main()
+    report = json.loads(capsys.readouterr().out)
+    assert "别人的回复" not in (tmp_path / "source.md").read_text()
+    assert report["provenance"]["x_thread_replies_enabled"] is False
+    assert report["provenance"]["x_thread_chain_ok"] is True
+
+
+def test_fragile_doctor_alerts_on_schema_drift_without_using_a_login(monkeypatch, capsys):
+    import json
+    import sys
+    from air import __main__, adapters
+    from air.fetch import x_thread
+
+    monkeypatch.setattr(x_thread.XThreadTransport, "get_json", lambda self, pid: {"id_str": pid})
+    monkeypatch.setattr(adapters, "_request", lambda url, timeout: b'{"tweet":{}}')
+    monkeypatch.setattr(sys, "argv", ["air", "doctor", "--fragile", "--json"])
+    with pytest.raises(SystemExit) as exc:
+        __main__.main()
+    assert exc.value.code == 1
+    rows = json.loads(capsys.readouterr().out)
+    assert {r["channel_id"] for r in rows} == {"x_thread", "x_fxtwitter"}
+    assert all(r["error_class"] == "UPSTREAM_BROKEN" for r in rows)

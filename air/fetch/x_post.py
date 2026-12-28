@@ -196,6 +196,7 @@ def fetch_x_mirror(url, params):
         with urllib.request.urlopen(request, timeout=params.get("timeout_s", 20)) as response:
             payload = json.loads(response.read())
     except urllib.error.HTTPError as exc:
+        exc.close()
         if exc.code == 429:
             category = ErrorClass.RATE_LIMITED
         elif exc.code == 403:
@@ -209,9 +210,9 @@ def fetch_x_mirror(url, params):
         ) from exc
     except (OSError, TimeoutError, json.JSONDecodeError) as exc:
         raise XPostFetchError(ErrorClass.UPSTREAM_BROKEN, "mirror_fetch_failed") from exc
-    tweet = payload.get("tweet", payload)
-    if not isinstance(tweet, dict):
-        raise XPostFetchError(ErrorClass.EMPTY_RESULT, "empty_result")
+    tweet = payload.get("tweet", payload) if isinstance(payload, dict) else None
+    if not isinstance(tweet, dict) or str(tweet.get("id_str") or tweet.get("id") or match.group(2)) != match.group(2):
+        raise XPostFetchError(ErrorClass.UPSTREAM_BROKEN, "mirror_invalid_payload")
 
     base_text = str(tweet.get("text") or tweet.get("full_text") or tweet.get("article_text") or "").strip()
     article_body, article_diag = extract_mirror_article(tweet, mirror_name=m_name)
@@ -236,5 +237,5 @@ def fetch_x_mirror(url, params):
         }
 
     if not base_text:
-        raise XPostFetchError(ErrorClass.EMPTY_RESULT, "empty_result")
+        raise XPostFetchError(ErrorClass.UPSTREAM_BROKEN, "mirror_missing_text")
     return base_text

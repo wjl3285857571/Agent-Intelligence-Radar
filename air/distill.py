@@ -23,7 +23,7 @@ from .pipeline import (CHUNK_PROVENANCE, DISTILL_CHUNK_CHARS,
                        DISTILL_CHUNK_THRESHOLD, DISTILL_MAX_CHUNKS,
                        FETCH_ROUTES, PIPELINE_VERSION, PipelineError, _distill_document,
                        _distill_insights, _write_manifest, archive_item,
-                       fetch_candidate, is_sampled_depth, split_for_distill)
+                       fetch_candidate, is_sampled_depth, split_for_distill, x_thread_provenance)
 from .quality import canonicalize_url
 
 # 本地文件路线在产物里的通道名（与注册表通道区分：它没走网络）。
@@ -74,7 +74,7 @@ def slug_for(title, *, fallback="item", limit=60):
     return slug[:limit].rstrip("-. ") or fallback
 
 
-def load_target(target):
+def load_target(target, *, x_replies=None):
     """把目标变成 ``{text, title, url, channel, complete, fetched_at}``。
 
     URL 走现有的抓取面（``fetch_candidate`` + 注册表通道链）；本地文件走
@@ -88,7 +88,8 @@ def load_target(target):
             platform, target.rsplit("/", 1)[-1], target, canonicalize_url(target),
             "", None, None, platform_fetchability(platform), "direct",
             datetime.now(timezone.utc).isoformat(), "", needs_browser=False)
-        fetched = fetch_candidate(candidate)
+        options = {"x_replies": x_replies} if platform == "x" and x_replies is not None else {}
+        fetched = fetch_candidate(candidate, **options)
         loaded = {"kind": "url", "url": target,
                   "title": fetched.get("title") or candidate.title,
                   "text": fetched["text"], "channel": fetched["channel"],
@@ -97,6 +98,8 @@ def load_target(target):
                   or datetime.now(timezone.utc).isoformat()}
         if fetched.get("text_source"):
             loaded["text_source"] = fetched["text_source"]
+        if platform == "x":
+            loaded["x_provenance"] = x_thread_provenance(fetched.get("diagnostics"))
         return loaded
     path = Path(str(target)).expanduser()
     if not path.is_file():
@@ -121,7 +124,7 @@ def load_target(target):
 
 
 def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEPTH,
-                output_dir=None, run_id=None):
+                output_dir=None, run_id=None, x_replies=None):
     """蒸馏单个目标；``insights=True`` 时额外出洞察版。
 
     深度决定两件事（写进 README，不靠猜）：``quick`` 走 ed 的 ``--fast``（长文
@@ -135,7 +138,7 @@ def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEP
     run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M%S")
     run_dir = Path(output_dir or Path("runs") / run_id).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
-    source = load_target(target)
+    source = load_target(target, x_replies=x_replies)
     title = source["title"] or "untitled"
     slug = slug_for(title)
     counters = {"ed_subprocesses": 0}
@@ -168,6 +171,7 @@ def run_distill(target, *, insights=False, model=None, depth=DEFAULT_DISTILL_DEP
         "title_source": "target_title" if title_state["patched"] else "ed_generated",
         "title_patched": title_state["patched"],
         **({"text_source": source["text_source"]} if source.get("text_source") else {}),
+        **source.get("x_provenance", {}),
         **chunk_provenance,
     }
     distilled_path = archive_item(run_dir, f"{slug}{DISTILL_ARTIFACT_SUFFIX}.md",
@@ -204,7 +208,7 @@ def _template_paths(*, insights=False, depth=DEFAULT_DISTILL_DEPTH):
 
 
 def prepare_distill(target, *, insights=False, depth=DEFAULT_DISTILL_DEPTH,
-                    output_dir=None, run_id=None):
+                    output_dir=None, run_id=None, x_replies=None):
     """宿主模式（零配置）：只做取料、分块、定位模板并落盘 manifest，不调外部模型。
 
     全程不读 AIR_DISTILL_MODEL / OPENAI_API_KEY，也不抛 NEED_CONFIG；
@@ -215,7 +219,7 @@ def prepare_distill(target, *, insights=False, depth=DEFAULT_DISTILL_DEPTH,
     run_id = run_id or datetime.now().strftime("distill-%Y%m%d-%H%M%S")
     run_dir = Path(output_dir or Path("runs") / run_id).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
-    source = load_target(target)
+    source = load_target(target, x_replies=x_replies)
     title = source["title"] or "untitled"
     slug = slug_for(title)
     source_path = run_dir / "source.md"
@@ -251,6 +255,7 @@ def prepare_distill(target, *, insights=False, depth=DEFAULT_DISTILL_DEPTH,
         "complete": source["complete"],
         "pipeline_version": PIPELINE_VERSION,
         **({"text_source": source["text_source"]} if source.get("text_source") else {}),
+        **source.get("x_provenance", {}),
         "content_chars": len(source["text"]),
         "distill_input_chars": sum(len(c) for c in chunks),
         "truncated_for_distill": bool(dropped),

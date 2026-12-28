@@ -73,7 +73,7 @@ from .health import HealthStore
 from .models import Candidate
 from .quality import canonicalize_url, filter_candidates
 from .redact import redact_text
-from .registry import run_chain
+from .registry import AllChannelsFailed, run_chain
 
 
 PIPELINE_VERSION = "1.0"
@@ -146,6 +146,9 @@ X_THREAD_PROVENANCE = (
     "x_thread_tco_remaining",
     "x_thread_content_missing",
     "x_thread_page_has_content",
+    "x_thread_replies_enabled",
+    "x_thread_unresolved_quotes",
+    "x_thread_warnings",
 )
 
 # 长文分块蒸馏的溯源字段：块数 + 每块字数。只在真的分块时写出去；短文保持
@@ -164,6 +167,8 @@ def x_thread_provenance(diagnostics):
         # 通道没跑（回落镜像链）时诊断不存在，写 null（未知），不写 false。
         "x_thread_content_missing": diagnostics.get("content_missing"),
         "x_thread_page_has_content": diagnostics.get("page_has_content"),
+        **{f"x_thread_{name}": diagnostics[name]
+           for name in ("replies_enabled", "unresolved_quotes", "warnings") if name in diagnostics},
     }
 
 
@@ -487,7 +492,7 @@ def _result_text(value, url):
     return {"url": url, "text": text, "complete": True, "channel": channel, "fetched_at": fetched_at}
 
 
-def _mirror_channels(url, timeout_override=None, mirror=None):
+def _mirror_channels(url, timeout_override=None, mirror=None, *, x_replies=None):
     """Shared x channel mapping (fetch_candidate and CLI fetch).
 
     ``x_thread`` is first: it assembles the whole author thread and completes
@@ -499,13 +504,62 @@ def _mirror_channels(url, timeout_override=None, mirror=None):
     def browser(params):
         timeout = timeout_override if timeout_override is not None else params.get("timeout_s", 60)
         return browser_fetch(url, params, timeout=timeout)
+    overrides = {} if timeout_override is None else {"timeout_s": timeout_override}
+    thread_opts = {} if x_replies is None else {"include_replies": x_replies}
+
+    def single(params):
+        return mirror(url, {**params, **overrides})
+
     return {
-        "x_thread": lambda params: fetch_x_thread(url, params),
-        "x_fxtwitter": lambda params: mirror(url, params),
-        "x_vxtwitter": lambda params: mirror(url, params),
-        "x_syndication": lambda params: mirror(url, params),
+        "x_thread": lambda params: fetch_x_thread(url, {**params, **overrides, **thread_opts}),
+        "x_fxtwitter": single,
+        "x_vxtwitter": single,
+        "x_syndication": single,
         "x_browser": browser,
     }
+
+
+def run_x_chain(url, channels, *, health=None, browser_only=False):
+    """Keep a partial thread if the registered Article fallback cannot improve it."""
+    outcome = run_chain("fetch_x_post", channels, health=health,
+                        channel_ids=["x_browser"] if browser_only else None)
+    data = outcome.value
+    diag = data.get("diagnostics", {}) if isinstance(data, dict) else {}
+    warnings = [f"{a.channel_id}={('cooling' if a.skipped else a.error_class.value)}"
+                for a in outcome.attempts
+                if not a.ok and (a.channel_id == "x_thread" or
+                                 (a.channel_id == "x_fxtwitter" and outcome.used_channel != "x_thread"))]
+    if outcome.used_channel == "x_thread" and diag.get("start_article_missing"):
+        warnings.append("x_thread=article_preview")
+        try:
+            extra = run_chain("fetch_x_post", channels, health=health, channel_ids=["x_fxtwitter"])
+        except AllChannelsFailed as exc:
+            outcome.attempts.extend(exc.attempts)
+            warnings.append(f"x_fxtwitter={exc.error_class}")
+        else:
+            outcome.attempts.extend(extra.attempts)
+            richer = extra.value
+            article = richer.get("diagnostics", {}) if isinstance(richer, dict) else {}
+            if article.get("article_complete") and not article.get("article_from_quote"):
+                if diag.get("posts") == 1 and not any(diag.get(k) for k in ("ancestors", "quoted", "replies")):
+                    outcome.value = richer
+                    outcome.used_channel = extra.used_channel
+                else:
+                    data["text"] += "\n## 起始帖长文补录（x_fxtwitter）\n\n" + richer["text"]
+                    diag["article_supplement"] = extra.used_channel
+            else:
+                warnings.append("x_fxtwitter=no_full_article")
+    if warnings:
+        if isinstance(outcome.value, str):
+            outcome.value = {"url": url, "final_url": url, "text": outcome.value,
+                             "complete": True, "channel": outcome.used_channel,
+                             "meta": {}, "fetched_at": ""}
+        if isinstance(outcome.value, dict):
+            details = outcome.value.setdefault("diagnostics", {})
+            details["warnings"] = warnings
+            details["fallback_from"] = [w.split("=")[0] for w in warnings
+                                        if not w.startswith(outcome.used_channel + "=")]
+    return outcome
 
 
 def _v2ex_channels(url, timeout_override=None, mirror=None):
@@ -644,12 +698,14 @@ FETCH_ROUTES = (
 )
 
 
-def fetch_candidate(candidate, *, health=None):
+def fetch_candidate(candidate, *, health=None, x_replies=None):
     """Fetch one candidate through its registered AIR action and return text metadata."""
     title_override = None
     if candidate.platform == "x":
-        outcome = run_chain("fetch_x_post", _mirror_channels(candidate.url), health=health,
-                            channel_ids=["x_browser"] if candidate.needs_browser else None)
+        outcome = run_x_chain(candidate.url, _mirror_channels(candidate.url, x_replies=x_replies),
+                              health=health, browser_only=candidate.needs_browser)
+        if isinstance(outcome.value, dict):
+            title_override = outcome.value.get("title")
     elif candidate.platform == "youtube":
         try:
             outcome = run_chain("fetch_subtitle", {
@@ -1578,7 +1634,7 @@ def discover_and_autopick(*, query, sources=None, top=3, per_source_top=5,
 def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id=None,
                  distill_model=None, distill_depth=DISTILL_DEPTH,
                  auto_pick=False, pick_strategy="diversity", max_per_platform=2,
-                 max_attempts=None, sources=None, distill=False):
+                 max_attempts=None, sources=None, distill=False, x_replies=None):
     """Run discovery, quality gate, selection, registered fetch, ed, and archive."""
     if source == "all" and auto_pick:
         return discover_and_autopick(
@@ -1591,6 +1647,8 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             output_dir=output_dir,
             run_id=run_id,
             distill=distill,
+            fetcher=(None if x_replies is None else
+                     lambda item: fetch_candidate(item, x_replies=x_replies)),
             distill_model=distill_model,
             distill_depth=distill_depth,
         )
@@ -1664,7 +1722,8 @@ def run_pipeline(*, source, query=None, url=None, top=1, output_dir=None, run_id
             if source == "youtube":
                 candidate_health_dir = tempfile.TemporaryDirectory(prefix="air-health-", dir=run_dir)
                 candidate_health = HealthStore(Path(candidate_health_dir.name) / "health.json")
-            fetched = fetch_candidate(candidate, health=candidate_health)
+            options = {"x_replies": x_replies} if source == "x" and x_replies is not None else {}
+            fetched = fetch_candidate(candidate, health=candidate_health, **options)
             fetched_at = fetched.get("fetched_at") or datetime.now(timezone.utc).isoformat()
             # 通道解析出真实标题时回填 manifest（直接 URL 构建的候选 title 是 ID），
             # 保证 selected_candidates 里存的是可读标题。

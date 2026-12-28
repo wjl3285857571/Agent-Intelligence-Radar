@@ -40,11 +40,17 @@ def x_status(timeout, channel):
         url = f"{base_url}/tweet-result?id={match.group(2)}&token=x"
     else:
         url = f"{base_url}/{match.group(1)}/status/{match.group(2)}"
-    payload = json.loads(_request(url, timeout))
-    tweet = payload.get("tweet", payload)
-    text = tweet.get("text", "")
-    if not text:
-        raise ValueError("probe returned no post text")
+    try:
+        payload = json.loads(_request(url, timeout))
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        error = {403: "PLATFORM_BLOCKED", 429: "RATE_LIMITED"}.get(exc.code, "UPSTREAM_BROKEN")
+        raise ProbeError(f"X mirror HTTP {exc.code}", error) from None
+    tweet = payload.get("tweet", payload) if isinstance(payload, dict) else None
+    text = tweet.get("text") if isinstance(tweet, dict) else None
+    if (not isinstance(text, str) or not text.strip()
+            or str(tweet.get("id_str") or tweet.get("id") or match.group(2)) != match.group(2)):
+        raise ProbeError("X mirror returned no matching post text", "UPSTREAM_BROKEN")
     return True, f"public post returned {len(text)} characters"
 
 
@@ -602,10 +608,12 @@ def x_thread_syndication(timeout, channel):
     它是免凭据的公开接口，返回带正文的 JSON 就说明这条链的入口还活着；长文补全
     依赖页面结构，由 ``docs/channel-status.md`` 的端到端记录背书。
     """
-    from .fetch.x_thread import XThreadTransport
+    from .fetch.x_thread import XThreadTransport, valid_post
 
     post_id = os.environ.get("AIR_PROBE_X_POST_ID", "2127439289357369854")
-    transport = XThreadTransport(timeout_s=max(float(timeout), 10.0))
+    if not post_id.isascii() or not post_id.isdigit() or len(post_id) > 25:
+        raise ValueError("AIR_PROBE_X_POST_ID must be a numeric post ID")
+    transport = XThreadTransport(timeout_s=float(timeout))
     payload = transport.get_json(post_id)
     if payload is None:
         raise ProbeError("syndication transport failed", "UPSTREAM_BROKEN")
@@ -613,15 +621,15 @@ def x_thread_syndication(timeout, channel):
         status = payload["__status"]
         if status == 403:
             raise ProbeError(
-                "syndication HTTP 403 (current egress blocked; x_fxtwitter mirror remains available for posts/articles)",
+                "syndication HTTP 403 (blocked; check x_fxtwitter for posts/articles)",
                 "PLATFORM_BLOCKED",
             )
         if status == 429:
             raise ProbeError("syndication answered 429 (rate limited)", "RATE_LIMITED")
         raise ProbeError(f"syndication answered {status}", "UPSTREAM_BROKEN")
-    text = str(payload.get("text") or "")
-    if not text:
-        raise ProbeError("syndication payload carries no text", "EMPTY_RESULT")
+    if not valid_post(payload, post_id):
+        raise ProbeError("syndication payload has no matching post", "UPSTREAM_BROKEN")
+    text = str(payload.get("text") or payload["article"]["title"])
     return True, f"syndication returned post {post_id} with {len(text)} characters"
 
 

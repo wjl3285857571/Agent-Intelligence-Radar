@@ -521,7 +521,11 @@ the source of long-form text. It:
   author's self-reply chain, verifying every candidate ID through syndication —
   only the author's own replies join the body; other people's replies get their
   own section, marked as a floor (an unauthenticated page only exposes some);
-- recovers note-tweet full text from the page's embedded data and expands t.co
+- follows nested quotes once per ID, records missing quotes, and separates replies. Use
+  `--no-x-replies` with fetch, distill or pipeline to omit the replies section
+  and the extra reply pass. Self-reply verification still checks public candidate IDs.
+  Run `air doctor --fragile` for both public X probes (exit 1 on a failure or cooldown).
+- recovers note-tweet full text from structured data or the page and expands t.co
   links; rebuilds Article bodies block by block from `content_state` (every
   `header*` block renders as `##` — muse-tan's rule, no finer levels; a single
   code block lands at the last embedded-media position, several are appended in

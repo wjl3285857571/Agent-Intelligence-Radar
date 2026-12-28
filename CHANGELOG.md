@@ -3,6 +3,10 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+- X threads now follow nested long-form quotes, support `--no-x-replies`, and retry a missing Article body via the registered FxTwitter mirror. `air doctor --fragile` alerts on either unavailable endpoint or malformed payload. Based on the existing [muse-tan](https://github.com/nyanshiba/muse-tan) integration (MIT).
+
 ## [0.4.7] — 2026-12-23
 
 **Theme: X Article full-text reconstruction via `fxtwitter` blocks and non-silent `x_thread` syndication 403 diagnostics.** Verified on 2026-12-23: `pytest` → **1594 passed** (0 failed, 0 skipped).

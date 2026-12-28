@@ -30,7 +30,7 @@ from .fetch.maimai import search_maimai
 from .fetch.linkedin import search_linkedin_jobs
 from .fetch.x_post import fetch_x_mirror
 from .registry import AllChannelsFailed, run_chain
-from .pipeline import FETCH_ROUTES, render_pipeline, run_pipeline
+from .pipeline import FETCH_ROUTES, render_pipeline, run_pipeline, run_x_chain
 from .search import render_search, run_search
 from .distill import (DEPRECATED_PIPELINE_NOTE, prepare_distill, render_distill,
                       render_prepare, run_distill)
@@ -52,6 +52,8 @@ def build_parser():
     doctor_parser = subparsers.add_parser("doctor")
     doctor_parser.add_argument("--json", action="store_true")
     doctor_parser.add_argument("--action")
+    doctor_parser.add_argument("--fragile", action="store_true",
+                               help="单独巡检 X 的 syndication 和 fxtwitter，任一不可用则非零退出")
     doctor_parser.add_argument("--channel")
     doctor_parser.add_argument("--timeout", type=float, default=10)
     doctor_parser.add_argument(
@@ -148,6 +150,9 @@ def build_parser():
         help="蒸馏模型；不传则用 AIR_DISTILL_MODEL 或 $AIR_CONFIG 的 [distill].model"
              "（没有内置默认值，缺配置会报 NEED_CONFIG）")
     pipeline_parser.add_argument("--json", action="store_true")
+    for command in (fetch_parser, distill_parser, pipeline_parser):
+        command.add_argument("--x-replies", action=argparse.BooleanOptionalAction,
+                             help="是否收录 X 公开页可见的他人回复（默认开启，不影响作者串和引用）")
     discover_parser = subparsers.add_parser("discover")
     discover_subparsers = discover_parser.add_subparsers(dest="platform", required=True)
     for platform in ("youtube", "rss", "bilibili", "x", "linkedin", "facebook", "boss",
@@ -190,13 +195,13 @@ def main():
             if args.prepare:
                 report = prepare_distill(args.target, insights=args.insights,
                                          depth=args.depth, output_dir=args.output_dir,
-                                         run_id=args.run_id)
+                                         run_id=args.run_id, x_replies=args.x_replies)
                 print(redact_text(json.dumps(report, ensure_ascii=False, indent=2))
                       if args.json else render_prepare(report))
             else:
                 report = run_distill(args.target, insights=args.insights, model=args.model,
                                      depth=args.depth, output_dir=args.output_dir,
-                                     run_id=args.run_id)
+                                     run_id=args.run_id, x_replies=args.x_replies)
                 print(redact_text(json.dumps(report, ensure_ascii=False, indent=2))
                       if args.json else render_distill(report))
         except Exception as exc:
@@ -217,6 +222,15 @@ def main():
             raise SystemExit(1) from None
     elif args.command == "doctor":
         try:
+            if args.fragile:
+                if args.action or args.channel or args.probe_credentials:
+                    raise ValueError("--fragile runs only the anonymous X checks")
+                rows = [doctor(action="fetch_x_post", channel=cid, timeout=args.timeout)[0]
+                        for cid in ("x_thread", "x_fxtwitter")]
+                print(render(rows, args.json))
+                if any(row["status"] != "ok" for row in rows):
+                    raise SystemExit(1)
+                return
             print(render(doctor(action=args.action, timeout=args.timeout,
                                 channel=args.channel, health=HealthStore(),
                                 probe_credentials=args.probe_credentials), args.json))
@@ -243,7 +257,7 @@ def main():
                                   max_per_platform=args.max_per_platform,
                                   max_attempts=args.max_attempts,
                                   sources=pick_sources,
-                                  distill=args.distill)
+                                  distill=args.distill, x_replies=args.x_replies)
             print(redact_text(render_pipeline(report)) if args.json else
                   f"run_id={report['run_id']} selected={report['selected']} archived={len(report['archived'])} errors={len(report['errors'])}")
             if report["errors"]:
@@ -260,8 +274,11 @@ def main():
             # 其它路由的 builder 不接受这个键，所以按 kind 传。
             extra = ({"max_pages": args.max_pages}
                      if route["kind"] == "xiaoyuzhou" and args.max_pages is not None else {})
-            outcome = run_chain(route["action"], route["callables"](args.url, args.timeout,
-                                                                   fetch_x_mirror, **extra))
+            if route["kind"] == "x":
+                extra["x_replies"] = args.x_replies
+            channels = route["callables"](args.url, args.timeout, fetch_x_mirror, **extra)
+            outcome = (run_x_chain(args.url, channels) if route["kind"] == "x"
+                       else run_chain(route["action"], channels))
             if route["raw_value"]:
                 print(json.dumps(outcome.value, ensure_ascii=False,
                                  indent=2 if args.json else None))
@@ -281,6 +298,8 @@ def main():
             if args.json:
                 print(json.dumps(result, ensure_ascii=False))
             else:
+                if route["kind"] == "x" and result.get("diagnostics", {}).get("warnings"):
+                    print("X 通道降级 " + ", ".join(result["diagnostics"]["warnings"]), file=sys.stderr)
                 print(result["text"])
         except Exception as exc:
             error_class = getattr(exc, "error_class", None)

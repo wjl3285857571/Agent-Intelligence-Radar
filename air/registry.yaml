@@ -108,6 +108,7 @@ actions:
         probe: x_thread_syndication
         params:
           timeout_s: 20
+          include_replies: true
           max_hops: 12
           max_probe: 24
           max_requests: 60

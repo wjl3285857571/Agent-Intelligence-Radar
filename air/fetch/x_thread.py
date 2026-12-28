@@ -1,6 +1,6 @@
 """X 串文与长文补全通道：免登录 syndication + 未登录状态页 HTML。
 
-本模块的抓取与重建逻辑移植/改写自 nyanshiba 的 muse-tan（MIT）：
+串文思路与早期改写来源为 nyanshiba 的 muse-tan（MIT），以下注明出处与许可。
 
     来源仓库：https://github.com/nyanshiba/muse-tan
     原始文件：workspace/custom-connectors/custom.x_thread/bin/x_thread.py
@@ -10,7 +10,7 @@
                https://github.com/nyanshiba/harness-bonsai/tree/main/.config/opencode/plugins/x-thread）
 
     Copyright (c) 2026 nyanshiba
-    MIT License（与 AIR 同协议）
+    MIT License（许可全文见仓库 LICENSE）
 
 移植范围（参考其实现）：上行到根的父帖回溯、候选 ID 抓取与逐条 syndication
 验真、作者自回复/他人回复的分流、note 帖全文找回与 t.co 展开、Article 帖
@@ -151,7 +151,7 @@ class XThreadTransport:
         self.requests = []
 
     def _get(self, url, accept):
-        record = {"at": datetime.now(timezone.utc).isoformat(), "url": url,
+        record = {"at": datetime.now(timezone.utc).isoformat(), "url": url.split("&token=")[0],
                   "status": None, "bytes": 0}
         self.requests.append(record)
         request = urllib.request.Request(url, headers={
@@ -225,7 +225,14 @@ class _Session:
 
     def json(self, post_id):
         self._spend()
-        return self.transport.get_json(post_id)
+        if not re.fullmatch(r"[0-9]{1,25}", str(post_id)):
+            return {"__status": "invalid_id"}
+        data = self.transport.get_json(post_id)
+        if data is None or isinstance(data, dict) and "__status" in data:
+            return data
+        if not valid_post(data, post_id):
+            return {"__status": "invalid_payload"}
+        return data
 
     def page(self, post_id, author):
         self._spend()
@@ -235,6 +242,27 @@ class _Session:
 # --------------------------------------------------------------------------
 # 单帖整形
 # --------------------------------------------------------------------------
+
+def valid_post(data, post_id):
+    """Reject login shells, empty successes and results for a different post."""
+    return (isinstance(data, dict) and data.get("id_str") == post_id
+            and bool((isinstance(data.get("text"), str) and data["text"].strip())
+                     or (isinstance(data.get("article"), dict) and data["article"].get("title"))))
+
+
+def _note_text(payload):
+    node = payload.get("note_tweet")
+    for key in ("note_tweet_results", "result"):
+        if not isinstance(node, dict):
+            return None
+        node = node.get(key)
+    full = node.get("text") if isinstance(node, dict) else None
+    original = payload.get("text") or ""
+    if (isinstance(full, str) and len(full) > len(original)
+            and _norm(full).startswith(_note_key(original))):
+        return full
+    return None
+
 
 def links_of(payload):
     out = []
@@ -264,7 +292,7 @@ def to_post(payload):
     article = (payload or {}).get("article") or {}
     return {
         "id": payload["id_str"],
-        "author": (payload.get("user") or {}).get("screen_name") or "?",
+        "author": str((payload.get("user") or {}).get("screen_name") or "?"),
         "created_at": payload.get("created_at"),
         "favorite_count": (payload.get("favorite_count")
                            if isinstance(payload.get("favorite_count"), int) else None),
@@ -273,8 +301,8 @@ def to_post(payload):
         "is_article": bool(article),
         "article_title": article.get("title"),
         "article_preview": article.get("preview_text"),
-        "full_text": None,
-        "parent": payload.get("in_reply_to_status_id_str") or None,
+        "full_text": _note_text(payload),
+        "parent": str(payload.get("in_reply_to_status_id_str") or "") or None,
         "quotes": quotes,
         "links": links_of(payload),
     }
@@ -528,16 +556,20 @@ class Thread:
     budget_exhausted: bool = False
     probes_truncated: bool = False
     up_truncated: bool = False
+    replies_enabled: bool = True
+    unresolved_quotes: int = 0
+    unavailable_posts: int = 0
 
 
 def _adopt(thread, post, known):
     """作者本人的自回复进正文；他人回复进独立分区；其余计入 excluded。"""
-    if post["author"] == thread.posts[0]["author"]:
+    if post["author"].casefold() == thread.posts[0]["author"].casefold():
         if post["parent"] and any(item["id"] == post["parent"] for item in thread.posts):
             thread.posts.append(post)
             known.add(post["id"])
             return True
-    elif post["parent"] and post["parent"] in known:
+    elif thread.replies_enabled and any(
+            item["id"] == post["parent"] for item in thread.posts + thread.replies):
         thread.replies.append(post)
         known.add(post["id"])
         return False
@@ -558,6 +590,7 @@ def _probe(thread, ids, known, session, max_probe):
             thread.budget_exhausted = True
             return added
         if not payload or "__status" in payload:
+            thread.unavailable_posts += 1
             thread.excluded += 1
             known.add(post_id)
             continue
@@ -567,9 +600,9 @@ def _probe(thread, ids, known, session, max_probe):
 
 
 def build_thread(start_id, transport, *, max_hops=MAX_HOPS, max_probe=None,
-                 max_requests=None):
+                 max_requests=None, include_replies=True):
     """从任一条帖子 ID 出发，组装整条作者串文（含长文补全）。"""
-    thread = Thread(start_id)
+    thread = Thread(start_id, replies_enabled=include_replies)
     known = set()
     pages = {}
     session = _Session(transport, max_requests)
@@ -583,8 +616,7 @@ def build_thread(start_id, transport, *, max_hops=MAX_HOPS, max_probe=None,
         except RequestBudgetExhausted:
             thread.budget_exhausted = True
             return ""
-        if page:
-            pages[key] = page
+        pages[key] = page
         return page
 
     # 功能一（上行）：顺着父帖指针回溯到根。
@@ -605,10 +637,13 @@ def build_thread(start_id, transport, *, max_hops=MAX_HOPS, max_probe=None,
                     "syndication_unreachable",
                     diagnostics={"syndication_http_status": None},
                 )
+            thread.unavailable_posts += 1
             break
         if "__status" in payload:
             if first:
                 start_http_status = payload["__status"]
+            else:
+                thread.unavailable_posts += 1
             thread.excluded += 1
             break
         thread.posts.append(to_post(payload))
@@ -632,10 +667,10 @@ def build_thread(start_id, transport, *, max_hops=MAX_HOPS, max_probe=None,
                 "start_post_unavailable (syndication HTTP 429)",
                 diagnostics=diag,
             )
-        if isinstance(start_http_status, int) and start_http_status >= 500:
+        if start_http_status not in (404, 410):
             raise XThreadError(
                 ErrorClass.UPSTREAM_BROKEN,
-                f"start_post_unavailable (syndication HTTP {start_http_status})",
+                f"start_post_unavailable (syndication status {start_http_status})",
                 diagnostics=diag,
             )
         detail = (
@@ -647,10 +682,10 @@ def build_thread(start_id, transport, *, max_hops=MAX_HOPS, max_probe=None,
     thread.posts.sort(key=lambda item: id_cmp_key(item["id"]))
 
     # 起始帖到根之间的他人帖：从正文里摘出来，单独成区。
-    root_author = thread.posts[0]["author"]
-    thread.ancestors = [item for item in thread.posts if item["author"] != root_author]
+    root_author = thread.posts[0]["author"].casefold()
+    thread.ancestors = [item for item in thread.posts if item["author"].casefold() != root_author]
     if thread.ancestors:
-        thread.posts = [item for item in thread.posts if item["author"] == root_author]
+        thread.posts = [item for item in thread.posts if item["author"].casefold() == root_author]
 
     # 起始帖的状态页只导航一次，供下行种子、回复枚举与长文补全共用。
     start_post = (next((item for item in thread.posts if item["id"] == start_id), None)
@@ -676,15 +711,18 @@ def build_thread(start_id, transport, *, max_hops=MAX_HOPS, max_probe=None,
             break
 
     # 功能二：起始页上可见的他人回复（下限口径，页面不登录只暴露这些）。
-    if start_page and not thread.budget_exhausted:
+    if include_replies and start_page and not thread.budget_exhausted:
         _probe(thread, candidates_in(start_page, known, "0"), known, session, max_probe)
 
     # 功能四：长文补全（note 帖找全文，Article 帖按内容块重建）。
     # 页面已在缓存里的帖不收请求费：即使预算刚好用尽，也照常补全；
     # 只有「需要新导航」的帖才因预算耗尽记未补全。
     for post in thread.posts:
+        if post["full_text"]:
+            continue
         if post["is_article"] or post["is_note"]:
             if thread.budget_exhausted and f"{post['author']}/{post['id']}" not in pages:
+                post["content_missing"] = post["is_article"]
                 thread.uncompleted_longform += 1
                 continue
         if post["is_article"]:
@@ -714,57 +752,38 @@ def build_thread(start_id, transport, *, max_hops=MAX_HOPS, max_probe=None,
     thread.replies.sort(key=lambda item: id_cmp_key(item["id"]))
 
     # 功能三：引用帖逐层跟进，直到没有新的引用。
-    info, order = {}, []
-    for post in thread.posts:
-        for quote in post["quotes"]:
-            if quote["id"] not in info:
-                info[quote["id"]] = {"quote": quote, "quote_of": post["id"]}
-                order.append(quote["id"])
-    done, index = set(), 0
-    while index < len(order) and not thread.budget_exhausted:
-        quote_id = order[index]
-        index += 1
-        if quote_id in done:
+    # 按发现次序跟随引用。串内已有的帖子不再请求，环与共享引用只处理一次。
+    seen = {post["id"] for post in thread.posts}
+    pending = [(post["id"], quote) for post in thread.posts for quote in post["quotes"]]
+    for parent_id, quote in pending:
+        quote_id = quote["id"]
+        if quote_id in seen:
             continue
-        done.add(quote_id)
-        try:
-            payload = session.json(quote_id)
-        except RequestBudgetExhausted:
-            thread.budget_exhausted = True
-            break
+        seen.add(quote_id)
+        payload = None
+        if not thread.budget_exhausted:
+            try:
+                payload = session.json(quote_id)
+            except RequestBudgetExhausted:
+                thread.budget_exhausted = True
         if not payload or "__status" in payload:
-            continue
-        entry = info.get(quote_id)
-        if entry:
-            entry["quote"]["author"] = (payload.get("user") or {}).get(
-                "screen_name") or entry["quote"]["author"]
-            entry["quote"]["text"] = payload.get("text") or entry["quote"]["text"]
-            entry["quote"]["links"] = links_of(payload)
-            if isinstance(payload.get("favorite_count"), int):
-                entry["quote"]["favorite_count"] = payload["favorite_count"]
-        nested = payload.get("quoted_tweet") or {}
-        if nested.get("id_str"):
-            nested_id = str(nested["id_str"])
-            if nested_id not in info:
-                info[nested_id] = {
-                    "quote": {
-                        "id": nested_id,
-                        "author": (nested.get("user") or {}).get("screen_name") or "?",
-                        "favorite_count": (nested.get("favorite_count")
-                                           if isinstance(nested.get("favorite_count"), int) else None),
-                        "text": nested.get("text") or "",
-                        "links": links_of(nested),
-                    },
-                    "quote_of": quote_id,
-                }
-                order.append(nested_id)
-    post_ids = {post["id"] for post in thread.posts}
-    for quote_id in order:
-        if quote_id in post_ids or any(item["id"] == quote_id for item in thread.quoted):
-            continue
-        entry = info.get(quote_id)
-        if entry:
-            thread.quoted.append({**entry["quote"], "quote_of": entry["quote_of"]})
+            thread.unresolved_quotes += 1
+        else:
+            target = to_post(payload)
+            if (target["is_article"] or target["is_note"]) and not target["full_text"]:
+                page = load_page(quote_id, target["author"])
+                if target["is_article"]:
+                    target["full_text"] = article_full_text(
+                        page, target["article_title"], target["article_preview"])
+                    target["content_missing"] = not target["full_text"]
+                else:
+                    target["full_text"] = note_full_text(page, target["text"])
+                if not target["full_text"]:
+                    thread.unresolved_quotes += 1
+            quote = {**quote, "author": target["author"], "text": post_text(target),
+                     "favorite_count": target["favorite_count"], "links": target["links"]}
+            pending.extend((quote_id, nested) for nested in target["quotes"])
+        thread.quoted.append({**quote, "quote_of": parent_id})
 
     return thread
 
@@ -827,6 +846,10 @@ def thread_notes(thread):
                      "其正文可能被截断。")
     if thread.replies:
         notes.append("他人回复只包含公开页面在未登录状态下展示的部分，条数是下限、不是全量。")
+    if thread.unresolved_quotes:
+        notes.append(f"{thread.unresolved_quotes} 条引用未能核对全文，只保留公开片段。")
+    if thread.unavailable_posts:
+        notes.append(f"{thread.unavailable_posts} 条父帖或候选帖无法验证，串文可能不全。")
     if thread.budget_exhausted:
         notes.append("本次构建的请求预算已耗尽，抓取提前停止；串文或回复可能有缺。")
     if thread.probes_truncated:
@@ -849,6 +872,12 @@ def thread_diagnostics(thread, text):
         "page_has_content": thread.page_has_content,
         "posts": len(thread.posts),
         "replies": len(thread.replies),
+        "replies_enabled": thread.replies_enabled,
+        "unresolved_quotes": thread.unresolved_quotes,
+        "unavailable_posts": thread.unavailable_posts,
+        "ancestors": len(thread.ancestors),
+        "start_article_missing": any(post["id"] == thread.start_id and post.get("content_missing")
+                                     for post in thread.posts),
         "replies_are_floor": bool(thread.replies),
         "quoted": len(thread.quoted),
         "notes_completed": sum(1 for post in thread.posts if post.get("full_text")),
@@ -890,6 +919,7 @@ def fetch_x_thread(url, params):
         max_hops=params.get("max_hops") or MAX_HOPS,
         max_probe=params.get("max_probe"),
         max_requests=params.get("max_requests"),
+        include_replies=params.get("include_replies", True),
     )
     text = render_text(thread)
     if not text.strip():

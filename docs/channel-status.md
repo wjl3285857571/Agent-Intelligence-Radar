@@ -2747,6 +2747,10 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 | 样本 1（Gelen 长文承载帖） | `https://x.com/i/status/2134667281716453413` | `x_fxtwitter`（`x_thread` 403 自动回退） | `fxtwitter_article_blocks` | 315 块 / **5992 字**（6 图） | `article_complete=True` |
 | 样本 2（Eric H 长文帖） | `https://x.com/i/status/2130944041944777058` | `x_fxtwitter` | `fxtwitter_article_blocks` | 7 块 / **1524 字** | `article_complete=True` |
 
+## T · 未发布的升级验证（2026-12-28）
 
+### T.1 X 公开串文与长文
 
-
+- `air doctor --fragile --json` 单独检查 `x_thread` 与 `x_fxtwitter`。任一失败或冷却时返回 1。普通 `doctor` 仍是状态清单。空壳、错帖、非预期响应均会报警，单帖 404 仍按帖子缺失处理。
+- `air fetch https://x.com/i/status/2134667281716453413 --json` 实测 syndication HTTP 403，诊断为 `PLATFORM_BLOCKED`。镜像探针通过，回退取得 315 块、5,992 字。另一承载帖 `2130944041944777058` 用 `air distill --prepare --no-x-replies` 取得 1,524 字。仅凭镜像无法确认完整串文。
+- `fetch`、`pipeline`、`distill` 默认收录页面可见的他人回复，可用 `--no-x-replies` 关闭额外枚举和收录。作者串仍需逐条校验候选。公开页面只给出下限。作者链、嵌套引用、长文补全、开关与故障降级已做离线验证，当前出口无法完成 syndication 在线验真。思路及原有改写出处为 [nyanshiba/muse-tan](https://github.com/nyanshiba/muse-tan)（MIT）。
