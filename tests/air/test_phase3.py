@@ -184,11 +184,21 @@ def test_browser_fetch_respects_error_class_from_nonzero_driver(tmp_path):
     assert "driver_login" in str(caught.value)
 
 
-def test_cli_fetch_uses_chain_and_emits_json(tmp_path, monkeypatch, capsys):
+@pytest.fixture
+def offline_x_sources(monkeypatch):
+    from air import __main__
+
+    def offline(url, params):
+        raise RuntimeError("offline channel")
+
+    monkeypatch.setattr("air.pipeline.fetch_x_thread", offline)
+    monkeypatch.setattr(__main__, "fetch_x_mirror", offline)
+
+
+def test_cli_fetch_uses_chain_and_emits_json(tmp_path, monkeypatch, capsys, offline_x_sources):
     from air import __main__
 
     driver = _driver(tmp_path, {"text": "full", "complete": True})
-    monkeypatch.setattr(__main__, "fetch_x_mirror", lambda url, params: (_ for _ in ()).throw(RuntimeError("offline mirror")))
     monkeypatch.setenv("AIR_BROWSER_CMD", shlex.join(driver))
     monkeypatch.setenv("AIR_HEALTH_PATH", str(tmp_path / "health.json"))
     monkeypatch.setattr(sys, "argv", ["air", "fetch", "https://x.com/u/status/1", "--json"])
@@ -198,11 +208,10 @@ def test_cli_fetch_uses_chain_and_emits_json(tmp_path, monkeypatch, capsys):
     assert payload["complete"] is True
 
 
-def test_cli_fetch_reports_browser_error_and_nonzero_exit(tmp_path, monkeypatch, capsys):
+def test_cli_fetch_reports_browser_error_and_nonzero_exit(tmp_path, monkeypatch, capsys, offline_x_sources):
     from air import __main__
 
     driver = _driver(tmp_path, {"text": "partial", "complete": False})
-    monkeypatch.setattr(__main__, "fetch_x_mirror", lambda url, params: (_ for _ in ()).throw(RuntimeError("offline mirror")))
     monkeypatch.setenv("AIR_BROWSER_CMD", shlex.join(driver))
     monkeypatch.setenv("AIR_HEALTH_PATH", str(tmp_path / "health.json"))
     monkeypatch.setattr(sys, "argv", ["air", "fetch", "https://x.com/u/status/1"])

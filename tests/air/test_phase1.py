@@ -129,6 +129,8 @@ def test_doctor_json_has_all_channels_and_never_marks_no_probe_ok(tmp_path, monk
         "invidious_search": lambda timeout, channel: (True, "mock"),
         "rss_http": lambda timeout, channel: (True, "mock"),
     })
+    # Probe coverage never requires reading the macOS keychain.
+    monkeypatch.setattr("air.doctor._credential_for_need", lambda need: None)
     rows = doctor(health=HealthStore(health_path))
     ids = {row["channel_id"] for row in rows}
     assert {"x_fxtwitter", "ytdlp_subtitle", "supadata_transcript", "generic_http"} <= ids

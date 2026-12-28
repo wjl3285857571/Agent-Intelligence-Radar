@@ -1,7 +1,7 @@
 import pytest
 from pathlib import Path
 
-from air.models import Candidate
+from air.models import Candidate, ChannelAttempt, FetchOutcome
 
 
 def _candidate(url, title, *, published="2026-11-29T00:00:00Z", play=0, query="AI agents"):
@@ -88,14 +88,18 @@ def test_x_candidate_can_restrict_fetch_chain_to_browser(monkeypatch, tmp_path):
     from air import pipeline
 
     calls = []
-    monkeypatch.setattr(pipeline, "run_chain", lambda action, callables, **kwargs: calls.append(kwargs["channel_ids"]) or
-                        type("Outcome", (), {"value": {"text": "full", "complete": True},
-                                              "used_channel": "x_browser"})())
+    def browser_only(action, callables, **kwargs):
+        calls.append(kwargs["channel_ids"])
+        return FetchOutcome(action, {"text": "full", "complete": True},
+                            [ChannelAttempt("x_browser", True)], "x_browser")
+
+    monkeypatch.setattr(pipeline, "run_chain", browser_only)
     candidate = Candidate("x", "post", "https://x.com/u/status/1", "https://x.com/u/status/1",
                           "", None, None, "ok", "direct", "now", "", True)
     result = pipeline.fetch_candidate(candidate)
     assert calls == [["x_browser"]]
     assert result["channel"] == "x_browser"
+    assert result["attempts"] == ["x_browser"]
 
 
 def test_youtube_subtitle_uses_android_client_and_retries_ranked_candidates(monkeypatch, tmp_path):

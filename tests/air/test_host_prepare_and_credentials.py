@@ -98,8 +98,9 @@ def test_missing_unified_credentials_report_need_credential_single_entry(monkeyp
     cfg = tmp_path / "missing.toml"
     monkeypatch.setenv("AIR_CONFIG", str(cfg))
 
-    rows = doctor(action="transcribe_video", health=HealthStore(tmp_path / "health.json"))
-    by_id = {row["channel_id"]: row for row in rows}
+    health = HealthStore(tmp_path / "health.json")
+    by_id = {name: doctor(action="transcribe_video", channel=name, health=health)[0]
+             for name in ("supadata_transcript", "groq_asr")}
     assert by_id["supadata_transcript"]["error_class"] == "NEED_CREDENTIAL"
     assert str(cfg) in by_id["supadata_transcript"]["detail"]
     assert by_id["groq_asr"]["error_class"] == "NEED_CREDENTIAL"

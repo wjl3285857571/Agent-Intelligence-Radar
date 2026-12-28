@@ -1,41 +1,43 @@
+import os
+import socket
+
 import pytest
 
 
 @pytest.fixture(autouse=True)
-def isolate_air_health_path(monkeypatch, tmp_path):
+def isolate_air_runtime(monkeypatch, tmp_path):
+    """Use only per-test configuration, including channel-specific bridge overrides."""
+    providers = {
+        "OPENAI_API_KEY", "OPENAI_BASE_URL", "GROQ_API_KEY", "SUPADATA_API_KEY",
+        "ZHIHU_OPEN_SECRET", "TAVILY_API_KEY", "TAVILY_API_KEY_2", "KEENABLE_API_KEY",
+        "KEENABLE_API_KEY_2", "EXA_API_KEY", "GITHUB_TOKEN",
+    }
+    for name in tuple(os.environ):
+        if name.startswith(("AIR_", "ED_")) or name in providers:
+            monkeypatch.delenv(name)
     monkeypatch.setenv("AIR_HEALTH_PATH", str(tmp_path / "air-health.json"))
-
-
-@pytest.fixture(autouse=True)
-def isolate_air_browser_bridges(monkeypatch):
-    """Keep offline tests hermetic: a leaked real bridge env in the parent
-    shell once made the whole suite drive a real browser.
-    Tests that need a bridge set one explicitly via monkeypatch.setenv."""
-    for var in ("AIR_BROWSER_CMD", "AIR_BROWSER_CMD_X_SESSION", "AIR_BROWSER_BRIDGE",
-                "AIR_BRIDGE_CMD", "AIR_BRIDGE_BIN"):
-        monkeypatch.delenv(var, raising=False)
-
-
-@pytest.fixture(autouse=True)
-def isolate_air_distill_config(monkeypatch, tmp_path):
-    """Suite-local distill route: never read the developer's real
-    ``~/.config/air/config.toml`` and never depend on the model exported in the
-    parent shell.
-
-    Code and README carry no machine-specific model, so a hermetic model has to
-    come from somewhere: tests see a non-existent config path plus a fake
-    ``AIR_DISTILL_MODEL``. Tests about the *missing* configuration delete both
-    themselves (``monkeypatch.delenv`` / their own ``AIR_CONFIG``).
-    """
     monkeypatch.setenv("AIR_CONFIG", str(tmp_path / "air-config-absent.toml"))
     monkeypatch.setenv("AIR_DISTILL_MODEL", "test/fixture-model")
+    monkeypatch.setenv("AIR_KEENABLE_SEARCH", "0")
 
 
 @pytest.fixture(autouse=True)
-def isolate_keenable_and_tavily(monkeypatch):
-    """Keep offline tests hermetic: disable live Keenable fallback and strip
-    parent-shell Keenable/Tavily keys unless a test explicitly enables them."""
-    monkeypatch.setenv("AIR_KEENABLE_SEARCH", "0")
-    for var in ("KEENABLE_API_KEY", "KEENABLE_API_KEY_2",
-                "TAVILY_API_KEY", "TAVILY_API_KEY_2"):
-        monkeypatch.delenv(var, raising=False)
+def offline_by_default(monkeypatch):
+    """Fail even if a channel would normally swallow a socket error and fall back."""
+    def unexpected_network(*args, **kwargs):
+        pytest.fail("unexpected network access in an offline test; stub the channel")
+
+    monkeypatch.setattr(socket, "getaddrinfo", unexpected_network)
+    monkeypatch.setattr(socket.socket, "connect", unexpected_network)
+
+
+@pytest.fixture
+def stub_other_discovery(monkeypatch):
+    """Keep the full registry and its order. Only run the adapters under test."""
+    from air import pipeline
+
+    def stub(*tested):
+        for source in pipeline._DISCOVERY_REGISTRY:
+            if source not in tested:
+                monkeypatch.setitem(pipeline._DISCOVERY_REGISTRY, source, lambda **kw: ([], {}, "fixture"))
+    return stub

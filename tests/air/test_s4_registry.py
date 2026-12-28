@@ -104,42 +104,27 @@ def test_discover_registry_rejects_unknown_source():
 
 # ---------------------------------------------------------------- --source all
 
-def test_source_all_aggregates_dedupes_and_isolates_failures(monkeypatch, tmp_path):
+def test_source_all_aggregates_dedupes_and_isolates_failures(monkeypatch, tmp_path, stub_other_discovery):
     import air.pipeline as pipeline
 
+    stub_other_discovery("youtube", "douyin", "github", "x", "xiaoyuzhou", "telegram")
     shared = "https://example.com/shared"
     monkeypatch.setattr(pipeline, "discover_youtube",
                         _fixture([_candidate("youtube", "shared content", shared,
                                              canonical=shared),
                                   _candidate("youtube", "yt only", "https://example.com/yt")],
                                  dropped={"fixture_short": 1}))
-    monkeypatch.setattr(pipeline, "search_bilibili", _fixture([]))
     monkeypatch.setattr(pipeline, "discover_douyin",
                         _fixture([_candidate("douyin", "shared content mirror", shared + "?utm=d",
                                              canonical=shared),
                                   _candidate("douyin", "douyin only", "https://example.com/dy")]))
-    monkeypatch.setattr(pipeline, "discover_xhs", _fixture([]))
+
     def broken_github(query, limit, **kwargs):
         raise pipeline.PipelineError("github offline", "UPSTREAM_BROKEN")
     monkeypatch.setattr(pipeline, "search_github", broken_github)
-    monkeypatch.setattr(pipeline, "discover_weibo", _fixture([]))
-    monkeypatch.setattr(pipeline, "discover_rss", _fixture([]))
-    monkeypatch.setattr(pipeline, "search_news", _fixture([]))
-    # 阶段 C 上半新增：LinkedIn / Facebook 的公开发现通道在 all 轮次里离线。
-    monkeypatch.setattr(pipeline, "search_linkedin_jobs", _fixture([]))
-    monkeypatch.setattr(pipeline, "search_facebook", _fixture([]))
-    # 阶段 F：四个公开 API 平台在 all 轮次里离线（不联网）。
-    monkeypatch.setattr(pipeline, "search_hackernews", _fixture([]))
-    monkeypatch.setattr(pipeline, "search_arxiv", _fixture([]))
-    monkeypatch.setattr(pipeline, "search_semantic_scholar", _fixture([]))
-    monkeypatch.setattr(pipeline, "search_bluesky", _fixture([]))
     # X 在 all 模式下走话题搜索通道（不再要求 url）。
     monkeypatch.setattr(pipeline, "discover_x_topic",
                         _fixture([_candidate("x", "x topic hit", "https://x.com/a/status/1")]))
-    # 卡F：贴吧（游客 JSON）与 Reddit（登录态/游客桥）在 all 轮次里离线。
-    monkeypatch.setattr(pipeline, "search_tieba", _fixture([]))
-    monkeypatch.setattr(pipeline, "discover_account_search",
-                        lambda platform, query, limit=5, **kwargs: ([], {}, "fixture_channel"))
 
     report = pipeline.run_pipeline(source="all", query="AI agents", output_dir=str(tmp_path),
                                    run_id="air-all-test")
@@ -148,7 +133,8 @@ def test_source_all_aggregates_dedupes_and_isolates_failures(monkeypatch, tmp_pa
     assert "x" not in error_platforms
     assert "xiaoyuzhou" not in error_platforms
     assert report["platforms"]["xiaoyuzhou"] == {"skipped": "url_only"}
-    assert error_platforms["github"] == "UPSTREAM_BROKEN"
+    assert error_platforms == {"github": "UPSTREAM_BROKEN"}
+    assert report["platforms"]["telegram"] == {"skipped": "url_only"}
 
     assert report["source"] == "all"
     assert report["selected"] == 4
@@ -174,18 +160,12 @@ def test_source_all_aggregates_dedupes_and_isolates_failures(monkeypatch, tmp_pa
     assert "manifest" in report
 
 
-def test_source_all_runs_discovery_only_without_distill_or_fetch(monkeypatch, tmp_path):
+def test_source_all_runs_discovery_only_without_distill_or_fetch(monkeypatch, tmp_path, stub_other_discovery):
     import air.pipeline as pipeline
 
+    stub_other_discovery("youtube")
     monkeypatch.setattr(pipeline, "discover_youtube",
                         _fixture([_candidate("youtube", "yt only", "https://example.com/yt")]))
-    monkeypatch.setattr(pipeline, "search_bilibili", _fixture([]))
-    monkeypatch.setattr(pipeline, "discover_douyin", _fixture([]))
-    monkeypatch.setattr(pipeline, "discover_xhs", _fixture([]))
-    monkeypatch.setattr(pipeline, "search_github", _fixture([]))
-    monkeypatch.setattr(pipeline, "discover_weibo", _fixture([]))
-    monkeypatch.setattr(pipeline, "discover_rss", _fixture([]))
-    monkeypatch.setattr(pipeline, "search_news", _fixture([]))
     monkeypatch.setattr(pipeline, "fetch_candidate",
                         lambda *args, **kwargs: pytest.fail("all mode must not fetch"))
     monkeypatch.setattr(pipeline, "_distill",
@@ -193,6 +173,7 @@ def test_source_all_runs_discovery_only_without_distill_or_fetch(monkeypatch, tm
 
     report = pipeline.run_pipeline(source="all", query="AI agents", output_dir=str(tmp_path),
                                    run_id="air-all-test")
+    assert report["selected"] == 1 and report["errors"] == []
     assert report["fetches"] == []
     assert report["archived"] == []
     assert report["counters"]["ed_subprocesses"] == 0

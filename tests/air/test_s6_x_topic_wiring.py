@@ -174,8 +174,10 @@ def test_pipeline_x_without_url_and_without_query_is_an_input_error():
         pipeline._discover(source="x", query=None, url=None, top=1)
 
 
-def test_source_all_counts_the_x_topic_discover_action(monkeypatch, tmp_path):
+def test_source_all_counts_the_x_topic_discover_action(monkeypatch, tmp_path, stub_other_discovery):
     import air.pipeline as pipeline
+
+    stub_other_discovery("x", "xiaoyuzhou")
 
     monkeypatch.setattr(pipeline, "discover_x_topic",
                         lambda query, limit, **kwargs: ([], {}, "x_topic_ego"))
@@ -187,8 +189,10 @@ def test_source_all_counts_the_x_topic_discover_action(monkeypatch, tmp_path):
     assert "x" not in {entry["platform"] for entry in report["errors"]}
 
 
-def test_source_all_keeps_xiaoyuzhou_on_the_url_only_path(monkeypatch, tmp_path):
+def test_source_all_keeps_xiaoyuzhou_on_the_url_only_path(monkeypatch, tmp_path, stub_other_discovery):
     import air.pipeline as pipeline
+
+    stub_other_discovery("x", "xiaoyuzhou")
 
     monkeypatch.setattr(pipeline, "discover_x_topic",
                         lambda query, limit, **kwargs: ([], {}, "x_topic_ego"))

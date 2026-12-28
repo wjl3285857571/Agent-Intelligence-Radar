@@ -61,7 +61,13 @@ def test_registry_declares_phase_one_actions():
         "fetch_x_comments",
         # v0.4.3（2026-12-22）：知乎开放平台全网搜索补充通道。
         "search_zhihu_global",
+        # Public Telegram messages and the two providers of a single news chain.
+        "fetch_telegram", "search_news",
     }
+    assert [c["id"] for c in data["actions"]["fetch_telegram"]["channels"]] == ["telegram_public"]
+    assert [c["id"] for c in data["actions"]["search_news"]["channels"]] == [
+        "gdelt_doc", "google_news_rss",
+    ]
     assert [channel["id"] for channel in data["actions"]["fetch_x_post"]["channels"]] == [
         "x_thread", "x_fxtwitter", "x_vxtwitter", "x_syndication", "x_browser",
     ]

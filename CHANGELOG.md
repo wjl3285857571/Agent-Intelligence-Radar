@@ -21,6 +21,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - `pipeline --days N` produces a dated, multi-source Markdown report. A shared UTC window filters results before merging or auto-pick. Explicit `--top 1` is now respected.
 
+- Tightened offline tests for the expanded registry and X attempt traces. Tests isolate provider settings and per-channel browser commands, reject unintended socket access, and avoid probing external tools and the system keychain.
+
 ## [0.4.7] — 2026-12-23
 
 **Theme: X Article full-text reconstruction via `fxtwitter` blocks and non-silent `x_thread` syndication 403 diagnostics.** Verified on 2026-12-23: `pytest` → **1594 passed** (0 failed, 0 skipped).

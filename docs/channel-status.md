@@ -2799,3 +2799,9 @@ candidate: "i stopped using AI for 7 days. didn't expect this"
 [新闻索引的时间参数](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/)、Google News 的 `when:Nd` 和 [Algolia 数字过滤](https://www.algolia.com/doc/api-reference/api-parameters/numericFilters)先缩小范围，AIR 再统一复核。其余来源只筛选本轮返回的候选，不承诺完整覆盖。`--top` 在纯发现时为每源保留上限（时间窗默认 5），`--auto-pick` 时为最终抓取目标数（默认 3），显式 1 只选 1 条。时间窗下 `--distill` 启用自动挑选并蒸馏。
 
 实测 `robotics` 近 30 天，两源各保留 5 条，10 条日期全部在窗内。另加 `--auto-pick --top 1 --distill --profile tech` 只抓取并归档了 [Hacker News 帖子](https://news.ycombinator.com/item?id=50913514)，不含外链正文。`climate change` 近 7 天的 GDELT 单源实测仍为 `RATE_LIMITED`。离线覆盖时间边界、时区、缺日期、去重前筛选、来源故障、标题转义与隐式知乎零额度。
+
+### T.9 旧测试与环境隔离
+
+v0.4.7 在清洁环境实测 1594 条通过。断网审计发现 7 条测试会尝试解析外部域名、启动下载工具或访问系统钥匙串，即使操作失败，测试也可能通过。已将测试范围收窄到待测探针，替换 X 和聚合发现里遗漏的外部调用，并隔离继承的浏览器、配置和供应商变量。测试环境意外发起网络连接会直接失败。注册表仍做精确集合比较，X 浏览器专用路径用 `FetchOutcome` 校验尝试列表。
+
+模拟父进程注入不可用的通道命令和测试配置，原版失败 68 条。本项修复后，同样条件下全量 1708 条通过，审计未再记录外部连接、下载工具或钥匙串调用。没有跳过用例。该数字对应这一项的提交阶段。另做真实运行验收，Google News 检索“机器人”近 30 天返回 3 条并生成报告，蒸馏进程数为零。
