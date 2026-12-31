@@ -219,3 +219,150 @@ def test_search_github_empty_query_is_input_error():
         github.search_github("   ")
     with pytest.raises(ValueError):
         github.search_github("", health=None)
+
+
+# ---------------------------------------------------------------- GitHub Issues
+
+def _issue(number, *, is_pr=False, created="2026-12-29T10:00:00Z", updated="2026-12-30T12:00:00Z",
+           comments=3, body="issue body text", login="dev1"):
+    row = {
+        "number": number,
+        "title": f"Issue {number}",
+        "html_url": f"https://github.com/acme/tool/issues/{number}",
+        "user": {"login": login, "type": "User"},
+        "created_at": created,
+        "updated_at": updated,
+        "comments": comments,
+        "state": "open",
+        "labels": [{"name": "bug"}],
+        "body": body,
+    }
+    if is_pr:
+        row["pull_request"] = {"url": "https://api.github.com/repos/acme/tool/pulls/9"}
+    return row
+
+
+def test_search_github_issues_excludes_prs_and_keeps_issue_identity(monkeypatch):
+    from air.discover import github
+
+    seen = {}
+
+    def fake_urlopen(request, timeout):
+        seen["url"] = request.full_url
+        return _Response({"items": [
+            _issue(11),
+            _issue(12, is_pr=True),
+            _issue(13, body="" , comments=0),
+        ]})
+
+    monkeypatch.setattr(github.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(github, "_clock", lambda: 100.0)
+    rows, dropped, channel = github.search_github_issues("workflow repo:acme/tool", limit=5)
+
+    assert channel == github.GITHUB_ISSUES_CHANNEL == "github_rest_issues"
+    assert dropped == {"pull_request_excluded": 1}
+    assert [r.metrics["number"] for r in rows] == [11, 13]
+    first = rows[0]
+    assert first.platform == "github"
+    assert first.title == "Issue 11"
+    assert first.url == "https://github.com/acme/tool/issues/11"
+    assert first.author == "dev1"
+    # discussion time comes from issue created_at, never pushed_at
+    assert first.published_at == "2026-12-29T10:00:00Z"
+    assert first.metrics["repo"] == "acme/tool"
+    assert first.metrics["created_at"] == "2026-12-29T10:00:00Z"
+    assert first.metrics["updated_at"] == "2026-12-30T12:00:00Z"
+    assert first.metrics["comments"] == 3
+    assert first.metrics["labels"] == ["bug"]
+    assert first.metrics["is_pr"] is False
+    assert first.metrics["body"] == "issue body text"
+    assert first.source_channel == "github_rest_issues"
+    assert "/search/issues" in seen["url"] and "per_page=10" in seen["url"]
+
+
+def test_search_github_issues_only_prs_is_empty_result(monkeypatch):
+    from air.discover import github
+    from air.errors import ErrorClass
+
+    monkeypatch.setattr(github.urllib.request, "urlopen",
+                        lambda request, timeout: _Response({"items": [_issue(12, is_pr=True)]}))
+    monkeypatch.setattr(github, "_clock", lambda: 100.0)
+    with pytest.raises(github.GitHubError) as caught:
+        github.search_github_issues("q", limit=5)
+    assert caught.value.error_class == ErrorClass.EMPTY_RESULT.value
+
+
+def test_get_github_repo_reports_identity_and_has_issues(monkeypatch):
+    from air.discover import github
+
+    def fake_urlopen(request, timeout):
+        assert request.full_url.endswith("/repos/cursor/cursor")
+        return _Response({"full_name": "cursor/cursor", "has_issues": False,
+                          "archived": False, "open_issues_count": 4,
+                          "description": "issue tracker", "pushed_at": "2026-12-30T00:00:00Z"})
+
+    monkeypatch.setattr(github.urllib.request, "urlopen", fake_urlopen)
+    repo = github.get_github_repo("cursor/cursor")
+    assert repo["full_name"] == "cursor/cursor"
+    assert repo["has_issues"] is False
+    assert repo["open_issues_count"] == 4
+
+    with pytest.raises(github.GitHubError) as caught:
+        github.get_github_repo("not a repo")
+    assert caught.value.error_class == "INPUT_ERROR"
+
+
+def test_fetch_github_issue_and_comments_map_real_timestamps(monkeypatch):
+    from air.discover import github
+
+    issue_payload = _issue(21, body="Detailed body", created="2026-12-28T08:00:00Z",
+                           updated="2026-12-30T09:00:00Z", comments=2)
+    comments_payload = [
+        {"id": 9001, "user": {"login": "human", "type": "User"},
+         "body": "still broken", "created_at": "2026-12-29T01:02:03Z",
+         "updated_at": "2026-12-29T02:00:00Z",
+         "html_url": "https://github.com/acme/tool/issues/21#issuecomment-9001"},
+        {"id": 9002, "user": {"login": "dependabot[bot]", "type": "Bot"},
+         "body": "bump", "created_at": "2026-12-30T00:00:00Z",
+         "updated_at": "2026-12-30T00:00:00Z", "html_url": ""},
+    ]
+    urls = []
+
+    def fake_urlopen(request, timeout):
+        urls.append(request.full_url)
+        if request.full_url.endswith("/issues/21"):
+            return _Response(issue_payload)
+        return _Response(comments_payload)
+
+    monkeypatch.setattr(github.urllib.request, "urlopen", fake_urlopen)
+    issue = github.fetch_github_issue("acme/tool", 21)
+    assert issue["repo"] == "acme/tool" and issue["number"] == 21
+    assert issue["body"] == "Detailed body"
+    assert issue["created_at"] == "2026-12-28T08:00:00Z"
+    assert issue["updated_at"] == "2026-12-30T09:00:00Z"
+    assert issue["comments_total"] == 2
+    assert issue["is_bot"] is False
+
+    comments = github.fetch_github_issue_comments("acme/tool", 21, per_page=20)
+    assert [c["id"] for c in comments] == ["9001", "9002"]
+    assert comments[0]["created_at"] == "2026-12-29T01:02:03Z"
+    assert comments[0]["is_bot"] is False
+    assert comments[1]["is_bot"] is True
+    assert comments[1]["html_url"].endswith("#issuecomment-9002")
+    assert "per_page=20" in urls[-1]
+
+    with pytest.raises(github.GitHubError):
+        github.fetch_github_issue("acme/tool", 0)
+    assert github.parse_github_issue_url("https://github.com/acme/tool/issues/21") == ("acme/tool", 21)
+    assert github.parse_github_issue_url("https://github.com/acme/tool/pull/21") is None
+
+
+def test_registry_declares_github_issues_action_without_touching_repo_search():
+    from air.registry import load_registry
+
+    actions = load_registry()["actions"]
+    assert [c["id"] for c in actions["search_github"]["channels"]] == ["github_rest"]
+    issues = actions["search_github_issues"]
+    assert issues["platform"] == "github"
+    assert [c["id"] for c in issues["channels"]] == ["github_rest_issues"]
+    assert issues["channels"][0]["optional_needs"] == "GITHUB_TOKEN"

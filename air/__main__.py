@@ -18,6 +18,7 @@ from .discover.account_search import discover_account_search, platforms as login
 from .discover.arxiv import search_arxiv
 from .discover.bluesky import search_bluesky
 from .discover.facebook import search_facebook
+from .discover.github import search_github_issues
 from .discover.hackernews import search_hackernews
 from .discover.news import NEWS_SOURCES, search_news
 from .discover.semanticscholar import search_semantic_scholar
@@ -167,7 +168,7 @@ def build_parser():
     for platform in ("youtube", "rss", "bilibili", "x", "linkedin", "facebook", "boss",
                      "hackernews", *NEWS_SOURCES, "arxiv", "semanticscholar", "bluesky",
                      "douban", "liepin", "xianyu", "maimai", "kuaishou",
-                     "kuaishou-hot", "tieba", *login_gated_platforms()):
+                     "kuaishou-hot", "tieba", "github-issues", *login_gated_platforms()):
         command_parser = discover_subparsers.add_parser(platform)
         command_parser.add_argument("--query")
         command_parser.add_argument("--feed")
@@ -369,6 +370,14 @@ def main():
             elif args.platform == "facebook":
                 warnings = []
                 candidates, dropped, channel = search_facebook(query, args.limit)
+            elif args.platform == "github-issues":
+                # GitHub Issues 专项搜索（匿名 REST，本地排除 PR）；原
+                # ``discover github`` 仍只搜仓库。CLI 默认不把整篇正文塞进清单。
+                if not query:
+                    raise ValueError("query is required for github-issues")
+                warnings = []
+                candidates, dropped, channel = search_github_issues(
+                    query, args.limit, include_body=False)
             elif args.platform == "boss":
                 # BOSS 直聘要登录态：未登录时这里抛 NEED_CREDENTIAL（detail 带
                 # air login boss），由下面的错误分支打印，不输出空结果。

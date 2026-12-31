@@ -18,7 +18,7 @@ def test_registry_declares_phase_one_actions():
     assert set(data["actions"]) == {
         "fetch_x_post", "fetch_subtitle", "transcribe_video", "read_web",
         "search_youtube", "search_bilibili", "fetch_feed", "search_x_timeline",
-        "search_douyin", "search_xhs", "search_github",
+        "search_douyin", "search_xhs", "search_github", "search_github_issues",
         "fetch_podcast", "fetch_v2ex", "fetch_zhihu", "search_weibo",
         "search_x_topic", "fetch_douyin_detail", "check_x_credential",
         # 卡E（2026-12-06）：X 关键词搜索 cookie 直连通道（独立动作）。

@@ -403,6 +403,20 @@ actions:
           search_per_minute: 10
           core_hourly: 60
           page_size: 10
+  search_github_issues:
+    platform: github
+    kind: discover
+    channels:
+      - id: github_rest_issues
+        probe: github_rate_limit
+        # 匿名即可搜索 Issue；官方 search 配额 10 次/分。只返回 Issue，PR 在
+        # 解析层再次排除。此动作独立于原仓库搜索 search_github。
+        optional_needs: GITHUB_TOKEN
+        params:
+          api_base: "https://api.github.com"
+          min_interval_ms: 6000
+          search_per_minute: 10
+          page_size: 10
   fetch_podcast:
     platform: xiaoyuzhou
     kind: fetch
