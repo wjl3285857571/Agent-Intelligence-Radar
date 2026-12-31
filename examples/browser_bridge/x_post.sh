@@ -89,6 +89,23 @@ try {
     if (row.handle && focal.handle && row.handle !== focal.handle) continue;
     parts.push(row.text);
   }
+  // 他人回复（只读当前页面已经渲染出的 article）：与主帖/作者串分开放，
+  // 不混进正文，也不把页面没加载出的回复当成「没有回复」。
+  const seenReplies = new Set();
+  const replies = [];
+  for (const row of r.rows) {
+    if (!focal) break;
+    if (!row.text || !row.handle) continue;
+    if (focal.handle && row.handle === focal.handle) continue;
+    const key = row.href || row.text;
+    if (seenReplies.has(key)) continue;
+    seenReplies.add(key);
+    const href = row.href || "";
+    const url = href ? (href.startsWith("http") ? href : "https://x.com" + href) : "";
+    replies.push({ handle: row.handle, author: row.author, text: row.text,
+                   created_at: row.created_at, url: url });
+    if (replies.length >= 20) break;
+  }
   const tweetText = parts.join("\n\n");
   // 文章型帖子（Article）没有 tweetText：正文在 twitterArticleReadView 里。
   const text = tweetText || r.article_text;
@@ -105,6 +122,7 @@ try {
     truncated: false,
     complete: Boolean(text),
     articles_seen: r.rows.length,
+    replies: replies,
   }));
 } catch (error) {
   console.log("__AIR_JSON__" + JSON.stringify({ error_class: "UPSTREAM_BROKEN", reason: "page_load_failed" }));

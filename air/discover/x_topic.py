@@ -179,11 +179,24 @@ def _tweet_rows(body):
                          or _dig(user, "legacy").get("screen_name") or "")
             media = _dig(legacy, "extended_entities").get("media")
             media = media if isinstance(media, list) else []
+            note = _dig(tweet, "note_tweet", "note_tweet_results", "result")
+            text = str(note.get("text") or legacy.get("full_text") or "")
+            views = _dig(tweet, "views")
+            view_count = views.get("count") if views.get("count") is not None else legacy.get("ext_views")
             rows.append({
                 "id": tweet_id,
-                "text": str(legacy.get("full_text") or ""),
+                "text": text,
                 "handle": handle,
                 "created_at": legacy.get("created_at"),
+                "conversation_id": str(legacy.get("conversation_id_str") or tweet_id),
+                "in_reply_to_status_id": str(legacy.get("in_reply_to_status_id_str") or ""),
+                "in_reply_to_screen_name": str(legacy.get("in_reply_to_screen_name") or ""),
+                "reply_count": legacy.get("reply_count"),
+                "like_count": legacy.get("favorite_count"),
+                "retweet_count": legacy.get("retweet_count"),
+                "quote_count": legacy.get("quote_count"),
+                "bookmark_count": legacy.get("bookmark_count"),
+                "view_count": view_count,
                 # A card image and a quoted tweet are media too, but they do
                 # not appear in extended_entities.media.
                 "has_media": bool(media) or bool(legacy.get("card")) or bool(tweet.get("quoted_status_result")),
@@ -219,6 +232,16 @@ def _candidate(row, source_channel, query):
             "has_media": row["has_media"],
             "media_count": row["media_count"],
         }
+        # Conversation identity and engagement stay on the candidate so the
+        # research layer can merge replies into threads and sample by
+        # platform-local engagement without re-querying X.
+        for key in ("conversation_id", "in_reply_to_status_id", "in_reply_to_screen_name",
+                    "reply_count", "like_count", "retweet_count", "quote_count",
+                    "bookmark_count", "view_count"):
+            if row.get(key) not in (None, ""):
+                metrics[key] = row[key]
+        if row.get("in_reply_to_status_id"):
+            metrics["is_reply"] = True
         if row["media_types"]:
             metrics["media_types"] = row["media_types"]
         title = row["text"]

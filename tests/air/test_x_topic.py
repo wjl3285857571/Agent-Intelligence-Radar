@@ -127,6 +127,37 @@ def test_media_flag_counts_photos_cards_and_quotes(monkeypatch, tmp_path):
     assert quoted.metrics["media_count"] == 0
 
 
+def test_metrics_keep_conversation_identity_and_platform_engagement(monkeypatch, tmp_path):
+    body = _fixture("x_search_page1.json")
+    # 给第一条推文补上会话/互动字段，模拟真实 SearchTimeline 的 legacy 形状。
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("rest_id") == "2127423205627646133" and isinstance(node.get("legacy"), dict):
+                node["legacy"].update({"conversation_id_str": "2127423205627640000",
+                                        "favorite_count": 321, "reply_count": 12,
+                                        "retweet_count": 5, "quote_count": 2,
+                                        "in_reply_to_status_id_str": "2127423205627640001",
+                                        "in_reply_to_screen_name": "someone"})
+                return True
+            return any(walk(v) for v in node.values())
+        if isinstance(node, list):
+            return any(walk(v) for v in node)
+        return False
+    assert walk(body)
+    candidates = _search(monkeypatch, tmp_path, _payload([_page(body)]))
+    first = candidates[0]
+    assert first.metrics["conversation_id"] == "2127423205627640000"
+    assert first.metrics["is_reply"] is True
+    assert first.metrics["in_reply_to_status_id"] == "2127423205627640001"
+    assert first.metrics["like_count"] == 321
+    assert first.metrics["reply_count"] == 12
+    assert first.metrics["retweet_count"] == 5
+    # 没有 conversation_id_str 的旧样本退回 tweet_id 自身作为会话根。
+    second = candidates[1]
+    assert second.metrics["conversation_id"] == second.metrics["tweet_id"]
+    assert second.metrics.get("is_reply") is None
+
+
 # ---------------------------------------------------------------- 2. pagination
 
 def test_second_page_with_cursor_is_merged_and_deduplicated(monkeypatch, tmp_path):
