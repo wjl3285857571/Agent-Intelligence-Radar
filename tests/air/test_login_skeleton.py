@@ -219,6 +219,44 @@ def test_unknown_platform_is_rejected():
         spec_for("linkedin")
 
 
+def test_reddit_search_url_honors_subreddit_sort_and_time_window():
+    from air.discover.account_search import search_url, spec_for
+
+    spec = spec_for("reddit")
+    plain = search_url(spec, "claude code")
+    assert plain == "https://www.reddit.com/search/?q=claude%20code"
+
+    scoped = search_url(spec, "workflow", {"subreddit": "r/ClaudeAI", "sort": "top", "time_range": "week"})
+    assert scoped.startswith("https://www.reddit.com/r/ClaudeAI/search/?")
+    assert "q=workflow" in scoped and "restrict_sr=1" in scoped
+    assert "sort=top" in scoped and "t=week" in scoped
+    # 其它平台不受影响：额外参数不会改写知乎 / 雪球的搜索地址
+    assert search_url(spec_for("zhihu"), "大模型", {"subreddit": "x"}).startswith("https://www.zhihu.com/search?")
+
+
+def test_reddit_bridge_rows_keep_published_at_and_metrics(monkeypatch, tmp_path):
+    from air.discover.account_search import discover_account_search
+    payload = {
+        "authenticated": True, "complete": True, "truncated": False,
+        "results": [{
+            "title": "My workflow is stuck",
+            "url": "https://www.reddit.com/r/ClaudeAI/comments/1abc2de/my_workflow/",
+            "author": "dev1",
+            "published_at": "2026-12-29T10:00:00.000Z",
+            "metrics": {"score": 42, "comments": 17},
+            "subreddit": "ClaudeAI", "post_id": "1abc2de",
+        }],
+    }
+    driver = _driver(tmp_path, payload)
+    monkeypatch.setenv(_spec("reddit").command_env, shlex.join([sys.executable, str(driver)]))
+    candidates, dropped, _channel = discover_account_search("reddit", "workflow", 5)
+    assert dropped == {}
+    first = candidates[0]
+    assert first.published_at == "2026-12-29T10:00:00Z"
+    assert first.metrics["score"] == 42 and first.metrics["comments"] == 17
+    assert first.metrics["subreddit"] == "ClaudeAI" and first.metrics["post_id"] == "1abc2de"
+
+
 @pytest.mark.parametrize("platform", PLATFORMS)
 @pytest.mark.parametrize("query", ["", "   "])
 def test_blank_query_is_rejected(platform, query):

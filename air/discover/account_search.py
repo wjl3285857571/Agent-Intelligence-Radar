@@ -101,8 +101,26 @@ def spec_for(platform):
         raise ValueError(f"unsupported login-gated search platform: {platform}") from None
 
 
-def search_url(spec, query):
-    return spec.search_url.format(query=urllib.parse.quote(str(query), safe=""))
+def search_url(spec, query, params=None):
+    base = spec.search_url.format(query=urllib.parse.quote(str(query), safe=""))
+    if spec.platform != "reddit":
+        return base
+    options = params if isinstance(params, dict) else {}
+    subreddit = str(options.get("subreddit") or "").strip().strip("/")
+    if subreddit.startswith("r/"):
+        subreddit = subreddit[2:]
+    encoded = urllib.parse.quote(str(query), safe="")
+    if subreddit:
+        path = f"/r/{urllib.parse.quote(subreddit, safe='')}/search/"
+        parts = [f"q={encoded}", "restrict_sr=1"]
+    else:
+        path = "/search/"
+        parts = [f"q={encoded}"]
+    for source_key, param_key in (("sort", "sort"), ("time_range", "t")):
+        value = options.get(source_key)
+        if value:
+            parts.append(f"{param_key}={urllib.parse.quote(str(value), safe='')}")
+    return f"https://www.reddit.com{path}?{'&'.join(parts)}"
 
 
 def missing_detail(spec):
@@ -146,7 +164,7 @@ def search_account(spec, query, params=None):
     """
     params = dict(params or {})
     command = _resolve_command(params, spec)
-    url = search_url(spec, query)
+    url = search_url(spec, query, params)
     limiter = _limiter(spec.channel, params)
     with limiter.lock:
         limiter.reserve()
@@ -192,6 +210,13 @@ def _candidate(row, spec, query, source_channel=None):
         return keenable_row_to_candidate(row, spec.platform, query)
     url = str(row.get("url") or "").strip()
     metrics = row.get("metrics")
+    if isinstance(metrics, dict):
+        metrics = dict(metrics)
+    if spec.platform == "reddit":
+        metrics = dict(metrics or {})
+        for key in ("subreddit", "post_id"):
+            if row.get(key):
+                metrics.setdefault(key, row[key])
     if spec.platform == "zhihu" and source_channel == "zhihu_open_api":
         metrics = dict(metrics or {})
         metrics.update(index_only=True, snippet=str(row.get("summary") or "")[:800])
@@ -210,9 +235,14 @@ def _candidate(row, spec, query, source_channel=None):
     )
 
 
-def _search_callables(spec, query, *, limit, allow_official):
+def _search_callables(spec, query, *, limit, allow_official, extra_params=None):
+    extra = dict(extra_params or {})
+
+    def merged(params):
+        return {**params, **extra} if extra else params
+
     mapping = {
-        spec.channel: lambda params: search_account(spec, query, params),
+        spec.channel: lambda params: search_account(spec, query, merged(params)),
     }
     if spec.platform == "reddit":
         from .reddit_arctic_shift import CHANNEL_SEARCH, search_reddit_arctic_shift
@@ -229,7 +259,8 @@ def _search_callables(spec, query, *, limit, allow_official):
 
 
 def discover_account_search(platform, query, limit=5, *, health=None, allow_official=True,
-                            watch=False, source_id=None, watermark_store=None):
+                            watch=False, source_id=None, watermark_store=None,
+                            extra_params=None):
     """跑一个平台的登录态搜索，返回 ``(candidates, dropped, channel)``。
 
     未登录时 ``run_chain`` 抛 ``AllChannelsFailed``，其 ``error_class`` 为
@@ -239,7 +270,8 @@ def discover_account_search(platform, query, limit=5, *, health=None, allow_offi
     require_query_and_limit(query, limit, required="query must be non-empty",
                             strip=True, limit_first=True)
     try:
-        callables = _search_callables(spec, query, limit=limit, allow_official=allow_official)
+        callables = _search_callables(spec, query, limit=limit, allow_official=allow_official,
+                                      extra_params=extra_params)
         channel_ids = list(callables) if spec.platform == "zhihu" else None
         outcome = run_chain(spec.action, callables, health=health, channel_ids=channel_ids)
     except AllChannelsFailed as exc:

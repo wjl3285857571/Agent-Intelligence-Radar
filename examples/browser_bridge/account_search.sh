@@ -74,11 +74,12 @@ try {
     const RISK = [/验证码/, /拖动滑块/, /安全验证/, /访问过于频繁/, /操作太频繁/,
                   /whoa there/i, /blocked/i, /unusual traffic/i];
     let items = [];
-    const addItem = (title, url, author) => {
+    const addItem = (title, url, author, published_at, metrics) => {
       title = String(title || "").trim().replace(/\s+/g, " ").slice(0, 200);
       if (!title || !url) return;
       if (items.some((item) => item.url === url)) return;
-      items.push({ title, url, author: String(author || "").trim().slice(0, 100), published_at: null });
+      items.push({ title, url, author: String(author || "").trim().slice(0, 100),
+                   published_at: published_at || null, metrics: metrics || null });
     };
     const anchors = (selector) => Array.from(document.querySelectorAll('a[href*="' + selector + '"]'));
 
@@ -88,12 +89,57 @@ try {
         addItem(a.innerText || a.getAttribute("aria-label"), a.href, "");
       }
     } else if (host.endsWith("reddit.com")) {
+      // 新版 Reddit 搜索结果把每条帖子渲染成 [data-testid=search-post-unit]：
+      // 标题链接、作者/版块在 search-telemetry-tracker 的 JSON 里，时间在
+      // time[datetime] / faceplate-timeago[ts]，票数和评论数在 faceplate-number。
+      // 尽量读真实发布时间与互动；老页面没有这些节点时再退回纯链接扫描。
+      const units = Array.from(document.querySelectorAll('[data-testid="search-post-unit"]'));
+      for (const unit of units) {
+        if (items.length >= 20) break;
+        let ctx = {};
+        const tracker = unit.querySelector('search-telemetry-tracker[data-faceplate-tracking-context]');
+        if (tracker) {
+          try { ctx = JSON.parse(tracker.getAttribute('data-faceplate-tracking-context') || '{}'); } catch (e) { ctx = {}; }
+        }
+        const link = unit.querySelector('a[data-testid="post-title"]') || unit.querySelector('a[href*="/comments/"]');
+        if (!link) continue;
+        let href = link.getAttribute("href") || "";
+        if (!href) continue;
+        if (href.charAt(0) === "/") href = "https://www.reddit.com" + href;
+        if (/\/comment\//.test(href)) continue;
+        const title = (ctx.post && ctx.post.title) || link.getAttribute("aria-label") || link.innerText || "";
+        const timeEl = unit.querySelector("time[datetime]");
+        const agoEl = unit.querySelector("faceplate-timeago[ts]");
+        const published = timeEl ? timeEl.getAttribute("datetime") : (agoEl ? agoEl.getAttribute("ts") : null);
+        let score = null;
+        let comments = null;
+        for (const n of unit.querySelectorAll("faceplate-number")) {
+          const val = n.getAttribute("number");
+          if (val === null) continue;
+          const holder = n.parentElement ? String(n.parentElement.innerText || "") : "";
+          if (/评论|comment/i.test(holder)) comments = parseInt(val, 10);
+          else if (/票|vote|point|upvote/i.test(holder)) score = parseInt(val, 10);
+        }
+        const metrics = {};
+        if (score !== null && isFinite(score)) metrics.score = score;
+        if (comments !== null && isFinite(comments)) metrics.comments = comments;
+        const author = (ctx.profile && ctx.profile.name) || "";
+        addItem(title, href, author, published, Object.keys(metrics).length ? metrics : null);
+        const pushed = items[items.length - 1];
+        if (pushed && pushed.url === href) {
+          if (ctx.subreddit && ctx.subreddit.name) pushed.subreddit = String(ctx.subreddit.name);
+          if (ctx.post && ctx.post.id) pushed.post_id = String(ctx.post.id).replace(/^t3_/, "");
+        }
+      }
+      // 兼容旧版/简化页面：没有 search-post-unit 时退回链接扫描。
+      if (items.length === 0) {
       for (const a of anchors("/comments/")) {
         // 搜索结果页也会列出评论永久链接（/comments/<id>/comment/<cid>/），
         // 那不是帖子：只收帖子落点，否则候选里混进「评论」标题。
         const href = a.href || "";
         if (/\/comment\//.test(href)) continue;
         addItem(a.innerText || a.getAttribute("aria-label"), href, "");
+      }
       }
     } else {
       // 雪球：帖子落点是 /<uid>/<statusId>，个股落点是 /S/<code>。
