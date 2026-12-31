@@ -34,7 +34,8 @@ air_guard_url "$URL" \
 case "$URL" in
   https://www.zhihu.com/search*|https://zhihu.com/search*|\
   https://xueqiu.com/k\?*|https://www.xueqiu.com/k\?*|\
-  https://www.reddit.com/search*|https://reddit.com/search*) ;;
+  https://www.reddit.com/search*|https://reddit.com/search*|\
+  https://www.reddit.com/r/*/search*|https://reddit.com/r/*/search*) ;;
   *)
     echo '{"error_class":"INPUT_ERROR","reason":"unsupported_search_url"}'
     exit 2
