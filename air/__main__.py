@@ -182,6 +182,22 @@ def build_parser():
         if platform == "youtube":
             command_parser.add_argument("--with-dates", action="store_true")
         command_parser.add_argument("--json", action="store_true")
+    research_parser = subparsers.add_parser(
+        "research", help="一句话多源调研：拆题 → 首搜 → 补搜 → 深读与评论 → 证据校验与中文简报")
+    research_parser.add_argument("query", nargs="?", help="自然语言研究问题（--resume / --validate 时可省略）")
+    research_parser.add_argument("--sources", default=None,
+                                 help="来源，逗号分隔：github,x,reddit（缺省从问题里识别或三者全用）")
+    research_parser.add_argument("--days", type=int, default=None, help="时间窗天数（缺省从问题里识别，默认 7）")
+    research_parser.add_argument("--depth", choices=("quick", "standard", "deep"), default=None,
+                                 help="调研深度（默认 standard；deep 含首搜+补搜与每平台最多 5 篇深读）")
+    research_parser.add_argument("--output-dir", help="独立运行目录（缺省 runs/<run_id>）")
+    research_parser.add_argument("--run-id")
+    research_parser.add_argument("--json", action="store_true", help="stdout 输出可直接解析的 JSON；进度走 stderr")
+    research_parser.add_argument("--resume", metavar="RUN_DIR", help="从已有运行目录续跑或校验并成稿")
+    research_parser.add_argument("--synthesis", metavar="FILE", help="宿主完成语义归类后的 synthesis.json")
+    research_parser.add_argument("--validate", metavar="RUN_DIR", help="校验已有 synthesis.json 并重新渲染简报")
+    research_parser.add_argument("--max-requests", type=int, default=None, help="覆盖本轮受控请求上限（只能收紧）")
+    research_parser.add_argument("--deadline-s", type=float, default=None, help="覆盖本轮超时上限（秒，只能收紧）")
     return parser
 
 
@@ -326,6 +342,37 @@ def main():
             error_class = getattr(exc, "error_class", None)
             if error_class is None and isinstance(exc, AllChannelsFailed):
                 error_class = getattr(exc, "error_class", "UPSTREAM_BROKEN")
+            print(safe_error(exc), file=sys.stderr)
+            raise SystemExit(1) from exc
+    elif args.command == "research":
+        try:
+            from .research import run_research
+            sources = (None if args.sources in (None, "", "all")
+                       else [item.strip() for item in args.sources.split(",") if item.strip()])
+            overrides = {}
+            if args.max_requests is not None:
+                overrides["max_total_requests"] = args.max_requests
+            if args.deadline_s is not None:
+                overrides["deadline_seconds"] = args.deadline_s
+            report = run_research(args.query, sources=sources, days=args.days, depth=args.depth,
+                                  output_dir=args.output_dir, run_id=args.run_id,
+                                  resume=args.resume, synthesis_path=args.synthesis,
+                                  validate=args.validate, limits=overrides or None)
+            if args.json:
+                print(redact_text(json.dumps(report, ensure_ascii=False, indent=2)))
+            else:
+                print(f"status={report.get('status')} run_id={report.get('run_id')}")
+                if report.get("run_dir"):
+                    print(f"run_dir={report['run_dir']}")
+                if report.get("report_path"):
+                    print(f"report_path={report['report_path']}")
+                if report.get("next_step"):
+                    print(f"next_step={report['next_step']}")
+            if report.get("status") == "failed":
+                raise SystemExit(1)
+        except SystemExit:
+            raise
+        except Exception as exc:
             print(safe_error(exc), file=sys.stderr)
             raise SystemExit(1) from exc
     elif args.command == "discover":

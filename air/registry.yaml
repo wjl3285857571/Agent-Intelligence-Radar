@@ -416,7 +416,7 @@ actions:
           api_base: "https://api.github.com"
           min_interval_ms: 6000
           search_per_minute: 10
-          page_size: 10
+          page_size: 30
   fetch_podcast:
     platform: xiaoyuzhou
     kind: fetch

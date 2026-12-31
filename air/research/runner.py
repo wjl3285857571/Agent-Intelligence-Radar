@@ -1,0 +1,628 @@
+"""End-to-end orchestration for ``air research`` (prepare / resume / validate)."""
+
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ..redact import redact_text
+from .analysis import (assign_discussion_groups, evaluate_window, is_bot, iso_utc, parse_ts,
+                       select_representatives)
+from .budget import Budget, BudgetExhausted, limits_for_depth
+from .collect import Collector, ResearchCache
+from .plan import (PRODUCT_CATALOG, decompose, plan_supplement, round1_queries)
+from .validate import acceptance_status, render_report, validate_synthesis
+
+
+def _utc_now():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def _iso(dt):
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _load_json(path, default=None):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _progress_printer(progress):
+    if progress is not None:
+        return progress
+
+    def emit(message):
+        print(message, file=sys.stderr, flush=True)
+
+    return emit
+
+
+def _window_info(now_utc, days):
+    from datetime import timedelta
+    start = now_utc - timedelta(days=days)
+    return {"days": days, "start_utc": _iso(start), "end_utc": _iso(now_utc),
+            "timezone": "UTC", "inclusive": True, "fixed_at_start": True}
+
+
+def _execute_query(collector, platform, q, window_start, window_end, *, round_no):
+    """Run one search query under budget; return (query_record, raw_items)."""
+    record = {"round": round_no, "platform": platform, "query": q["query"],
+              "lang": q.get("lang"), "purpose": q.get("purpose"),
+              "params": q.get("params") or {},
+              "trigger": q.get("trigger"), "trigger_evidence_ids": q.get("trigger_evidence_ids") or [],
+              "query_change": q.get("query_change") or "",
+              "executed": False, "status": "skipped", "error": None, "candidates": 0,
+              "in_window_created": 0, "pending_old_activity": 0, "out_of_window": 0,
+              "undated": 0, "new_independent": 0, "duplicates_across_rounds": 0,
+              "requests": 0, "cache_hit": False, "channel": None}
+    if platform == "github":
+        res = collector.search_github(q["query"], q.get("params") or {})
+    elif platform == "x":
+        res = collector.search_x(q["query"], q.get("params") or {})
+    else:
+        res = collector.search_reddit(q["query"], q.get("params") or {})
+    record["executed"] = True
+    record["requests"] = res.get("requests", 0)
+    record["cache_hit"] = bool(res.get("cache_hit"))
+    if not res.get("ok"):
+        error = res.get("error") or {}
+        record["error"] = error
+        record["status"] = "budget_skipped" if error.get("error_class") == "BUDGET_EXHAUSTED" else "error"
+        return record, []
+    record["status"] = "ok"
+    record["channel"] = res.get("channel")
+    items = res.get("items") or []
+    record["candidates"] = len(items)
+    # Dedupe within the query by evidence id.
+    unique = {}
+    for item in items:
+        unique.setdefault(item["evidence_id"], item)
+    kept = list(unique.values())
+    for item in kept:
+        _apply_window(item, window_start, window_end)
+        status = item["window_status"]
+        if status == "created_in_window":
+            record["in_window_created"] += 1
+        elif status == "pending_old_activity":
+            record["pending_old_activity"] += 1
+        elif status == "undated":
+            record["undated"] += 1
+        else:
+            record["out_of_window"] += 1
+    return record, kept
+
+
+def _normalize_x_threads(items, window_start, window_end):
+    """Group X tweets by conversation root and flag unverified reply roots."""
+    by_thread = {}
+    for item in items:
+        by_thread.setdefault(item["thread_id"], []).append(item)
+    out = []
+    uncertain = []
+    for thread_id, members in by_thread.items():
+        members.sort(key=lambda it: (0 if it.get("tweet_id") == it.get("conversation_id") else 1,
+                                     str(it.get("evidence_id"))))
+        primary = dict(members[0])
+        root_observed = any(it.get("tweet_id") == it.get("conversation_id") for it in members)
+        primary["tweet_ids"] = [it["tweet_id"] for it in members]
+        primary["root_observed"] = root_observed
+        if not root_observed and (primary.get("is_reply") or primary.get("in_reply_to_status_id")):
+            primary["root_unverified"] = True
+            uncertain.append({"evidence_id": primary["evidence_id"], "thread_id": thread_id,
+                              "platform": "x", "url": primary.get("url"),
+                              "title": primary.get("title"), "created_at": primary.get("created_at"),
+                              "reason": "X 回复的会话根未在本次样本中出现，无法证实根帖，未计入排名",
+                              "conversation_id": primary.get("conversation_id"),
+                              "tweet_id": primary.get("tweet_id")})
+            continue
+        out.append(primary)
+    return out, uncertain
+
+
+def _apply_window(item, window_start, window_end):
+    """Evaluate window rules and exclude bot-authored posts from discussion counts."""
+    evaluation = evaluate_window(item, window_start, window_end)
+    if evaluation.get("qualifies") and is_bot(item.get("author"), item.get("author_type") or ""):
+        evaluation = {"window_status": "bot_authored", "qualifies": False, "basis": None,
+                      "cited_comments": [], "reason": "bot_or_automation_authored_post"}
+    item.update(evaluation)
+    return item
+
+
+def _select_deep_read_items(platform_items, platform, limit):
+    return select_representatives(platform_items, limit)
+
+
+def _deep_read_one(collector, item, platform, max_comments, window_start, window_end):
+    if platform == "github":
+        result = collector.deep_read_github(item, max_comments, window_start)
+    elif platform == "x":
+        result = collector.deep_read_x(item, max_comments)
+    else:
+        result = collector.deep_read_reddit(item, max_comments)
+    updated = dict(item)
+    if not result.get("ok"):
+        error = result.get("error") or {}
+        updated.update({"deep_read": False, "read_error": result.get("error"),
+                        "comments_status": result.get("comments_status") or "not_attempted",
+                        "comments": result.get("comments") or [], "body": ""})
+        evaluation = evaluate_window(updated, window_start, window_end)
+        updated.update(evaluation)
+        updated["in_window"] = False
+        if error.get("error_class") == "BUDGET_EXHAUSTED":
+            updated["window_status"] = "budget_skipped"
+        return updated, result.get("requests", 0)
+    updated.update({
+        "deep_read": True, "read_error": None,
+        "title": result.get("title") or item.get("title"),
+        "body": result.get("body") or "", "body_source": result.get("body_source"),
+        "author": result.get("author") or item.get("author"),
+        "created_at": result.get("created_at") or item.get("created_at"),
+        "updated_at": result.get("updated_at") or item.get("updated_at"),
+        "url": result.get("url") or item.get("url"),
+        "comments": result.get("comments") or [],
+        "comments_status": result.get("comments_status") or "skipped",
+        "comments_error": result.get("comments_error"),
+        "comments_meta": result.get("comments_meta") or {},
+    })
+    if result.get("score") is not None:
+        engagement = dict(updated.get("engagement") or {})
+        engagement.setdefault("score", result["score"])
+        updated["engagement"] = engagement
+    evaluation = evaluate_window(updated, window_start, window_end)
+    updated.update(evaluation)
+    updated["in_window"] = bool(evaluation.get("qualifies"))
+    return updated, result.get("requests", 0)
+
+
+def _coverage_from_state(plan, registry, rounds, deep_results):
+    platforms = {}
+    for platform in plan.get("sources") or []:
+        items = [it for it in registry.values() if it.get("platform") == platform]
+        queries = [q for rnd in rounds for q in (rnd.get("queries") or []) if q.get("platform") == platform]
+        executed = [q for q in queries if q.get("executed")]
+        search_errors = [q.get("error") for q in queries if q.get("status") == "error" and q.get("error")]
+        in_created = sum(1 for it in items if it.get("window_status") == "created_in_window")
+        in_new_reply = sum(1 for it in items if it.get("window_status") == "new_reply")
+        pending = sum(1 for it in items if it.get("window_status") == "pending_old_activity")
+        old_no = sum(1 for it in items if it.get("window_status") == "old_no_new_reply")
+        future = sum(1 for it in items if it.get("window_status") == "future")
+        undated = sum(1 for it in items if it.get("window_status") == "undated")
+        deep = [it for it in deep_results if it.get("platform") == platform]
+        deep_ok = [it for it in deep if it.get("deep_read")]
+        verified_items = [it for it in deep_ok if it.get("in_window")]
+        comments_ok = sum(1 for it in deep_ok if it.get("comments_status") == "ok")
+        comments_empty = sum(1 for it in deep_ok if it.get("comments_status") == "empty")
+        comments_failed = sum(1 for it in deep_ok if it.get("comments_status") == "failed")
+        read_failed = [it for it in deep if not it.get("deep_read")]
+        failure = None
+        if search_errors and not items:
+            failure = f"{search_errors[0].get('error_class')}: {search_errors[0].get('detail')}"
+        elif search_errors:
+            failure = f"部分查询失败 {search_errors[0].get('error_class')}"
+        elif not items:
+            failure = "窗内无可用候选"
+        elif not verified_items:
+            failure = "深读后无窗内可核验讨论"
+        platforms[platform] = {
+            "queries_executed": len(executed), "queries_failed": sum(1 for q in queries if q.get("status") == "error"),
+            "candidates": sum(int(q.get("candidates") or 0) for q in queries),
+            "unique_candidates": len(items),
+            "in_window_created": in_created, "in_window_new_reply": in_new_reply,
+            "pending_old_activity": pending, "old_no_new_reply": old_no,
+            "future": future, "undated": undated,
+            "unique_in_window": in_created + in_new_reply,
+            "deep_read_attempted": len(deep), "deep_read_ok": len(deep_ok),
+            "deep_read_failed": len(read_failed),
+            "deep_read_in_window": len(verified_items),
+            "comments_ok": comments_ok, "comments_empty": comments_empty, "comments_failed": comments_failed,
+            "valid_sample_denominator": len(verified_items),
+            "failure": failure, "gap": None,
+        }
+    totals = {"candidates": sum(v["candidates"] for v in platforms.values()),
+              "unique_in_window": sum(v["unique_in_window"] for v in platforms.values()),
+              "deep_read_in_window": sum(v["deep_read_in_window"] for v in platforms.values())}
+    return {"platforms": platforms, "totals": totals}
+
+
+def _compact_synthesis_request(plan, evidence_pack):
+    items = []
+    for item in evidence_pack.get("items") or []:
+        items.append({
+            "evidence_id": item["evidence_id"], "platform": item["platform"],
+            "url": item.get("url"), "title": item.get("title"),
+            "created_at": item.get("created_at"), "basis": item.get("basis"),
+            "cited_comments": item.get("cited_comments") or [],
+            "engagement": item.get("engagement") or {},
+            "comments_status": item.get("comments_status"),
+            "body": item.get("body") or "",
+            "comments": [{"comment_id": c.get("comment_id"), "author": c.get("author"),
+                          "created_at": c.get("created_at"), "url": c.get("url"),
+                          "content": c.get("content"), "is_bot": c.get("is_bot")}
+                         for c in item.get("comments") or []],
+        })
+    return {
+        "schema": "air.research.synthesis.v1",
+        "run_id": evidence_pack.get("run_id"),
+        "query": plan.get("query_raw"), "window": evidence_pack.get("window"),
+        "instructions": {
+            "role": "宿主模型根据已深读证据做语义归类，不联网补料、不编造证据。",
+            "output": "写入 synthesis.json：{pain_points:[{name, summary, blocked_at, impact, evidence:[{evidence_id, quote}], counterexamples:[{evidence_id, quote}], limitations, uncertain}], unclustered:[{evidence_id, quote, reason}], method_notes, coverage_gaps}。",
+            "quote_rule": "quote 必须是该 evidence_id 对应原文（body 或已读 comments；basis=new_reply 时必须是 cited_comments 里的窗内实质回复）的连续短引，不得改写。",
+            "counting_rule": "程序按 evidence_id 所属 discussion_group 去重计票；同一讨论串在同一痛点只计一次；可支持多个痛点；只使用已深读且在窗内的证据。",
+            "threshold": "主排行需 ≥2 个独立讨论串或 ≥2 个不同平台证据；单一帖子/单一平台线索会被单列，不凑数。",
+        },
+        "evidence": items,
+    }
+
+
+def _render_reproduce_md(run_dir, plan, rounds, window, commands):
+    lines = ["# 复现命令与逐轮输入输出", "", "## 运行参数", "", "```bash"]
+    lines.extend(commands)
+    lines.extend(["```", "", f"固定时间窗（UTC）：`{window['start_utc']}` 至 `{window['end_utc']}`（{window['days']} 天，含两端）。", ""])
+    for rnd in rounds:
+        lines.append(f"## 第 {rnd['round']} 轮")
+        lines.append("")
+        if rnd.get("decisions"):
+            for platform, decision in rnd["decisions"].items():
+                lines.append(f"- {platform} 补搜决策：触发={decision.get('trigger')}；触发证据 ID={', '.join(decision.get('trigger_evidence_ids') or []) or '无'}；变化={decision.get('query_change') or '—'}；停止原因={decision.get('stop_reason')}")
+            lines.append("")
+        lines.append("| 平台 | 实际发出的查询 | 语言 | 目的 | 状态 | 候选 | 窗内新帖 | 待核旧帖 | 窗外/缺日期 | 新增独立 | 跨轮重复 | 请求 | 缓存 | 错误 |")
+        lines.append("| --- | --- | --- | --- | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- | --- |")
+        for q in rnd.get("queries") or []:
+            err = q.get("error") or {}
+            err_text = f"{err.get('error_class')}: {err.get('detail')}" if err else "—"
+            lines.append(f"| {q['platform']} | `{q['query']}` | {q.get('lang')} | {q.get('purpose')} | {q.get('status')} | "
+                         f"{q.get('candidates', 0)} | {q.get('in_window_created', 0)} | {q.get('pending_old_activity', 0)} | "
+                         f"{q.get('out_of_window', 0)}/{q.get('undated', 0)} | {q.get('new_independent', 0)} | "
+                         f"{q.get('duplicates_across_rounds', 0)} | {q.get('requests', 0)} | {'是' if q.get('cache_hit') else '否'} | {_text_cell(err_text)} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _text_cell(value):
+    return redact_text(str(value or "")).replace("|", "\\|").replace("\n", " ")
+
+
+def _validate_and_render(run_dir, synthesis_path=None, progress=None):
+    run_dir = Path(run_dir)
+    emit = _progress_printer(progress)
+    plan = _load_json(run_dir / "plan.json")
+    evidence_pack = _load_json(run_dir / "evidence.json")
+    coverage = _load_json(run_dir / "coverage.json")
+    state = _load_json(run_dir / "state.json") or {}
+    rounds = []
+    for name in ("round_1.json", "round_2.json"):
+        rnd = _load_json(run_dir / "rounds" / name)
+        if rnd is not None:
+            rounds.append(rnd)
+    if not plan or not evidence_pack:
+        raise ValueError(f"run directory is missing plan.json or evidence.json: {run_dir}")
+    evidence_pack.setdefault("plan", plan)
+    if coverage is not None:
+        evidence_pack.setdefault("coverage", coverage)
+    source_path = Path(synthesis_path) if synthesis_path else (run_dir / "synthesis.json")
+    if not source_path.is_file():
+        raise FileNotFoundError(f"synthesis file not found: {source_path}")
+    synthesis = _load_json(source_path)
+    if synthesis is None:
+        raise ValueError(f"synthesis is not valid JSON: {source_path}")
+    if source_path.resolve() != (run_dir / "synthesis.json").resolve():
+        _write_json(run_dir / "synthesis.json", synthesis)
+    validation = validate_synthesis(synthesis, evidence_pack)
+    acceptance = acceptance_status(evidence_pack, rounds, validation)
+    report = render_report(run_id=evidence_pack.get("run_id") or state.get("run_id"),
+                           plan=plan, evidence_pack=evidence_pack, rounds=rounds,
+                           validation=validation, acceptance=acceptance, synthesis=synthesis)
+    (run_dir / "report.md").write_text(report, encoding="utf-8")
+    _write_json(run_dir / "ranking.json", {
+        "ranking": validation["ranking"], "single_clues": validation["single_clues"],
+        "rejected_pain_points": validation["rejected_pain_points"],
+        "unclustered": validation["unclustered"], "acceptance": acceptance,
+    })
+    _write_json(run_dir / "verification.json", {
+        **validation["verification"], "acceptance": acceptance,
+        "links_checked": _check_links(evidence_pack),
+    })
+    manifest = _load_json(run_dir / "manifest.json") or {}
+    manifest.update({"status": acceptance["status"], "acceptance": acceptance,
+                     "report_path": str(run_dir / "report.md"),
+                     "next_step": "已校验并成稿；可运行 air research --validate <run_dir> 复核",
+                     "artifacts": _artifact_paths(run_dir)})
+    _write_json(run_dir / "manifest.json", manifest)
+    emit(f"[research] 校验完成：{acceptance['status']}；入榜 {len(validation['ranking'])} 条，单一线索 {len(validation['single_clues'])} 条，拒绝 {len(validation['rejected_pain_points'])} 条")
+    return {"status": acceptance["status"], "run_id": manifest.get("run_id") or evidence_pack.get("run_id"),
+            "run_dir": str(run_dir), "report_path": str(run_dir / "report.md"),
+            "ranking_path": str(run_dir / "ranking.json"),
+            "verification_path": str(run_dir / "verification.json"),
+            "ranking": [{"rank": p["rank"], "name": p["name"],
+                         "independent_discussions": p["independent_discussions"],
+                         "platforms": p["platforms"]} for p in validation["ranking"]],
+            "single_clues": [p["name"] for p in validation["single_clues"]],
+            "gaps": acceptance["gaps"]}
+
+
+def _check_links(evidence_pack):
+    checked = []
+    for item in evidence_pack.get("items") or []:
+        url = str(item.get("url") or "")
+        ok = bool(re.match(r"^https?://[^\s/]+/", url)) and redact_text(url) == url
+        checked.append({"evidence_id": item.get("evidence_id"), "url": url,
+                        "well_formed": ok, "platform": item.get("platform")})
+    return {"total": len(checked), "well_formed": sum(1 for c in checked if c["well_formed"]),
+            "items": checked}
+
+
+def _artifact_paths(run_dir):
+    names = ["manifest.json", "plan.json", "evidence.json", "coverage.json", "budget.json",
+             "synthesis_request.json", "synthesis.json", "ranking.json", "verification.json",
+             "report.md", "reproduce.md", "state.json", "rounds/round_1.json", "rounds/round_2.json"]
+    return {name: str(run_dir / name) for name in names if (run_dir / name).is_file()}
+
+
+def _retrieve(plan, run_dir, window, limits, *, existing_budget=None, progress=None, commands=None):
+    emit = _progress_printer(progress)
+    run_id = plan["run_id"]
+    window_start = parse_ts(window["start_utc"])
+    window_end = parse_ts(window["end_utc"])
+    cache = ResearchCache(run_dir / "cache.json")
+    budget = Budget(limits, started_at=window["end_utc"], state=existing_budget)
+    collector = Collector(budget, cache)
+
+    # 1) Verify repository identities for matched products.
+    catalog = {p["name"]: p for p in PRODUCT_CATALOG}
+    verified = []
+    for name in plan.get("products") or []:
+        product = catalog.get(name)
+        if not product:
+            continue
+        info = collector.verify_repo(name, product["repo"])
+        info["subreddits"] = list(product.get("subreddits") or [])
+        verified.append(info)
+        emit(f"[research] 仓库核实 {name} {product['repo']} -> verified={info.get('verified')} has_issues={info.get('has_issues')} gap={info.get('gap')}")
+    plan["products_verified"] = verified
+    plan["product_gaps"] = [{"product": v["product"], "repo": v["repo"], "gap": v["gap"]}
+                            for v in verified if v.get("gap")]
+
+    # 2) Round 1.
+    r1_queries = round1_queries(plan, window_start, verified)
+    plan["round1_queries"] = r1_queries
+    rounds = []
+    registry = {}
+    platform_order = {p: [] for p in plan["sources"]}
+    round1_records = []
+    round1_evidence = {}
+    emit(f"[research] 第 1 轮开始：时间窗 {window['start_utc']} ~ {window['end_utc']}；平台 {','.join(plan['sources'])}")
+    for platform in plan["sources"]:
+        records = []
+        raw_all = []
+        for q in r1_queries.get(platform) or []:
+            record, items = _execute_query(collector, platform, q, window_start, window_end, round_no=1)
+            records.append(record)
+            raw_all.extend(items)
+            emit(f"[research] 第1轮 {platform} 查询「{q['query']}」-> {record['status']} 候选 {record['candidates']} 窗内新帖 {record['in_window_created']} 待核旧帖 {record['pending_old_activity']} 请求 {record['requests']} 剩余 {budget.remaining_total()}/{limits.max_total_requests}")
+        round1_records.extend(records)
+        # Merge per platform: dedupe by evidence id, then (for X) by thread.
+        deduped = {}
+        for item in raw_all:
+            deduped.setdefault(item["evidence_id"], item)
+        merged = list(deduped.values())
+        if platform == "x":
+            merged, uncertain_x = _normalize_x_threads(merged, window_start, window_end)
+            plan.setdefault("uncertain_roots", []).extend(uncertain_x)
+        for item in merged:
+            _apply_window(item, window_start, window_end)
+            item["queries_seen"] = [q["query"] for q in r1_queries.get(platform) or []]
+            if item["evidence_id"] not in registry:
+                registry[item["evidence_id"]] = item
+                platform_order[platform].append(item["evidence_id"])
+        round1_evidence[platform] = list(merged)
+        for record in records:
+            record["new_independent"] = sum(1 for it in merged if it.get("window_status") == "created_in_window")
+    rounds.append({"round": 1, "queries": round1_records, "decisions": {}})
+
+    # 3) Evidence-triggered supplement round.
+    supplement_queries, decisions = plan_supplement(plan, round1_evidence, r1_queries, window_start,
+                                                    verified_repos=verified)
+    plan["supplement_decisions"] = decisions
+    plan["round2_queries"] = supplement_queries
+    round2_records = []
+    round2_decisions = dict(decisions)
+    emit(f"[research] 补搜决策：{ {k: (v.get('trigger'), v.get('stop_reason')) for k, v in decisions.items()} }")
+    for platform in plan["sources"]:
+        for q in supplement_queries.get(platform) or []:
+            existing_ids = set(registry)
+            existing_threads = {it.get("thread_id") for it in registry.values()}
+            record, items = _execute_query(collector, platform, q, window_start, window_end, round_no=2)
+            new_independent = 0
+            dup_cross = 0
+            kept_new = []
+            for item in items:
+                if item["evidence_id"] in existing_ids or (platform == "x" and item.get("thread_id") in existing_threads):
+                    dup_cross += 1
+                    continue
+                _apply_window(item, window_start, window_end)
+                item["queries_seen"] = [q["query"]]
+                kept_new.append(item)
+            if platform == "x":
+                normalized, uncertain_x = _normalize_x_threads(kept_new, window_start, window_end)
+                plan.setdefault("uncertain_roots", []).extend(uncertain_x)
+                kept_new = normalized
+            for item in kept_new:
+                registry[item["evidence_id"]] = item
+                platform_order[platform].append(item["evidence_id"])
+            new_independent = sum(1 for it in kept_new if it.get("window_status") == "created_in_window")
+            record["new_independent"] = new_independent
+            record["duplicates_across_rounds"] = dup_cross
+            round2_records.append(record)
+            if record.get("status") in ("budget_skipped", "error"):
+                round2_decisions.setdefault(platform, {})["stop_reason"] = record.get("status")
+            emit(f"[research] 第2轮 {platform} 查询「{q['query']}」-> {record['status']} 新增独立 {new_independent} 跨轮重复 {dup_cross} 请求 {record['requests']} 剩余 {budget.remaining_total()}/{limits.max_total_requests}")
+    rounds.append({"round": 2, "queries": round2_records, "decisions": round2_decisions})
+
+    # 4) Deep reads (body + comments) for representatives per platform.
+    deep_results = []
+    emit(f"[research] 深读开始：每平台最多 {limits.max_reads_per_platform} 条，每帖最多 {limits.max_comments_per_post} 条评论，剩余请求 {budget.remaining_total()}")
+    for platform in plan["sources"]:
+        items = [registry[eid] for eid in platform_order[platform] if eid in registry]
+        # pending old-activity items need deep read to confirm a new in-window reply;
+        # out-of-window old items without window activity are not selected.
+        candidates = [it for it in items if it.get("qualifies") is not False and not it.get("root_unverified")]
+        selected = _select_deep_read_items(candidates, platform, limits.max_reads_per_platform)
+        for item in selected:
+            updated, requests = _deep_read_one(collector, item, platform, limits.max_comments_per_post,
+                                               window_start, window_end)
+            deep_results.append(updated)
+            # Replace registry entry so evidence reflects deep-read facts.
+            registry[updated["evidence_id"]] = updated
+            emit(f"[research] 深读 {platform} {updated['evidence_id']} -> ok={updated.get('deep_read')} 入窗={updated.get('in_window')} 依据={updated.get('basis')} 评论={updated.get('comments_status')}({len(updated.get('comments') or [])}) 请求 {requests} 剩余 {budget.remaining_total()}")
+
+    # 5) Assemble evidence pack & coverage.
+    verified_items = []
+    excluded = []
+    undated = []
+    for item in deep_results:
+        if item.get("deep_read") and item.get("in_window"):
+            verified_items.append(item)
+        elif item.get("window_status") == "undated":
+            undated.append({"evidence_id": item.get("evidence_id"), "platform": item.get("platform"),
+                            "url": item.get("url"), "title": item.get("title")})
+        else:
+            excluded.append({"evidence_id": item.get("evidence_id"), "platform": item.get("platform"),
+                             "url": item.get("url"), "window_status": item.get("window_status"),
+                             "reason": item.get("reason"), "deep_read": bool(item.get("deep_read")),
+                             "read_error": item.get("read_error")})
+    # Also record out-of-window candidates that were never selected.
+    selected_ids = {it.get("evidence_id") for it in deep_results}
+    for item in registry.values():
+        if item.get("evidence_id") in selected_ids:
+            continue
+        if item.get("window_status") == "undated":
+            undated.append({"evidence_id": item.get("evidence_id"), "platform": item.get("platform"),
+                            "url": item.get("url"), "title": item.get("title")})
+        elif item.get("window_status") not in ("created_in_window", "new_reply"):
+            excluded.append({"evidence_id": item.get("evidence_id"), "platform": item.get("platform"),
+                             "url": item.get("url"), "window_status": item.get("window_status"),
+                             "reason": item.get("reason"), "deep_read": False})
+    groups, merge_records = assign_discussion_groups(verified_items)
+    for item in verified_items:
+        item["discussion_group"] = groups.get(item["evidence_id"], item["thread_id"])
+        item["in_window"] = True
+        item["deep_read"] = True
+    coverage = _coverage_from_state(plan, registry, rounds, deep_results)
+    for gap in plan.get("product_gaps") or []:
+        coverage.setdefault("product_gaps", []).append(gap)
+    coverage["cross_platform_merges"] = merge_records
+    evidence_pack = {"run_id": run_id, "query": plan["query_raw"], "window": window,
+                     "items": verified_items, "uncertain": plan.get("uncertain_roots") or [],
+                     "undated": undated, "excluded": excluded,
+                     "merge_records": merge_records,
+                     "plan": plan, "coverage": coverage,
+                     "sample_denominator": {p: coverage["platforms"][p]["valid_sample_denominator"]
+                                            for p in plan["sources"]}}
+
+    # 6) Persist artifacts.
+    run_dir.mkdir(parents=True, exist_ok=True)
+    _write_json(run_dir / "state.json", {"run_id": run_id, "query_raw": plan["query_raw"],
+                                          "window": window, "limits": limits.__dict__, "plan": plan,
+                                          "budget": budget.snapshot()})
+    _write_json(run_dir / "plan.json", plan)
+    _write_json(run_dir / "rounds" / "round_1.json", rounds[0])
+    _write_json(run_dir / "rounds" / "round_2.json", rounds[1])
+    _write_json(run_dir / "evidence.json", evidence_pack)
+    _write_json(run_dir / "coverage.json", coverage)
+    _write_json(run_dir / "budget.json", budget.snapshot())
+    _write_json(run_dir / "synthesis_request.json", _compact_synthesis_request(plan, evidence_pack))
+    if commands is not None:
+        (run_dir / "reproduce.md").write_text(
+            _render_reproduce_md(run_dir, plan, rounds, window, commands), encoding="utf-8")
+
+    any_platform_ok = any(v["valid_sample_denominator"] > 0 for v in coverage["platforms"].values())
+    search_failures = [q for rnd in rounds for q in rnd.get("queries") or [] if q.get("status") == "error"]
+    all_sources_failed = (not any_platform_ok) and (not verified_items)
+    manifest = {
+        "run_id": run_id, "query": plan["query_raw"], "sources": plan["sources"],
+        "days": plan["days"], "depth": plan["depth"], "window": window,
+        "status": "failed" if all_sources_failed else "needs_host_synthesis",
+        "counts": {"verified_deep_read_items": len(verified_items), "uncertain": len(plan.get("uncertain_roots") or []),
+                   "undated": len(undated), "excluded": len(excluded),
+                   "supplement_queries": sum(1 for q in rounds[1]["queries"] if q.get("executed")),
+                   "search_failures": len(search_failures)},
+        "errors": [{"platform": q["platform"], "query": q["query"], "error": q.get("error")}
+                   for q in search_failures],
+        "budget": {"used_total": budget.used_total, "remaining_total": budget.remaining_total(),
+                   "limits": limits.__dict__},
+        "artifacts": _artifact_paths(run_dir),
+        "next_step": ("air research --resume <run_dir> --synthesis <synthesis.json>" if not all_sources_failed
+                      else "所有请求来源均失败，无法交付简报；检查错误后重跑"),
+    }
+    _write_json(run_dir / "manifest.json", manifest)
+    return {"status": manifest["status"], "run_id": run_id, "run_dir": str(run_dir),
+            "manifest_path": str(run_dir / "manifest.json"),
+            "evidence_path": str(run_dir / "evidence.json"),
+            "synthesis_request_path": str(run_dir / "synthesis_request.json"),
+            "coverage_path": str(run_dir / "coverage.json"),
+            "rounds": [str(run_dir / "rounds" / "round_1.json"), str(run_dir / "rounds" / "round_2.json")],
+            "budget_path": str(run_dir / "budget.json"),
+            "verified_deep_read_items": len(verified_items),
+            "uncertain": len(plan.get("uncertain_roots") or []),
+            "budget_remaining": budget.remaining_total(), "budget_used": budget.used_total,
+            "counts": manifest["counts"],
+            "next_step": manifest["next_step"]}
+
+
+def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=None,
+                 run_id=None, resume=None, synthesis_path=None, validate=None,
+                 limits=None, progress=None, now=None, commands=None):
+    """Run, resume or validate one bounded research job.
+
+    Modes:
+      * fresh: decompose ``query`` → retrieve → write evidence + synthesis request
+      * ``--resume DIR [--synthesis FILE]``: reuse cached retrieval; validate when synthesis given
+      * ``--validate DIR [--synthesis FILE]``: validate existing synthesis and re-render report
+    """
+    emit = _progress_printer(progress)
+    if validate:
+        return _validate_and_render(validate, synthesis_path, progress=progress)
+    if resume:
+        run_dir = Path(resume)
+        state = _load_json(run_dir / "state.json")
+        plan = _load_json(run_dir / "plan.json") or (state or {}).get("plan")
+        if not plan:
+            raise ValueError(f"resume directory has no plan.json: {run_dir}")
+        if synthesis_path or (run_dir / "synthesis.json").is_file():
+            return _validate_and_render(run_dir, synthesis_path, progress=progress)
+        # Continue retrieval from the persisted plan/window/budget.
+        window = plan.get("window") or (state or {}).get("window")
+        limits_obj = limits or limits_for_depth(plan.get("depth", "standard"))
+        return _retrieve(plan, run_dir, window, limits_obj,
+                         existing_budget=(state or {}).get("budget"), progress=progress,
+                         commands=commands)
+    if not query:
+        raise ValueError("research query must be non-empty")
+    params = decompose(query, sources=sources, days=days, depth=depth)
+    now_utc = now or _utc_now()
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    run_id = run_id or ("research-" + now_utc.strftime("%Y%m%d-%H%M%S"))
+    run_dir = Path(output_dir) if output_dir else Path("runs") / run_id
+    window = _window_info(now_utc, params["days"])
+    limits_obj = limits_for_depth(params["depth"], overrides=limits)
+    plan = {**params, "run_id": run_id, "window": window, "limits": limits_obj.__dict__}
+    default_commands = commands
+    if default_commands is None:
+        source_arg = ",".join(params["sources"])
+        default_commands = [
+            f'air research "{params["query_raw"]}" --sources {source_arg} --days {params["days"]} --depth {params["depth"]} --output-dir {run_dir} --json',
+            f"air research --resume {run_dir} --synthesis {run_dir / 'synthesis.json'} --json",
+        ]
+    emit(f"[research] 拆题完成：主题「{params['topic_raw']}」→ 英文检索词「{params['topic_en']}」；平台 {','.join(params['sources'])}；天数 {params['days']}；深度 {params['depth']}；产品 {','.join(params['products']) or '无'}")
+    return _retrieve(plan, run_dir, window, limits_obj, progress=progress, commands=default_commands)

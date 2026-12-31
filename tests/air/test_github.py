@@ -277,7 +277,7 @@ def test_search_github_issues_excludes_prs_and_keeps_issue_identity(monkeypatch)
     assert first.metrics["is_pr"] is False
     assert first.metrics["body"] == "issue body text"
     assert first.source_channel == "github_rest_issues"
-    assert "/search/issues" in seen["url"] and "per_page=10" in seen["url"]
+    assert "/search/issues" in seen["url"] and "per_page=30" in seen["url"]
 
 
 def test_search_github_issues_only_prs_is_empty_result(monkeypatch):
