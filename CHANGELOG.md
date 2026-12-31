@@ -3,6 +3,24 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Added `air research` for one-question, multi-source research. It decomposes the question into Chinese/English search terms, product aliases, verified official repositories and communities; runs a first search round on GitHub Issues, X and Reddit; picks one evidence-triggered supplement query per platform; deep-reads representative posts and comments; and writes `manifest.json`, `plan.json`, `rounds/`, `evidence.json`, `coverage.json`, `budget.json`, `synthesis_request.json` and `reproduce.md` to an independent run directory.
+- Host-mode validation and rendering: after the host model writes `synthesis.json`, `air research --resume <run_dir> --synthesis <file>` (or `--validate <run_dir>`) checks every quote against the source text, removes duplicate votes per discussion thread, recomputes the ranking and renders `report.md`, `ranking.json` and `verification.json`. Progress goes to stderr; `--json` keeps stdout parseable.
+- Bounded free execution: per-platform query/read caps, per-post comment cap, total controlled-request and deadline caps, 429 backoff retries, request caching and `--json` stdout/stderr separation. All sources failing is an explicit failure; partial source failure still produces a `部分通过` brief with gaps.
+- New GitHub Issues专项 capability: `search_github_issues` (`github_rest_issues` anonymous REST channel, PRs excluded, issue/comment readers keeping created/updated timestamps). The existing repository search action is unchanged. `air discover github-issues` is available for the new action.
+
+### Changed
+
+- X topic-search candidates now keep `conversation_id`, reply target and engagement counts so research can merge threads by conversation root and sample representatives; the `x_post.sh` bridge also returns visible replies separately from the author's thread.
+- Reddit browser search results now carry published time, score, comment count, author, subreddit and post id; the bridge accepts subreddit-scoped search URLs with sort/time-window parameters. `discover_account_search` accepts extra per-search parameters without changing other platforms.
+
+### Tests
+
+- Added offline unit and end-to-end tests for research planning (different topics produce different plans), time-window boundaries/timezones/missing dates, old posts with in-window human replies, bot/maintenance/edited-only exclusion, PR exclusion, cross-round duplicates, multiple comments on one thread, cross-platform reposts, non-additive engagement, supplement triggers, quote mismatch/fake IDs/empty evidence, prompt injection escaping, budget exhaustion, 429 bounded retries, 403 no-retry, partial and total source failures, cache reuse and CLI validation.
+
 ## [0.4.8] — 2026-12-28
 
 **Telegram, news discovery, Zhihu auto-pick and evidence-based distillation.** All 1,722 tests passed. See the [channel verification notes](docs/channel-status.md#t1-x-公开串文与长文) for live results and limitations.

@@ -53,6 +53,9 @@ air search "agent memory" --sources bilibili,weibo --top 8 --no-summary
 
 # Prepare a link or book for distillation (pipeline fetches, chunks & stages templates; host model writes)
 air distill ./book.epub --prepare --insights
+
+# Topic research (decompose → first search → evidence-triggered supplement → deep reads + comments → citation checks → Chinese brief)
+air research "most discussed AI coding workflow pain points on GitHub, X and Reddit in the last 7 days" --sources github,x,reddit --days 7 --depth deep --output-dir runs/air-research --json
 ```
 
 Outputs land in `runs/<run_id>/`: staged source/chunks, Markdown artifacts, and `manifest.json` (or `search.md` + `search.json` for search) with full provenance.
@@ -95,6 +98,7 @@ The command table below is a reference for standalone CLI mode and for developer
 | Command | What it does |
 |---|---|
 | `air search <query>` | Multi-platform discovery → dedupe → rank → synthesis (`--no-summary` hands the ranked list directly to the host agent). Writes `search.md` + `search.json`. |
+| `air research <question>` | One-question multi-source research: decompose/route → first search round → evidence-triggered supplement → deep reads and comments → citation validation and recomputable ranking → Chinese brief. Supports `--sources`, `--days`, `--depth quick\|standard\|deep`, `--output-dir`, `--json`; after the host writes its semantic clustering, `--resume <run_dir> --synthesis <file>` validates and renders, and `--validate <run_dir>` re-checks. Writes `report.md`, `evidence.json`, `rounds/`, `coverage.json`, `budget.json`, `ranking.json`, `verification.json`. |
 | `air distill <url\|file>` | Fetch/ingest → distill → archive. Use `--prepare` in host mode (zero model config); omit `--prepare` for standalone CLI mode. Add `--insights` only when you want an additional AI-facing evidence distillation pass. |
 | `air login <platform>` | One-time browser setup: give A.I.R its own profile, or take over a browser you already logged into. |
 | `air doctor` | Channel health, credential status, circuit-breaker state (`air cred` keychain commands are macOS-only; browser bridge works cross-platform). |

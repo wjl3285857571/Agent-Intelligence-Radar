@@ -2818,3 +2818,24 @@ v0.4.7 在清洁环境实测 1594 条通过。断网审计发现 7 条测试会�
 保留 `maimai_search_browser` 与 `maimai_post_browser` 的 `browser_login` 探针。本轮仅做离线验证。模拟桥要求登录时，搜索和职言详情均返回 `NEED_CREDENTIAL`，搜索即使附带候选也在一次尝试后停止。缺桥配置与站点风控仍分别报告 `NEED_CONFIG` 和 `PLATFORM_BLOCKED`。
 
 本轮未连接脉脉，未检测真实会话，未执行登录。正文与搜索实况待使用者自行登录后另验，历史测试结果不代表当前会话。
+
+## U · air research 通道与真实验收（2026-12-31）
+
+### U.1 本轮新增/补强的通道
+
+| 动作 | 通道 | 结论 | 说明 |
+| --- | --- | --- | --- |
+| `search_github_issues` | `github_rest_issues` | `ok`（匿名 REST） | `/search/issues` 只取 Issue，解析层再次排除带 `pull_request` 的项；保留仓库、编号、原链、`created_at`、`updated_at`、评论数与标签。独立动作，不动原 `search_github`（只搜仓库）。可选 `GITHUB_TOKEN` 仅声明，缺了仍可匿名跑，search 限速 10 次/分。2026-12-31 实测：3 个已核实仓库的新建、高评论、窗内更新查询各成功；`cursor/cursor` 有仓库但 `has_issues=false` 标为无公开问题库缺口；`github/copilot` 未核实标缺口。 |
+| `fetch_x_post`/`search_x_topic` | `x_topic_ego`、`x_post` 桥 | `ok`（已有会话浏览器桥） | 话题候选额外保留 `conversation_id`、回复目标与互动数；`x_post.sh` 额外返回页面已渲染的他人回复（与作者串分开，最多 20 条）。2026-12-31 实测：X 搜索查询 3/3 成功；5 条深读中 1 条取得可见回复、4 条页面可见回复为 0（`comments_status=empty`，不冒充全部回复）。同轮复测 Nitter 公共实例 `x_public_comments` 仍不可用（xcancel HTTP 451、nitter.net 页面不可解析、privacyredirect 403、poast SSL 失败），因此 X 评论只按桥可见结果如实记账。 |
+| `search_reddit` | `reddit_search` | `ok`（游客/已有会话浏览器桥） | `account_search.sh` 现在解析新版 Reddit 搜索页的 `search-post-unit`，保留发布时间、票数、评论数、作者、版块与 post id；支持 `/r/<sub>/search/` 的 `restrict_sr`、`sort`、`t` 参数。2026-12-31 实测：`r/ClaudeCode`、`r/ClaudeAI`、`r/codex` 三次社区搜索成功（首轮+补搜共 12 条候选、10 条入窗）；同日 Arctic Shift `/api/posts/search` 与简单查询返回 HTTP 500 `Technical difficulties`，匿名排序新帖的 rss 返回 404/429，故本轮搜索与深读使用浏览器桥。Reddit 帖子/评论深读 5/5 成功，可见评论少于声明总数时标 `login_limited`。 |
+
+### U.2 免费隔离环境与真实运行结果
+
+- **隔离配置**：空 `AIR_CONFIG`（不读取本机 `config.toml` 中的付费/第三方凭据），清除 `OPENAI_API_KEY`、`TAVILY_API_KEY*`、`KEENABLE_API_KEY*`、`GROQ_API_KEY`、`SUPADATA_API_KEY`、`GITHUB_TOKEN` 等环境变量，设置 `AIR_KEENABLE_SEARCH=0`、`AIR_X_PUBLIC_SEARCH=0`；GitHub 走匿名 REST，X/Reddit 走已在运行的 Ego Lite 浏览器桥（登录态由持有会话的浏览器自己带上，未代登、未读 cookie、未调用任何计费工具）。
+- **原题**：`用内置全网实时数据工具（无需 API Key），帮我查一下最近 7 天 GitHub、X 和 Reddit 上开发者讨论最多的 AI 编程工作流痛点，给我一份简明洞察。`
+- **命令**：`air research "<原题>" --sources github,x,reddit --days 7 --depth deep --output-dir <run_dir> --json`，随后宿主写 `synthesis.json` 并运行 `air research --resume <run_dir> --synthesis <run_dir>/synthesis.json --json`。
+- **窗口**：固定运行开始时刻 T=`2026-12-31T12:22:44Z`，窗 `[2026-12-24T12:22:44Z, 2026-12-31T12:22:44Z]`（UTC，含两端）。
+- **预算**：80 次受控请求 / 600 秒上限；实际 39 次（verify 5、query 9、read 15、comment 10），耗时约 231 秒，剩余 41 次；无重试、无失败查询。桥内部页面自发流量对 Python 不可见，不记为 0。
+- **回执**：9 条查询（首轮 6 + 补搜 3，均由首轮证据触发并记录触发 ID、查询变化、新增独立与停止原因）；深读 15 条（GitHub 5、X 5、Reddit 5），其中 13 条入窗可核验（GitHub 3、X 5、Reddit 5）；旧帖新回复 1 条（`openai/codex#66645`，引用窗内人类回复）；编辑/机器人维护旧帖、机器人发帖、回复根不可证实的 X 回复均未计入；可核验评论 8 条证据（GitHub 2、X 1、Reddit 5）；跨平台转载/同帖多评论去重规则由离线用例覆盖。
+- **结果**：`完整通过`。入榜 4 个痛点（额度与用量限制不透明 4 个独立讨论串/3 平台；多智能体审查循环返工 2 个/2 平台；模型质量退化争议 2 个/2 平台；上下文膨胀或忽略指令 2 个/X 单平台并标注）；单一线索 1 条（Windows 沙箱句柄泄漏，GitHub 1 个讨论串）。候选中包含厂商推广帖与无关语音问题，已放未归类/不确定，不参与排名。
+- **边界**：GitHub 仅覆盖已核实且有公开 Issue 的三个官方仓库（Claude Code、Codex、Gemini CLI）；X 样本噪声较大且页面可见回复有限；Reddit 公开搜索只能取到社区返回的当周热门/最近帖，旧帖新回复由 GitHub `updated:>=` 补搜验证。深度模式仍有抽样偏差，不代表全网普遍性。

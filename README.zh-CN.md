@@ -53,6 +53,9 @@ air search "智能体记忆系统" --sources bilibili,weibo --top 8 --no-summary
 
 # 蒸链接或本地书（管线取料、分块、出模板，宿主模型成文；加 --insights 额外出给 AI 看的证据版）
 air distill ./某本书.epub --prepare --insights
+
+# 专题调研（拆题 → 首搜 → 证据触发补搜 → 深读正文与评论 → 引用校验 → 中文简报）
+air research "最近 7 天 GitHub、X 和 Reddit 上开发者讨论最多的 AI 编程工作流痛点" --sources github,x,reddit --days 7 --depth deep --output-dir runs/air-research --json
 ```
 
 产物落在 `runs/<run_id>/`：原文/分块、Markdown 产物以及带完整溯源字段的 `manifest.json`（搜索为 `search.md` + `search.json`）。
@@ -85,6 +88,7 @@ air distill ./某本书.epub --prepare --insights
 | 命令 | 干什么 |
 |---|---|
 | `air search <话题>` | 多平台发现 → 去重 → 排序 → 归纳（`--no-summary` 直接把清单交给宿主模型归纳）。写 `search.md` + `search.json` |
+| `air research <问题>` | 一句话多源调研：拆题路由 → 首搜 → 证据触发补搜 → 深读正文与评论 → 证据校验与可复算排名 → 中文简报。`--sources`、`--days`、`--depth quick\|standard\|deep`、`--output-dir`、`--json`；宿主归类后用 `--resume <run_dir> --synthesis <file>` 校验成稿，`--validate <run_dir>` 复算复核。写 `report.md`、`evidence.json`、`rounds/`、`coverage.json`、`budget.json`、`ranking.json`、`verification.json` |
 | `air distill <链接\|文件>` | 抓取/读取 → 蒸馏 → 归档。宿主模式加 `--prepare`（零模型配置）；不加则走独立 CLI 模式。仅在需要喂给 AI 深度分析时加 `--insights` 额外启动洞察蒸馏 |
 | `air login <平台>` | 一次性浏览器设置：给 A.I.R 一个专属 profile，或接管你已登录的浏览器 |
 | `air doctor` | 通道健康、凭据状态、熔断状态（注：`air cred` 钥匙串管理仅限 macOS，浏览器桥全平台通用） |
