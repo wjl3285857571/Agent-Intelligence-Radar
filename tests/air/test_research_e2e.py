@@ -676,3 +676,41 @@ def test_usage_and_expand_cli_record_host_payload_and_on_demand_source(tmp_path,
     lines = [ln for ln in (run_dir / "expansions.jsonl").read_text().splitlines() if ln.strip()]
     assert len(lines) == 1 and json.loads(lines[0])["evidence_id"] == first["evidence_id"]
     assert json.loads((run_dir / "usage.json").read_text())["retrieval"]["expansions"] == 1
+
+
+def test_a2_synthesis_request_points_to_digest_and_answer_matches_report(tmp_path, install_world):
+    install_world(build_full_world())
+    run_dir = tmp_path / "answerflow"
+    first = run_research(QUERY, sources=["github", "x", "reddit"], days=7, depth="deep",
+                         output_dir=str(run_dir), run_id="research-answerflow", now=NOW)
+    assert first["status"] == "needs_host_synthesis"
+    evidence = json.loads((run_dir / "evidence.json").read_text())
+    request = json.loads((run_dir / "synthesis_request.json").read_text())
+    digest = json.loads((run_dir / "digest.json").read_text())
+    assert digest["schema"] == "air.research.digest.v1"
+    assert all("digest" in entry for entry in request["evidence"])
+    assert all(entry["digest"]["mode"] in ("inline", "chunk_files") for entry in request["evidence"])
+    assert digest["totals"]["items"] == len(evidence["items"])
+    synthesis = _write_synthesis(run_dir, evidence, include_invalid=False)
+    (run_dir / "synthesis.json").write_text(json.dumps(synthesis, ensure_ascii=False), encoding="utf-8")
+    pending = run_research(resume=str(run_dir), synthesis_path=str(run_dir / "synthesis.json"))
+    pending_answer = (run_dir / "answer.md").read_text()
+    assert pending["status"] == "待复核" and "还没完成" in pending_answer
+    assert "详见调研报告" in pending_answer
+
+    review = make_review(synthesis, evidence, verdicts={(0, "x:9005"): "counterexample"})
+    (run_dir / "claim_review.json").write_text(json.dumps(review, ensure_ascii=False), encoding="utf-8")
+    final = run_research(resume=str(run_dir), claim_review_path=str(run_dir / "claim_review.json"))
+    assert final["status"] == "完整通过"
+    answer = (run_dir / "answer.md").read_text()
+    ranking = json.loads((run_dir / "ranking.json").read_text())
+    assert ranking["ranking"][0]["name"] in answer
+    assert str(ranking["ranking"][0]["independent_discussions"]) in answer
+    assert "详见调研报告" in answer and "完整通过" in answer
+    assert answer.strip() == final["answer"].strip()
+
+    repo_root = Path(__file__).resolve().parents[2]
+    proc = subprocess.run([sys.executable, "-B", "-m", "air", "research", "--answer", str(run_dir), "--json"],
+                          cwd=str(repo_root), capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["answer"].strip() == answer.strip()

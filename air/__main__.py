@@ -208,6 +208,8 @@ def build_parser():
                                  help="--expand 的上下文半径（字符）；缺省返回命中片段全文")
     research_parser.add_argument("--usage", metavar="RUN_DIR",
                                  help="查看某次运行的宿主输入体量、检索请求与可观测用量")
+    research_parser.add_argument("--answer", metavar="RUN_DIR",
+                                 help="输出某次运行已校验的自然语言答复（answer.md）")
     research_parser.add_argument("--background", default=None,
                                  help="可选的宿主上下文（如任务场景）；缺省时问题不锁定编程场景")
     research_parser.add_argument("--language", default=None, help="输出/来源语言偏好（用户明说要优先）")
@@ -376,6 +378,14 @@ def main():
                 from .research.runner import usage
                 payload = usage(args.usage)
                 print(redact_text(json.dumps(payload, ensure_ascii=False, indent=2)))
+                return
+            if args.answer:
+                from .research.runner import answer
+                payload = answer(args.answer)
+                if args.json:
+                    print(redact_text(json.dumps(payload, ensure_ascii=False, indent=2)))
+                else:
+                    print(redact_text(payload["answer"]))
                 return
             from .research import run_research
             sources = (None if args.sources in (None, "", "all")

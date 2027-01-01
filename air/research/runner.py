@@ -38,7 +38,8 @@ def _load_json(path, default=None):
 
 
 HOST_PAYLOAD_FILES = ("synthesis_request.json", "claim_review_request.json", "report.md",
-                      "answer.md", "synthesis.json", "claim_review.json", "expansions.jsonl")
+                      "answer.md", "synthesis.json", "claim_review.json", "expansions.jsonl",
+                      "digest.json")
 
 
 def _host_payload_usage(run_dir):
@@ -130,6 +131,36 @@ def usage(run_dir):
     if not (run_dir / "evidence.json").is_file() and not (run_dir / "manifest.json").is_file():
         raise ValueError(f"not a research run directory: {run_dir}")
     return _write_usage(run_dir)
+
+
+def answer(run_dir):
+    """A2: return the chat-ready answer for a run directory."""
+    run_dir = Path(run_dir)
+    path = run_dir / "answer.md"
+    if path.is_file():
+        return {"run_dir": str(run_dir), "answer_path": str(path),
+                "answer": path.read_text(encoding="utf-8")}
+    plan = _load_json(run_dir / "plan.json")
+    evidence_pack = _load_json(run_dir / "evidence.json")
+    synthesis = _load_json(run_dir / "synthesis.json")
+    if not plan or not evidence_pack or synthesis is None:
+        raise ValueError(f"run directory has no answer.md and cannot be recomputed: {run_dir}")
+    evidence_pack.setdefault("plan", plan)
+    claim_review = _load_json(run_dir / "claim_review.json")
+    validation = validate_synthesis(synthesis, evidence_pack, claim_review)
+    rounds = []
+    for name in ("round_1.json", "round_2.json"):
+        rnd = _load_json(run_dir / "rounds" / name)
+        if rnd is not None:
+            rounds.append(rnd)
+    acceptance = acceptance_status(evidence_pack, rounds, validation)
+    from .answer import compose_chat_answer
+    text = compose_chat_answer(query=plan.get("query_raw"), validation=validation,
+                               acceptance=acceptance, evidence_pack=evidence_pack,
+                               synthesis=synthesis, report_path=str(run_dir / "report.md"),
+                               answer_path=str(path))
+    path.write_text(text, encoding="utf-8")
+    return {"run_dir": str(run_dir), "answer_path": str(path), "answer": text}
 
 
 def _progress_printer(progress):
@@ -336,22 +367,33 @@ def _coverage_from_state(plan, registry, rounds, deep_results):
     return {"platforms": platforms, "totals": totals}
 
 
-def _compact_synthesis_request(plan, evidence_pack):
+def _compact_synthesis_request(plan, evidence_pack, run_dir=None):
+    from .digest import digest_evidence, digest_pointer
+    digest = digest_evidence(evidence_pack, run_dir) if run_dir is not None else {"items": {}}
     items = []
     for item in evidence_pack.get("items") or []:
-        items.append({
+        record = (digest.get("items") or {}).get(item["evidence_id"])
+        pointer = digest_pointer(record)
+        body = item.get("body") or ""
+        entry = {
             "evidence_id": item["evidence_id"], "platform": item["platform"],
             "url": item.get("url"), "title": item.get("title"),
             "created_at": item.get("created_at"), "basis": item.get("basis"),
             "cited_comments": item.get("cited_comments") or [],
             "engagement": item.get("engagement") or {},
             "comments_status": item.get("comments_status"),
-            "body": item.get("body") or "",
+            "digest": pointer,
             "comments": [{"comment_id": c.get("comment_id"), "author": c.get("author"),
                           "created_at": c.get("created_at"), "url": c.get("url"),
                           "content": c.get("content"), "is_bot": c.get("is_bot")}
                          for c in item.get("comments") or []],
-        })
+        }
+        if pointer.get("mode") == "chunk_files":
+            entry["body"] = ""
+            entry["body_chars"] = len(body)
+        else:
+            entry["body"] = body
+        items.append(entry)
     return {
         "schema": "air.research.synthesis.v2",
         "run_id": evidence_pack.get("run_id"),
@@ -438,6 +480,13 @@ def _validate_and_render(run_dir, synthesis_path=None, claim_review_path=None, p
                            plan=plan, evidence_pack=evidence_pack, rounds=rounds,
                            validation=validation, acceptance=acceptance, synthesis=synthesis)
     (run_dir / "report.md").write_text(report, encoding="utf-8")
+    from .answer import compose_chat_answer
+    chat_answer = compose_chat_answer(query=plan.get("query_raw"), validation=validation,
+                                      acceptance=acceptance, evidence_pack=evidence_pack,
+                                      synthesis=synthesis,
+                                      report_path=str(run_dir / "report.md"),
+                                      answer_path=str(run_dir / "answer.md"))
+    (run_dir / "answer.md").write_text(chat_answer, encoding="utf-8")
     _write_json(run_dir / "ranking.json", {
         "ranking": validation["ranking"], "single_clues": validation["single_clues"],
         "inferred_claims": validation["inferred_claims"],
@@ -471,6 +520,8 @@ def _validate_and_render(run_dir, synthesis_path=None, claim_review_path=None, p
             "verification_path": str(run_dir / "verification.json"),
             "claim_review_request_path": str(run_dir / "claim_review_request.json"),
             "claim_review_path": str(run_dir / "claim_review.json") if claim_review is not None else None,
+            "answer_path": str(run_dir / "answer.md"),
+            "answer": chat_answer,
             "pending_review": pending,
             "ranking": [{"rank": p["rank"], "name": p["name"],
                          "independent_discussions": p["independent_discussions"],
@@ -496,8 +547,8 @@ def _check_links(evidence_pack):
 def _artifact_paths(run_dir):
     names = ["manifest.json", "plan.json", "evidence.json", "coverage.json", "budget.json",
              "synthesis_request.json", "synthesis.json", "claim_review_request.json", "claim_review.json",
-             "ranking.json", "verification.json",
-             "report.md", "reproduce.md", "state.json", "rounds/round_1.json", "rounds/round_2.json"]
+             "ranking.json", "verification.json", "digest.json", "usage.json",
+             "report.md", "answer.md", "reproduce.md", "state.json", "rounds/round_1.json", "rounds/round_2.json"]
     return {name: str(run_dir / name) for name in names if (run_dir / name).is_file()}
 
 
@@ -674,7 +725,7 @@ def _retrieve(plan, run_dir, window, limits, *, existing_budget=None, progress=N
     _write_json(run_dir / "evidence.json", evidence_pack)
     _write_json(run_dir / "coverage.json", coverage)
     _write_json(run_dir / "budget.json", budget.snapshot())
-    _write_json(run_dir / "synthesis_request.json", _compact_synthesis_request(plan, evidence_pack))
+    _write_json(run_dir / "synthesis_request.json", _compact_synthesis_request(plan, evidence_pack, run_dir=run_dir))
     if commands is not None:
         (run_dir / "reproduce.md").write_text(
             _render_reproduce_md(run_dir, plan, rounds, window, commands), encoding="utf-8")

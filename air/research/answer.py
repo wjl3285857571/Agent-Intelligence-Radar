@@ -1,0 +1,133 @@
+"""A2: compose the chat-ready answer from the same validation as the report.
+
+``compose_chat_answer`` turns one ``validate_synthesis`` result into a short
+natural-language reply (conclusion, counts, evidence, scope and gaps, report
+entry).  It never recomputes votes or reads a different ranking: the caller
+passes the exact validation object that rendered ``report.md`` and
+``ranking.json``.
+"""
+
+PLATFORM_NAMES = {"github": "GitHub", "x": "X", "reddit": "Reddit", "douyin": "抖音",
+                  "hackernews": "Hacker News", "bilibili": "B站", "arxiv": "arXiv"}
+
+
+def _platform_label(platforms):
+    names = [PLATFORM_NAMES.get(str(p).lower(), str(p)) for p in platforms or [] if p]
+    return "、".join(names)
+
+
+def _short(text, limit=140):
+    value = " ".join(str(text or "").split())
+    if len(value) <= limit:
+        return value
+    return value[:limit - 1].rstrip("，,。.;； ") + "…"
+
+
+def _join_names(names, limit=4):
+    names = [n for n in names if n]
+    if len(names) <= limit:
+        return "、".join(names)
+    return "、".join(names[:limit]) + f" 等 {len(names)} 条"
+
+
+def compose_chat_answer(*, query, validation, acceptance, evidence_pack=None, synthesis=None,
+                        report_path="report.md", answer_path=None):
+    """Return a concise markdown answer grounded in the validated result."""
+    evidence_pack = evidence_pack or {}
+    plan = evidence_pack.get("plan") or {}
+    coverage = evidence_pack.get("coverage") or {}
+    research_type = plan.get("research_type") or "pain_points"
+    ranking = validation.get("ranking") or []
+    single_clues = validation.get("single_clues") or []
+    inferred = validation.get("inferred_claims") or []
+    insufficient = validation.get("insufficient_claims") or []
+    pending_claims = validation.get("pending_claims") or []
+    pending_review = bool(validation.get("pending_review"))
+    sources = [PLATFORM_NAMES.get(str(p).lower(), str(p)) for p in (plan.get("sources") or []) if p]
+    total = (coverage.get("totals") or {}).get("deep_read_in_window")
+    if total is None:
+        total = sum(1 for it in evidence_pack.get("items") or []
+                    if it.get("deep_read") and it.get("in_window"))
+    lines = []
+
+    if pending_review:
+        lines.append("这次调研的主张级独立复核还没完成、缺失或已过期，因此现在不能给出排名或结论。"
+                     "已保留证据和复核请求，可完成 `claim_review_request.json` 后重跑校验，再出文字答复。")
+        if pending_claims:
+            lines.append("待复核主张：" + _join_names([_short(c.get("name"), 40) for c in pending_claims]) + "。")
+    elif research_type in ("projects", "methods"):
+        lines.extend(_compose_project_or_method(plan, ranking, single_clues))
+    elif not ranking:
+        lines.append(f"在{('、'.join(sources) + ' ') if sources else ''}深读的 {total} 个窗内讨论串里，"
+                     "没有达到入榜门槛（至少 2 个独立讨论串且结论为直接证据）的主张；样本证据不足，不凑数。")
+        if single_clues:
+            lines.append("单一线索：" + _join_names([
+                f"{_short(c.get('name'), 36)}（{c.get('independent_discussions', 1)} 串）"
+                for c in single_clues]) + "，仅作线索，不进入主排行。")
+    else:
+        top = ranking[0]
+        top_names = [p.get("name") for p in ranking if p.get("independent_discussions") == top.get("independent_discussions")]
+        if len(top_names) > 1:
+            lines.append(f"在{('、'.join(sources) + ' ') if sources else ''}深读的 {total} 个窗内讨论串里，"
+                         f"提到最多的是 {_join_names([_short(n, 40) for n in top_names])}（并列 {top.get('independent_discussions')} 个独立讨论串）。")
+        else:
+            lines.append(f"在{('、'.join(sources) + ' ') if sources else ''}深读的 {total} 个窗内讨论串里，"
+                         f"**{_short(top.get('name'), 60)}**出现最多，有 {top.get('independent_discussions')} 个独立讨论串提到"
+                         f"（{_platform_label(top.get('platforms'))}）。")
+        for point in ranking[:4]:
+            if point is top:
+                continue
+            note = "，单平台" if point.get("single_source") else ""
+            lines.append(f"- {_short(point.get('name'), 60)}：{point.get('independent_discussions')} 个独立讨论串"
+                         f"（{_platform_label(point.get('platforms')) or '—'}{note}）")
+        if len(ranking) > 1 and ranking[0].get("independent_discussions") == ranking[1].get("independent_discussions"):
+            lines.append("头部几条的讨论串数相同或差距很小，只能说明本样本里都被提到，不足以分出高下。")
+        elif len(ranking) > 1 and top.get("independent_discussions") - ranking[1].get("independent_discussions") <= 1:
+            lines.append("第一名与后面的差距只有 1 个讨论串，样本内差距很小，不宜据此排序真实严重程度。")
+        if top.get("limitations"):
+            lines.append("需要注意：" + _short(top.get("limitations"), 180))
+        if top.get("evidence"):
+            first = top["evidence"][0]
+            eid = first.get("evidence_id")
+            ev = next((it for it in evidence_pack.get("items") or [] if it.get("evidence_id") == eid), None)
+            if ev and ev.get("url"):
+                lines.append(f"一条代表原文：{ev.get('url')}——「{_short(first.get('quote'), 90)}」")
+        if single_clues:
+            lines.append("其他只有单一线索、未入主排行的发现："
+                         + _join_names([_short(c.get("name"), 36) for c in single_clues]) + "。")
+        if inferred or insufficient:
+            lines.append(f"另有 {len(inferred)} 条推断、{len(insufficient)} 条证据不足的主张未计入主排行。")
+
+    gaps = acceptance.get("gaps") or []
+    if gaps:
+        lines.append("范围与缺口：" + "；".join(_short(g, 120) for g in gaps[:4]) + "。")
+    status = acceptance.get("status") or ""
+    if status:
+        lines.append(f"本次样本验收状态：**{status}**（只代表本次样本，不代表全网普遍情况）。")
+    report_line = f"详见调研报告：`{report_path}`"
+    if answer_path:
+        report_line += f"；本答复已存为 `{answer_path}`"
+    lines.append(report_line)
+    return "\n\n".join(lines) + "\n"
+
+
+def _compose_project_or_method(plan, ranking, single_clues):
+    lines = []
+    research_type = plan.get("research_type")
+    if ranking:
+        if research_type == "projects":
+            lines.append(f"本轮核实后推荐 {len(ranking)} 个项目/方案（都能指向仓库或实现依据，按机制与证据比较）：")
+        else:
+            lines.append(f"本轮核实后整理出 {len(ranking)} 条可照做的方法：")
+        for index, point in enumerate(ranking[:6], 1):
+            bits = [f"{index}. **{_short(point.get('name'), 60)}**"]
+            if point.get("summary"):
+                bits.append(_short(point.get("summary"), 140))
+            if point.get("url"):
+                bits.append(str(point["url"]))
+            lines.append(" ".join(bits))
+    else:
+        lines.append("本轮没有找到同时满足主题、实现依据与可追溯来源的条目；没有可靠结果时不硬凑推荐。")
+    if single_clues:
+        lines.append("待核实的单一线索：" + _join_names([_short(c.get("name"), 40) for c in single_clues]) + "。")
+    return lines

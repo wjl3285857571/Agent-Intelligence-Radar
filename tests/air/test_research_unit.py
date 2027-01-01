@@ -556,3 +556,37 @@ def test_a1_plan_only_and_replan_keep_revision_trail(tmp_path):
     assert revised["revisions"] == 1
     saved = json.loads((tmp_path / "plan" / "plan.json").read_text())
     assert saved["intent"]["scene"] == "coding" and len(saved["intent_revisions"]) == 1
+
+
+# ------------------------------------------------------------------ A2 digest
+
+def test_a2_digest_chunks_long_body_reuses_unchanged_and_counts_sentences(tmp_path):
+    from air.research.digest import digest_evidence, digest_pointer
+    long_body = "\n\n".join(f"Paragraph {i}. " + ("word " * 400) for i in range(30))
+    assert len(long_body) > 60000
+    pack = {"run_id": "digest-fixture", "items": [
+        {"evidence_id": "gh:a/b#1", "body": long_body},
+        {"evidence_id": "x:1", "body": "Short body. One sentence."},
+    ]}
+    first = digest_evidence(pack, tmp_path)
+    rec = first["items"]["gh:a/b#1"]
+    assert rec["inline"] is False and rec["chunks"] >= 2 and rec["reused"] is False
+    assert all((tmp_path / rel).is_file() for rel in rec["chunk_files"])
+    assert sum(rec["chunk_chars"]) == len(long_body)
+    assert first["items"]["x:1"]["inline"] is True
+    assert digest_pointer(rec)["mode"] == "chunk_files" and digest_pointer(first["items"]["x:1"])["mode"] == "inline"
+    mtimes = {rel: (tmp_path / rel).stat().st_mtime_ns for rel in rec["chunk_files"]}
+
+    second = digest_evidence(pack, tmp_path)
+    rec2 = second["items"]["gh:a/b#1"]
+    assert rec2["reused"] is True and rec2["new_sentences"] == 0
+    assert rec2["repeated_sentences"] == rec2["sentences"] > 0
+    assert {rel: (tmp_path / rel).stat().st_mtime_ns for rel in rec2["chunk_files"]} == mtimes
+
+    changed = {"run_id": "digest-fixture", "items": [
+        {"evidence_id": "gh:a/b#1", "body": long_body + "\n\nA brand new closing sentence."},
+        {"evidence_id": "x:1", "body": "Short body. One sentence."}]}
+    third = digest_evidence(changed, tmp_path)
+    rec3 = third["items"]["gh:a/b#1"]
+    assert rec3["reused"] is False and rec3["new_sentences"] >= 1
+    assert rec3["repeated_sentences"] >= rec3["sentences"] - rec3["new_sentences"]
