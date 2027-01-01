@@ -745,8 +745,10 @@ def test_novel_request_host_terms_enter_real_queries_but_not_hard_constraints(tm
     queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
     assert any("changedetection" in q.lower() for q in queries), queries
     expansion = result["coverage"]["query_expansion"]
-    assert expansion["mode"] == "host_background_terms"
-    assert "changedetection" in expansion["host_terms_used"]
+    assert expansion["mode"] == "host_public_terms"
+    assert expansion["host_terms_source"] == "explicit_public_marker"
+    assert expansion["host_terms_used"] == ["changedetection", "website watcher", "email alerts"]
+    assert expansion["private_background_excluded"] is True
     assert not any(term in result["coverage"]["hard_constraints"]
                    for term in expansion["host_terms_used"])
 
@@ -761,7 +763,186 @@ def test_no_host_keeps_original_phrase_and_records_missing_host_expansion(tmp_pa
     expansion = result["coverage"]["query_expansion"]
     assert expansion["mode"] == "original_phrase_only"
     assert expansion["untranslated_terms"] == plan["untranslated_terms"]
-    assert "宿主补词" in expansion["note"]
+    assert expansion["host_terms_used"] == []
+    assert "显式公开检索词" in expansion["note"]
+
+
+class PrivacyProbeBackend:
+    """No-network backend recording every outbound query/request argument."""
+
+    def __init__(self, *, rows_for_github=None, social_posts=None):
+        self.calls = []
+        self.rows_for_github = dict(rows_for_github or {})
+        self.social_posts = dict(social_posts or {})
+
+    def search_repos(self, query, limit=8):
+        self.calls.append(("search_repos", query))
+        for needle, rows in self.rows_for_github.items():
+            if needle in query:
+                return list(rows)
+        return []
+
+    def search_social(self, platform, query, limit=5):
+        self.calls.append(("search_social", platform, query))
+        return list(self.social_posts.get(platform, []))
+
+    def repo_details(self, full_name):
+        self.calls.append(("repo_details", full_name))
+        return {}
+
+    def repo_readme(self, full_name, branch="main"):
+        self.calls.append(("repo_readme", full_name))
+        return {"path": "README.md", "text": "", "url": f"https://github.com/{full_name}"}
+
+    def repo_tree(self, full_name, branch="main"):
+        self.calls.append(("repo_tree", full_name))
+        return ["README.md"]
+
+    def repo_releases(self, full_name, limit=3):
+        self.calls.append(("repo_releases", full_name))
+        return []
+
+    def owner_repos(self, owner, limit=8):
+        self.calls.append(("owner_repos", owner))
+        return []
+
+    def forks(self, full_name, limit=5):
+        self.calls.append(("forks", full_name))
+        return []
+
+
+def _all_outbound_text(backend):
+    return "\n".join(str(part) for call in backend.calls for part in call[1:])
+
+
+def test_ordinary_background_never_leaves_in_first_round_alias_or_relaxed_queries(tmp_path):
+    private_markers = ("demo-private-context-992", "sample-unrelated-note",
+                       "project-orchid-731", "私人日记", "客户名单")
+    social_post = [{"platform": "x", "url": "https://x.com/example/status/1",
+                    "title": "Try Zephyr for local batch tools", "text": "",
+                    "author": "example", "read_fields": ["title"]}]
+    cases = [
+        ("帮我在 GitHub 上找能批量去除照片背景、支持离线使用的开源项目", ["github", "x", "reddit", "douyin", "hackernews"]),
+        ("找菜谱和库存的开源项目", ["github", "x", "reddit"]),
+    ]
+    for index, (question, sources) in enumerate(cases):
+        backend = PrivacyProbeBackend(social_posts={"x": social_post})
+        plan = decompose(question, sources=sources, depth="standard",
+                         background="我的私人日记 demo-private-context-992，客户名单 project-orchid-731，"
+                                    "团队内部项目 sample-unrelated-note")
+        plan.update({"run_id": "privacy", "window": {"days": None,
+                     "start_utc": "1970-01-01T00:00:00Z", "end_utc": "2027-01-01T12:00:00Z",
+                     "open_ended": True},
+                     "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+        result = run_project_discovery(plan, backend, tmp_path / f"ordinary-{index}", now=NOW)
+        outbound = _all_outbound_text(backend)
+        assert any(c[0] == "search_repos" for c in backend.calls)
+        assert any(c[0] == "search_social" for c in backend.calls)
+        for marker in private_markers:
+            assert marker not in outbound, (question, marker, outbound)
+        expansion = result["coverage"]["query_expansion"]
+        assert expansion["host_terms_used"] == []
+        assert expansion["host_terms_source"] == "none"
+        assert expansion["private_background_excluded"] is True
+        assert result["coverage"]["outbound_query_guard"]["private_background_detected"] is True
+    # The second case emits an on-demand relaxed query after empty results.
+    relaxed_queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
+    assert any(q.startswith("菜谱 ") for q in relaxed_queries), relaxed_queries
+
+
+@pytest.mark.parametrize("background, expected", [
+    ("我住在杭州，团队内部项目 demo-private-context-992。\n"
+     "检索词：background removal, batch, offline\n私人备注 sample-unrelated-note",
+     ["background removal", "batch", "offline"]),
+    ("检索词：background removal, batch, offline。我的私人备注 demo-private-context-992",
+     ["background removal", "batch", "offline"]),
+    ("检索词：background removal, batch, 私人备注 sample-unrelated-note",
+     ["background removal", "batch"]),
+    ("query terms: background removal, batch, offline. My private note secret-foo",
+     ["background removal", "batch", "offline"]),
+    ("检索词：离线抠图, background removal", ["离线抠图", "background removal"]),
+])
+def test_marker_only_authorises_clean_public_terms_and_mixed_private_text_stays_local(
+        tmp_path, background, expected):
+    question = "帮我在 GitHub 上找能批量去除照片背景、支持离线使用的开源项目"
+    backend = PrivacyProbeBackend()
+    plan = decompose(question, sources=["github", "x", "reddit", "hackernews"], depth="standard",
+                     background=background)
+    plan.update({"run_id": "privacy-mixed", "window": {"days": None,
+                 "start_utc": "1970-01-01T00:00:00Z", "end_utc": "2027-01-01T12:00:00Z",
+                 "open_ended": True},
+                 "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+    result = run_project_discovery(plan, backend, tmp_path, now=NOW)
+    outbound = _all_outbound_text(backend)
+    expansion = result["coverage"]["query_expansion"]
+    assert expansion["host_terms_used"] == expected
+    for public_term in expected:
+        assert public_term in outbound.lower()
+    for private in ("demo-private-context-992", "sample-unrelated-note", "secret-foo",
+                    "私人备注", "私人日记", "杭州", "private note"):
+        assert private not in outbound, (private, outbound)
+
+
+def test_markerless_english_background_is_not_appended_even_for_untranslated_question(tmp_path):
+    backend = PrivacyProbeBackend()
+    plan = decompose("找能管理菜谱和库存的开源项目", sources=["github"], depth="standard",
+                     background="my team uses recipe-box-builder in Hangzhou")
+    plan.update({"run_id": "privacy-en", "window": {"days": None,
+                 "start_utc": "1970-01-01T00:00:00Z", "end_utc": "2027-01-01T12:00:00Z",
+                 "open_ended": True},
+                 "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+    result = run_project_discovery(plan, backend, tmp_path, now=NOW)
+    outbound = _all_outbound_text(backend)
+    assert "recipe-box-builder" not in outbound and "hangzhou" not in outbound.lower()
+    assert result["coverage"]["query_expansion"]["host_terms_used"] == []
+    queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
+    assert queries and any("菜谱" in q for q in queries)
+
+
+def test_background_never_enters_pain_point_round1_or_supplement_queries():
+    from air.research.plan import plan_supplement, round1_queries
+    window_start = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    plan = decompose("找能管理菜谱的开源项目", sources=["github", "x", "reddit"],
+                     background="我的私人日记 demo-private-context-992")
+    queries = round1_queries(plan, window_start, [])
+    supplement, _decisions = plan_supplement(plan, {}, queries, window_start, verified_repos=[])
+    blob = json.dumps([queries, supplement], ensure_ascii=False)
+    assert "demo-private-context-992" not in blob and "私人日记" not in blob
+    assert queries and any(q.get("query") for q in queries["github"])
+
+
+def test_resumed_project_plan_round_trip_and_replan_keep_background_local(tmp_path):
+    backend = PrivacyProbeBackend()
+    source_dir = tmp_path / "saved"
+    out = run_research(
+        "找能管理菜谱的开源项目", sources=["github"], output_dir=str(source_dir),
+        run_id="privacy-resume", background="我的私人日记 demo-private-context-992",
+        discovery_backend=backend, now=NOW)
+    assert out["status"] == "needs_host_synthesis"
+    # Resume/validate reads the persisted plan without issuing new searches.
+    calls_before = len(backend.calls)
+    resumed = run_research(resume=str(source_dir))
+    assert resumed["status"] == "needs_host_synthesis"
+    assert len(backend.calls) == calls_before
+    # Replanning with an updated background + explicit public terms still keeps
+    # ordinary private narrative out of outbound requests.
+    replanned = run_research(
+        replan=str(source_dir),
+        background="私人日记 demo-private-context-992\n检索词：recipe manager, pantry tracker")
+    assert replanned["status"] == "plan_revised"
+    persisted = json.loads((source_dir / "plan.json").read_text(encoding="utf-8"))
+    assert "private" not in persisted["query_raw"]
+    fresh_backend = PrivacyProbeBackend()
+    persisted.update({"run_id": "privacy-replanned", "window": {"days": None,
+                      "start_utc": "1970-01-01T00:00:00Z", "end_utc": "2027-01-01T12:00:00Z",
+                      "open_ended": True},
+                      "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+    result = run_project_discovery(persisted, fresh_backend, tmp_path / "replayed", now=NOW)
+    outbound = _all_outbound_text(fresh_backend)
+    assert "recipe manager" in outbound and "pantry tracker" in outbound
+    assert "demo-private-context-992" not in outbound and "私人日记" not in outbound
+    assert result["coverage"]["query_expansion"]["host_terms_used"] == [
+        "recipe manager", "pantry tracker"]
 
 
 def test_query_rewrites_different_domains_without_deployment_fallback(tmp_path):
