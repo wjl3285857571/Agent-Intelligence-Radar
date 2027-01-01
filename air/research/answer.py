@@ -56,7 +56,7 @@ def compose_chat_answer(*, query, validation, acceptance, evidence_pack=None, sy
         if pending_claims:
             lines.append("待复核主张：" + _join_names([_short(c.get("name"), 40) for c in pending_claims]) + "。")
     elif research_type in ("projects", "methods"):
-        lines.extend(_compose_project_or_method(plan, ranking, single_clues))
+        lines.extend(_compose_project_or_method(plan, validation, single_clues))
     elif not ranking:
         lines.append(f"在{('、'.join(sources) + ' ') if sources else ''}深读的 {total} 个窗内讨论串里，"
                      "没有达到入榜门槛（至少 2 个独立讨论串且结论为直接证据）的主张；样本证据不足，不凑数。")
@@ -111,23 +111,37 @@ def compose_chat_answer(*, query, validation, acceptance, evidence_pack=None, sy
     return "\n\n".join(lines) + "\n"
 
 
-def _compose_project_or_method(plan, ranking, single_clues):
-    lines = []
+def _compose_project_or_method(plan, validation, single_clues):
+    recommendations = validation.get("recommendations") or []
     research_type = plan.get("research_type")
-    if ranking:
+    lines = []
+    if recommendations:
         if research_type == "projects":
-            lines.append(f"本轮核实后推荐 {len(ranking)} 个项目/方案（都能指向仓库或实现依据，按机制与证据比较）：")
+            lines.append(f"本轮核实后推荐 {len(recommendations)} 个项目（都能指向仓库，并至少有一条来自 README/目录/发布说明的逐字实现依据；按机制和证据比较，不按星标排名）：")
         else:
-            lines.append(f"本轮核实后整理出 {len(ranking)} 条可照做的方法：")
-        for index, point in enumerate(ranking[:6], 1):
+            lines.append(f"本轮核实后整理出 {len(recommendations)} 条方法与指南（依据可追溯到原文；按证据与可复做程度整理）：")
+        for index, point in enumerate(recommendations[:6], 1):
             bits = [f"{index}. **{_short(point.get('name'), 60)}**"]
-            if point.get("summary"):
-                bits.append(_short(point.get("summary"), 140))
-            if point.get("url"):
-                bits.append(str(point["url"]))
+            if point.get("repo"):
+                bits.append(f"（`{point.get('repo')}`")
+                if point.get("url"):
+                    bits.append(f"：{point.get('url')}")
+                bits.append("）")
+            if point.get("mechanism"):
+                bits.append(_short(point.get("mechanism"), 150))
+            if point.get("limitations"):
+                bits.append("局限：" + _short(point.get("limitations"), 100))
+            if point.get("evidence"):
+                bits.append(f"依据 {len(point.get('evidence'))} 条")
             lines.append(" ".join(bits))
     else:
-        lines.append("本轮没有找到同时满足主题、实现依据与可追溯来源的条目；没有可靠结果时不硬凑推荐。")
-    if single_clues:
-        lines.append("待核实的单一线索：" + _join_names([_short(c.get("name"), 40) for c in single_clues]) + "。")
+        lines.append("本轮没有找到同时满足主题、实现/内容依据与可追溯来源的条目；没有可靠结果时不硬凑推荐。")
+    needs = validation.get("needs_verification") or []
+    if needs:
+        lines.append("待核实：" + _join_names([
+            f"{_short(n.get('repo') or n.get('name'), 40)}（{n.get('reason')}）" for n in needs]) + "。")
+    insufficient = validation.get("insufficient") or []
+    if insufficient:
+        lines.append("未推荐（证据不足或只有概念）：" + _join_names([
+            f"{_short(e.get('repo') or e.get('name'), 40)}（{e.get('reason')}）" for e in insufficient]) + "。")
     return lines

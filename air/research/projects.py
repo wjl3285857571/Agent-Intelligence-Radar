@@ -1,0 +1,1763 @@
+"""B1/B2/B3: multi-path project/method discovery with typed verification.
+
+Design goals
+------------
+* B1 start from concept/mechanism queries on GitHub repository search (not
+  only issues), read README / tree / releases for implementation evidence,
+  expand along owner repos, README links and substantively different forks,
+  dedupe visited nodes, stop cycles and prune off-topic branches.
+* B2 try social discovery (X, Reddit, Douyin; plus HN/arXiv when useful) in
+  the first round for project/practice research, rewrite queries into
+  community wording, extract repo links and aliases from posts, then verify
+  repos and implementation evidence.  Never run foreign code.
+* B3 keep a per-round coverage ledger and finish by coverage, not by a fixed
+  article count: necessary sources attempted, independent projects counted
+  once, reposts/cycles/substantive differences tracked, gaps classified.
+
+The live backend only uses free public endpoints or the already configured
+optional channels.  Every backend call is injectable so offline tests can
+simulate hidden-style samples deterministically.
+"""
+
+import hashlib
+import html
+import json
+import math
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ..errors import classify
+from .budget import BudgetExhausted, limits_for_depth
+from .review import normalize_quote_text
+
+
+DISCOVERY_LIMITS = {
+    "quick": {"max_requests": 12, "read_depth": 1, "expand_seeds": 1},
+    "standard": {"max_requests": 30, "read_depth": 2, "expand_seeds": 3},
+    "deep": {"max_requests": 60, "read_depth": 3, "expand_seeds": 5},
+}
+
+_CODE_EXTENSIONS = (
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".c", ".cc",
+    ".cpp", ".h", ".hpp", ".cs", ".rb", ".php", ".swift", ".sh", ".bash", ".ipynb",
+    ".lua", ".r", ".scala", ".vue", ".svelte", ".sql", ".yaml", ".yml", ".toml",
+)
+_DOC_EXTENSIONS = (".md", ".mdx", ".rst", ".txt", ".adoc")
+
+_ZH_TO_EN = {
+    "自我进化": ["self-evolving", "self-improving", "self-evolution", "self-improvement"],
+    "自我改进": ["self-improving", "self-improvement"],
+    "自我提升": ["self-improving", "self-improvement"],
+    "自我反思": ["self-reflection", "reflection"],
+    "自我修改": ["self-modifying", "self-modification"],
+    "智能体": ["agent", "agents"],
+    "代理": ["agent"],
+    "开源项目": ["open source"],
+    "开源": ["open source"],
+    "项目": ["project"],
+    "提示词": ["prompt", "prompts"],
+    "提示": ["prompt"],
+    "写作": ["writing"],
+    "文案": ["copywriting"],
+    "编程": ["coding"],
+    "教程": ["guide", "tutorial"],
+    "指南": ["guide"],
+    "最佳实践": ["best practices"],
+    "框架": ["framework"],
+    "记忆": ["memory"],
+    "反思": ["reflection"],
+    "复盘": ["retrospective", "reflection"],
+    "学习": ["learning"],
+    "失败": ["failure", "failed tasks"],
+    "工作流": ["workflow"],
+    "自动化": ["automation"],
+    "工具": ["tools"],
+    "阅读器": ["reader"],
+    "搜索引擎": ["search engine"],
+    "知识库": ["knowledge base"],
+    "本地": ["local"],
+    "部署": ["deployment"],
+    "插件": ["plugin"],
+    "数据库": ["database"],
+    "向量": ["vector"],
+    "检索": ["retrieval"],
+    "评测": ["evaluation", "benchmark"],
+    "多智能体": ["multi-agent"],
+    "多代理": ["multi-agent"],
+    "规划": ["planning"],
+    "推理": ["reasoning"],
+    "代码生成": ["code generation"],
+    "代码审查": ["code review"],
+    "测试": ["testing"],
+    "调试": ["debugging"],
+}
+
+_TERM_VARIANTS = {
+    "self-evolving": ("self-evolving", "self evolving", "self-evolve", "self evolve", "self-evolution",
+                      "self evolution", "evolve itself", "evolving itself", "自我进化"),
+    "self-improving": ("self-improving", "self improving", "self-improve", "self improvement",
+                       "improve itself", "improving itself", "自我改进", "自我提升"),
+    "self-evolution": ("self-evolution", "self evolution", "self-evolving", "evolution of agents"),
+    "self-improvement": ("self-improvement", "self improvement", "self-improving"),
+    "agent": ("agent", "agents", "智能体", "代理"),
+    "agents": ("agent", "agents", "智能体"),
+    "prompt": ("prompt", "prompts", "提示词", "提示"),
+    "prompts": ("prompt", "prompts", "提示词"),
+    "writing": ("writing", "write", "写作", "文案"),
+    "coding": ("coding", "code", "programming", "编程"),
+}
+
+_IMPLEMENTATION_HINTS = (
+    "reflect", "reflection", "memory", "learn", "learning", "feedback", "critique", "evolve",
+    "evolving", "evolution", "improve", "improvement", "experience", "trajectory", "optimize",
+    "optimizer", "update", "rewrite", "self_modify", "self-modify", "selfmodify", "agents",
+    "agent", "pipeline", "loop", "archive", "lessons", "skill", "skills", "knowledge",
+)
+_METHOD_HINTS = (
+    "prompt", "example", "examples", "template", "technique", "pattern", "step", "steps",
+    "guide", "tip", "tips", "best practice", "principle", "role", "context", "constraint",
+    "structure", "chain", "few-shot", "zero-shot", "clarify", "checklist", "avoid", "mistake",
+    "before", "after", "示例", "技巧", "方法", "步骤",
+)
+
+_SOCIAL_PLATFORMS = ("x", "reddit", "douyin", "hackernews", "arxiv")
+_GITHUB_URL_RE = re.compile(r"https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")
+_BACKTICK_REPO_RE = re.compile(r"`([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)`")
+_REPO_CLAUSE_RE = re.compile(r"(?:repo|repository|github)\s*[:：]?\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.IGNORECASE)
+_ALIAS_RES = (
+    re.compile(r"(?:called|named|try|project|tool|library|framework)\s+[\"“'「]?([A-Z][A-Za-z0-9_.-]{2,30})", re.IGNORECASE),
+    re.compile(r"(?:名为|叫做|叫|试试|项目|工具|框架)\s*[\"“'「]?([A-Za-z][A-Za-z0-9_.-]{2,30}|[\u4e00-\u9fff]{2,8})"),
+    re.compile(r"[「“\"']([A-Z][A-Za-z0-9_.-]{2,30})[」”\"']"),
+)
+
+
+# ------------------------------------------------------------------ terms/queries
+
+def _cjk_runs(text):
+    return re.findall(r"[\u4e00-\u9fff]+", str(text or ""))
+
+
+def derive_search_terms(plan):
+    """Return ordered bilingual English search terms derived from the plan."""
+    terms = []
+
+    def add(term):
+        term = str(term or "").strip().lower()
+        if term and term not in terms and term not in ("open source", "project", "github"):
+            terms.append(term)
+
+    for term in plan.get("topic_keywords") or []:
+        add(term)
+    for term in plan.get("core_terms") or []:
+        add(term)
+    cjk_text = " ".join(_cjk_runs(plan.get("topic_raw") or ""))
+    for zh in sorted(_ZH_TO_EN, key=len, reverse=True):
+        if zh in cjk_text:
+            for en in _ZH_TO_EN[zh]:
+                add(en)
+    # Stopword-ish english words that are not topical.
+    for junk in ("how", "better", "write", "writing", "best", "about", "find", "project"):
+        if junk in terms and len(terms) > 1:
+            terms.remove(junk)
+    return terms
+
+
+def _term_groups(terms):
+    groups = []
+    seen = set()
+    for term in terms:
+        variants = list(_TERM_VARIANTS.get(term, (term,)))
+        key = variants[0].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        groups.append({"term": term, "variants": [v.lower() for v in variants]})
+    return groups
+
+
+def _zh_terms(plan):
+    text = " ".join(_cjk_runs(plan.get("topic_raw") or ""))
+    found = []
+    for zh in sorted(_ZH_TO_EN, key=len, reverse=True):
+        if zh in text and zh not in found:
+            found.append(zh)
+    return found[:3]
+
+
+def _phrase_list(terms):
+    """Human-friendly phrases for social community queries."""
+    groups = _term_groups(terms)
+    if len(groups) >= 2:
+        return [f"{groups[1]['term']} {groups[0]['term']}",
+                f"{groups[0]['term']} {groups[2]['term']}" if len(groups) >= 3 else f"{groups[1]['term']} agents"]
+    return [groups[0]["term"]] if groups else []
+
+
+def build_discovery_queries(plan, *, depth="standard"):
+    """Derive per-platform discovery queries; no whole question is hardcoded."""
+    terms = derive_search_terms(plan)
+    zh = _zh_terms(plan)
+    phrases = _phrase_list(terms)
+    research_type = plan.get("research_type") or "projects"
+    queries = {}
+    gh = []
+    if research_type == "projects":
+        if len(terms) >= 2:
+            main = terms[0]
+            for modifier in terms[1:4]:
+                gh.append(f'"{modifier} {main}" in:name,description,readme')
+            gh.append(" ".join(terms[:3]) + " in:name,description,readme")
+        elif terms:
+            gh.append(f'"{terms[0]}" open source in:name,description,readme')
+            gh.append(f'{terms[0]} tool in:name,description,readme')
+        for z in zh[:1]:
+            gh.append(f'{z} in:name,description,readme')
+    else:
+        t = terms[0] if terms else "topic"
+        gh.append(f'"{t}" guide in:name,description,readme')
+        gh.append(f'{t} examples best practices in:name,description,readme')
+        gh.append(f'awesome {t} in:name,description,readme')
+    seq = []
+    for q in gh:
+        if q not in seq:
+            seq.append(q)
+    queries["github"] = [{"platform": "github", "query": q, "purpose": "repo_search" if research_type == "projects" else "guide_search",
+                          "lang": "zh" if _cjk_runs(q) else "en"} for q in seq[:4]]
+    phrases = phrases or [plan.get("topic_raw") or "topic"]
+    queries["x"] = [{"platform": "x", "query": q, "purpose": "social_discovery", "lang": "en"}
+                    for q in [f'"{phrases[0]}" open source', f'{phrases[0]} github']]
+    queries["reddit"] = [{"platform": "reddit", "query": q, "purpose": "social_discovery", "lang": "en"}
+                         for q in [f"{phrases[0]} open source", f"{phrases[0]} alternatives"]]
+    zh_query = (plan.get("topic_raw") or "").strip() or phrases[0]
+    queries["douyin"] = [{"platform": "douyin", "query": zh_query, "purpose": "social_discovery_zh", "lang": "zh"},
+                         {"platform": "douyin", "query": f"{zh_query} 教程", "purpose": "social_discovery_zh", "lang": "zh"}]
+    queries["hackernews"] = [{"platform": "hackernews", "query": phrases[0], "purpose": "community_discovery", "lang": "en"}]
+    queries["arxiv"] = [{"platform": "arxiv", "query": phrases[0], "purpose": "paper_discovery", "lang": "en"}]
+    return queries
+
+
+def target_platforms(plan):
+    """Which sources this run must attempt, honoring explicit user limits."""
+    intent = plan.get("intent") or {}
+    explicit = (intent.get("explicit") or {}).get("sources") or []
+    exclusions = [str(x).lower() for x in ((intent.get("explicit") or {}).get("exclusions") or [])]
+    research_type = plan.get("research_type") or "projects"
+    if explicit:
+        candidates = list(explicit)
+    elif research_type == "projects":
+        candidates = ["github", "x", "reddit", "douyin", "hackernews", "arxiv"]
+    elif research_type == "methods":
+        candidates = ["github", "x", "reddit", "hackernews"]
+    else:
+        candidates = ["github", "x", "reddit"]
+    filtered = []
+    for platform in candidates:
+        if any(ex and (ex in platform or platform in ex) for ex in exclusions):
+            continue
+        if platform not in filtered:
+            filtered.append(platform)
+    return filtered
+
+
+# ------------------------------------------------------------------ live backend
+
+class LiveProjectBackend:
+    """Free public endpoints: GitHub anonymous REST/raw + existing AIR discovery channels."""
+
+    def __init__(self, run_dir, *, timeout=20.0, github_headers=None):
+        self.run_dir = Path(run_dir)
+        self.timeout = float(timeout)
+        self.cache_path = self.run_dir / "raw_cache.json"
+        self._cache = {}
+        if self.cache_path.is_file():
+            try:
+                loaded = json.loads(self.cache_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    self._cache = loaded
+            except (OSError, ValueError):
+                self._cache = {}
+        self._github_headers = github_headers or {
+            "Accept": "application/vnd.github+json", "User-Agent": "AIR-research/1.0"}
+
+    def _save(self):
+        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        self.cache_path.write_text(json.dumps(self._cache, ensure_ascii=False), encoding="utf-8")
+
+    def _get(self, url, *, headers=None, timeout=None):
+        if url in self._cache:
+            cached = self._cache[url]
+            if isinstance(cached, dict) and cached.get("__error__"):
+                raise RuntimeError(cached["__error__"])
+            return cached
+        request = urllib.request.Request(url, headers=headers or self._github_headers)
+        try:
+            with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
+                raw = response.read()
+                text = raw.decode("utf-8", errors="replace")
+                if "application/json" in (response.headers.get("Content-Type") or ""):
+                    value = json.loads(text)
+                else:
+                    value = text
+                self._cache[url] = value
+                self._save()
+                return value
+        except urllib.error.HTTPError as exc:
+            body = ""
+            try:
+                body = exc.read().decode("utf-8", errors="replace")[:300]
+            except Exception:
+                pass
+            if exc.code == 404:
+                raise FileNotFoundError(f"HTTP 404: {url}") from exc
+            if exc.code in (403, 429):
+                raise RuntimeError(f"RATE_LIMITED: HTTP {exc.code} for {url} {body}") from exc
+            raise RuntimeError(f"UPSTREAM_BROKEN: HTTP {exc.code} for {url}") from exc
+        except Exception as exc:
+            raise RuntimeError(f"UPSTREAM_BROKEN: {type(exc).__name__}: {exc}") from exc
+
+    # -- GitHub
+    def search_repos(self, query, limit=8):
+        url = "https://api.github.com/search/repositories?" + urllib.parse.urlencode(
+            {"q": query, "per_page": int(limit)})
+        payload = self._get(url)
+        rows = []
+        for row in payload.get("items") or []:
+            owner = (row.get("owner") or {}).get("login") or str(row.get("full_name") or "").split("/")[0]
+            rows.append({
+                "full_name": row.get("full_name"), "url": row.get("html_url") or f"https://github.com/{row.get('full_name')}",
+                "description": row.get("description") or "", "stars": row.get("stargazers_count"),
+                "forks": row.get("forks_count"), "open_issues": row.get("open_issues_count"),
+                "pushed_at": row.get("pushed_at"), "created_at": row.get("created_at"),
+                "updated_at": row.get("updated_at"), "language": row.get("language"),
+                "topics": row.get("topics") or [], "archived": bool(row.get("archived")),
+                "owner": owner, "default_branch": row.get("default_branch") or "main",
+                "fork": bool(row.get("fork")), "license": (row.get("license") or {}).get("spdx_id"),
+            })
+        return rows
+
+    def repo_details(self, full_name):
+        payload = self._get(f"https://api.github.com/repos/{full_name}")
+        owner = (payload.get("owner") or {}).get("login") or full_name.split("/")[0]
+        return {
+            "full_name": payload.get("full_name") or full_name, "url": payload.get("html_url"),
+            "description": payload.get("description") or "", "stars": payload.get("stargazers_count"),
+            "forks": payload.get("forks_count"), "pushed_at": payload.get("pushed_at"),
+            "archived": bool(payload.get("archived")), "topics": payload.get("topics") or [],
+            "owner": owner, "default_branch": payload.get("default_branch") or "main",
+            "license": (payload.get("license") or {}).get("spdx_id"),
+        }
+
+    def repo_readme(self, full_name, branch="main"):
+        names = ("README.md", "README.MD", "readme.md", "README.rst", "README", "README_zh.md", "README.zh-CN.md")
+        for name in names:
+            url = f"https://raw.githubusercontent.com/{full_name}/{branch}/{name}"
+            try:
+                text = self._get(url, headers={"User-Agent": "AIR-research/1.0"})
+            except FileNotFoundError:
+                continue
+            except RuntimeError as exc:
+                if "404" in str(exc):
+                    continue
+                raise
+            if isinstance(text, str):
+                return {"path": name, "text": text, "url": f"https://github.com/{full_name}/blob/{branch}/{name}"}
+        return {"path": None, "text": "", "url": f"https://github.com/{full_name}"}
+
+    def repo_tree(self, full_name, branch="main"):
+        url = f"https://api.github.com/repos/{full_name}/git/trees/{branch}?recursive=1"
+        payload = self._get(url)
+        return [str(entry.get("path")) for entry in payload.get("tree") or [] if entry.get("type") == "blob"]
+
+    def repo_releases(self, full_name, limit=3):
+        url = f"https://api.github.com/repos/{full_name}/releases?" + urllib.parse.urlencode({"per_page": int(limit)})
+        payload = self._get(url)
+        out = []
+        for row in payload if isinstance(payload, list) else []:
+            out.append({"tag": row.get("tag_name") or "", "name": row.get("name") or "",
+                        "body": row.get("body") or "", "published_at": row.get("published_at"),
+                        "url": row.get("html_url") or ""})
+        return out
+
+    def owner_repos(self, owner, limit=8):
+        url = f"https://api.github.com/users/{owner}/repos?" + urllib.parse.urlencode(
+            {"per_page": int(limit), "sort": "pushed"})
+        payload = self._get(url)
+        rows = []
+        for row in payload if isinstance(payload, list) else []:
+            rows.append({
+                "full_name": row.get("full_name"), "url": row.get("html_url"),
+                "description": row.get("description") or "", "stars": row.get("stargazers_count"),
+                "forks": row.get("forks_count"), "pushed_at": row.get("pushed_at"),
+                "topics": row.get("topics") or [], "archived": bool(row.get("archived")),
+                "owner": (row.get("owner") or {}).get("login") or owner,
+                "default_branch": row.get("default_branch") or "main", "fork": bool(row.get("fork")),
+            })
+        return rows
+
+    def forks(self, full_name, limit=5):
+        url = f"https://api.github.com/repos/{full_name}/forks?" + urllib.parse.urlencode(
+            {"per_page": int(limit), "sort": "newest"})
+        payload = self._get(url)
+        rows = []
+        for row in payload if isinstance(payload, list) else []:
+            rows.append({
+                "full_name": row.get("full_name"), "url": row.get("html_url"),
+                "description": row.get("description") or "", "stars": row.get("stargazers_count"),
+                "pushed_at": row.get("pushed_at"), "topics": row.get("topics") or [],
+                "archived": bool(row.get("archived")), "owner": (row.get("owner") or {}).get("login") or "",
+                "default_branch": row.get("default_branch") or "main", "fork": True,
+            })
+        return rows
+
+    # -- social / supporting channels (existing AIR discovery)
+    def search_social(self, platform, query, limit=5):
+        if platform == "x":
+            from ..discover.x_public import search_x_public
+            rows, diagnostics = search_x_public(query, limit=limit)
+            return [{"platform": "x", "url": r.get("url") or r.get("tweet_url") or "",
+                     "title": r.get("title") or "", "text": r.get("text") or r.get("title") or "",
+                     "author": r.get("author") or r.get("handle") or "", "created_at": r.get("created_at"),
+                     "read_fields": ["title", "text"] if r.get("text") else ["title"],
+                     "diagnostics": diagnostics} for r in rows]
+        if platform in ("reddit", "douyin"):
+            from ..discover.account_search import discover_account_search
+            extra = {"sort": "relevance", "time_range": "all"} if platform == "reddit" else None
+            candidates, _dropped, channel = discover_account_search(
+                platform, query, limit=limit, extra_params=extra)
+            return [{"platform": platform, "url": c.url, "title": c.title, "text": "",
+                     "author": c.author, "created_at": c.published_at,
+                     "metrics": c.metrics or {}, "channel": channel, "read_fields": ["title"]}
+                    for c in candidates]
+        if platform == "hackernews":
+            from ..discover.hackernews import search_hackernews
+            candidates, _dropped, channel = search_hackernews(query, limit=limit)
+            return [{"platform": "hackernews", "url": c.url, "title": c.title,
+                     "text": c.metrics.get("story_text", "") if isinstance(c.metrics, dict) else "",
+                     "author": c.author, "created_at": c.published_at, "metrics": c.metrics or {},
+                     "channel": channel, "read_fields": ["title"]} for c in candidates]
+        if platform == "arxiv":
+            from ..discover.arxiv import search_arxiv
+            candidates, _dropped, channel = search_arxiv(query, limit=limit)
+            return [{"platform": "arxiv", "url": c.url, "title": c.title, "text": "",
+                     "author": c.author, "created_at": c.published_at, "metrics": c.metrics or {},
+                     "channel": channel, "read_fields": ["title"]} for c in candidates]
+        raise ValueError(f"unsupported discovery platform: {platform}")
+
+
+# ------------------------------------------------------------------ helpers
+
+def _now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _classify_error(exc):
+    if isinstance(exc, BudgetExhausted):
+        return "BUDGET_EXHAUSTED", str(exc)
+    if isinstance(exc, FileNotFoundError):
+        return "EMPTY_RESULT", str(exc)
+    text = str(exc)
+    for tag in ("RATE_LIMITED", "NEED_CONFIG", "NEED_CREDENTIAL", "PLATFORM_BLOCKED",
+                "EMPTY_RESULT", "INPUT_ERROR", "UPSTREAM_BROKEN", "BUDGET_EXHAUSTED"):
+        if tag in text:
+            return tag, text[:300]
+    try:
+        classified = classify(exc)
+        return str(getattr(classified.error_class, "value", classified.error_class)), str(classified.detail)[:300]
+    except Exception:
+        return "UPSTREAM_BROKEN", f"{type(exc).__name__}: {text}"[:300]
+
+
+def _gap_kind(error_class):
+    if error_class == "EMPTY_RESULT":
+        return "no_results"
+    if error_class in ("RATE_LIMITED", "BUDGET_EXHAUSTED"):
+        return "limit_interrupted"
+    if error_class in ("NEED_CONFIG", "NEED_CREDENTIAL", "PLATFORM_BLOCKED"):
+        return "source_unavailable"
+    return "source_unavailable"
+
+
+def _canonical_repo(value):
+    text = str(value or "").strip().strip("/")
+    match = re.match(r"^(?:https?://github\.com/)?([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/#?].*)?$", text)
+    if not match:
+        return None
+    owner, name = match.group(1), match.group(2)
+    if owner.lower() in ("search", "topics", "orgs", "users", "login", "marketplace", "sponsors", "apps"):
+        return None
+    return f"{owner}/{name}".lower()
+
+
+def _display_repo(key):
+    parts = key.split("/", 1)
+    return "/".join(parts)
+
+
+def _extract_repo_refs(text):
+    refs = []
+    for regex in (_GITHUB_URL_RE, _BACKTICK_REPO_RE, _REPO_CLAUSE_RE):
+        for match in regex.finditer(str(text or "")):
+            raw = (f"{match.group(1)}/{match.group(2)}" if regex.groups >= 2
+                   else match.group(1))
+            key = _canonical_repo(raw)
+            if key and key not in refs:
+                refs.append(key)
+    return refs
+
+
+def _extract_aliases(text, explicit=None):
+    aliases = []
+    for item in explicit or []:
+        value = str(item or "").strip()
+        if value and value.lower() not in [a.lower() for a in aliases]:
+            aliases.append(value)
+    for regex in _ALIAS_RES:
+        for match in regex.finditer(str(text or "")):
+            value = match.group(1).strip()
+            if value.lower() in ("the", "this", "that", "and", "for", "with", "open", "source", "github"):
+                continue
+            if value.lower() not in [a.lower() for a in aliases]:
+                aliases.append(value)
+    return aliases[:4]
+
+
+def _match_terms(text, groups):
+    lowered = str(text or "").lower()
+    hits = []
+    for group in groups:
+        if any(variant in lowered for variant in group["variants"]):
+            hits.append(group["term"])
+    return hits
+
+
+def _sentence_with(text, variants, limit=240):
+    for sentence in re.split(r"(?<=[。！？!?\n])|(?<=\.)\s+", str(text or "")):
+        low = sentence.lower()
+        if any(v in low for v in variants):
+            cleaned = " ".join(sentence.split())
+            if len(cleaned) <= limit:
+                return cleaned
+            return cleaned[:limit - 1] + "…"
+    return ""
+
+
+def _code_files(tree):
+    out = []
+    for path in tree or []:
+        low = str(path).lower()
+        if any(low.endswith(ext) for ext in _CODE_EXTENSIONS) and "__pycache__" not in low:
+            out.append(str(path))
+    return out
+
+
+def _method_signals(text):
+    low = str(text or "").lower()
+    signals = {}
+    for hint in _METHOD_HINTS:
+        count = low.count(hint)
+        if count:
+            signals[hint] = count
+    return signals
+
+
+def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_ambiguous=False,
+                        method_focus=None):
+    """Score one candidate from stored readme/tree/release/social evidence."""
+    name = candidate.get("full_name") or ""
+    desc = candidate.get("description") or ""
+    topics = " ".join(candidate.get("topics") or [])
+    readme = candidate.get("readme") or ""
+    tree = candidate.get("tree")
+    releases_text = candidate.get("releases_text") or ""
+    social = candidate.get("social_posts") or []
+    combined_meta = f"{name} {desc} {topics}"
+    name_hits = _match_terms(combined_meta, groups)
+    readme_hits = _match_terms(readme, groups)
+    tree_hits = _match_terms("\n".join(tree or []), groups)
+    release_hits = _match_terms(releases_text, groups)
+    social_hits = []
+    for post in social:
+        if _match_terms(f"{post.get('title', '')} {post.get('text', '')}", groups):
+            social_hits.append(post.get("evidence_id"))
+    code = _code_files(tree)
+    tree_known = tree is not None
+    doc_only = bool(tree_known and tree and not code) or (tree_known and not tree and not readme)
+
+    if research_type == "methods":
+        signals = _method_signals(readme)
+        signal_total = sum(signals.values())
+        example_hits = sum(v for k, v in signals.items() if k in ("example", "examples", "before", "after",
+                                                                   "template", "step", "steps", "示例"))
+        boundary_hits = sum(v for k, v in signals.items() if k in ("avoid", "mistake", "constraint",
+                                                                    "checklist", "principle"))
+        relevance = (0.25 * bool(name_hits) + 0.4 * min(1.0, len(readme_hits) / 2)
+                     + 0.15 * min(1.0, len(social_hits)) + 0.2 * min(1.0, signal_total / 6))
+        if not name_hits and not readme_hits and not social_hits:
+            relevance = 0.0
+        implementation_strength = min(1.0, (len(readme_hits) + min(3, example_hits)) / 4)
+        has_content = bool(len(readme_hits) >= 1 and signal_total >= 2 and len(readme) >= 400)
+        status = "recommended"
+        reason = "verified_guide_evidence"
+        if relevance < 0.25:
+            status, reason = "off_topic", "low_relevance"
+        elif not tree_known and not readme:
+            status, reason = "needs_verification", "content_unavailable"
+        elif not has_content:
+            status, reason = "insufficient_content", "guide_without_concrete_methods_or_examples"
+        eval_signals = {"method_signals": signals, "example_hits": example_hits,
+                        "boundary_hits": boundary_hits, "readme_chars": len(readme)}
+    else:
+        impl_tree_hits = []
+        hint_low = list(_IMPLEMENTATION_HINTS) + [v for g in groups for v in g["variants"]]
+        for path in tree or []:
+            low = str(path).lower()
+            if any(h in low for h in hint_low):
+                impl_tree_hits.append(str(path))
+        relevance = (0.30 * bool(name_hits) + 0.35 * min(1.0, len(readme_hits) / 2)
+                     + 0.15 * min(1.0, len(social_hits)) + 0.10 * bool(tree_hits or impl_tree_hits)
+                     + 0.10 * min(1.0, len(release_hits)))
+        if not name_hits and not readme_hits and not social_hits:
+            relevance = 0.0
+        implementation_strength = min(1.0, (0.5 * bool(readme_hits) + 0.25 * bool(impl_tree_hits or tree_hits)
+                                            + 0.25 * bool(code)))
+        has_implementation = bool((readme_hits and code) or impl_tree_hits or tree_hits or release_hits)
+        status, reason = "recommended", "verified_repo_and_implementation"
+        if relevance < 0.25:
+            status, reason = "off_topic", "low_relevance"
+        elif not tree_known:
+            status, reason = "needs_verification", "implementation_tree_unavailable"
+        elif doc_only:
+            status, reason = "concept_only", "no_code_files_in_repo"
+        elif not has_implementation:
+            status, reason = "concept_only", "name_or_desc_only_without_implementation"
+        elif aliases_ambiguous:
+            status, reason = "needs_verification", "alias_ambiguous"
+        elif candidate.get("archived"):
+            status, reason = "reference_only", "archived_repo"
+        eval_signals = {"implementation_tree_hits": impl_tree_hits[:8], "code_file_count": len(code),
+                        "readme_chars": len(readme), "readme_hits": readme_hits,
+                        "tree_hits": tree_hits, "release_hits": release_hits}
+
+    pushed_at = candidate.get("pushed_at")
+    maintenance = 0.5
+    if pushed_at:
+        try:
+            stamp = datetime.fromisoformat(str(pushed_at).replace("Z", "+00:00"))
+            age_days = (datetime.fromisoformat(now_iso.replace("Z", "+00:00")) - stamp).days
+            maintenance = 1.0 if age_days <= 180 else (0.7 if age_days <= 365 else 0.3)
+        except ValueError:
+            maintenance = 0.5
+    if candidate.get("archived"):
+        maintenance = 0.0
+    stars = candidate.get("stars")
+    stars_aux = 0.0
+    if isinstance(stars, (int, float)) and stars > 0:
+        stars_aux = min(1.0, math.log10(1 + stars) / 5.0)
+    completeness = min(1.0, (len(readme) / 4000.0)) * 0.6 + min(1.0, len(code) / 10.0) * 0.4
+    score = 0.5 * relevance + 0.25 * implementation_strength + 0.1 * completeness + 0.1 * maintenance + 0.05 * stars_aux
+    if candidate.get("archived"):
+        score -= 0.08
+    score = round(max(0.0, min(1.0, score)), 4)
+
+    evidence_quotes = []
+    for group in groups:
+        quote = _sentence_with(readme, group["variants"])
+        if quote and quote not in [q["quote"] for q in evidence_quotes]:
+            evidence_quotes.append({"quote": quote, "matched_term": group["term"], "source": "readme"})
+    if research_type == "methods":
+        for hint in ("example", "examples", "before", "after", "step", "steps"):
+            quote = _sentence_with(readme, (hint,))
+            if quote and quote not in [q["quote"] for q in evidence_quotes]:
+                evidence_quotes.append({"quote": quote, "matched_term": hint, "source": "readme"})
+                if len(evidence_quotes) >= 5:
+                    break
+    impl_paths = eval_signals.get("implementation_tree_hits") or (tree_hits and []) or []
+    return {
+        "repo": name, "url": candidate.get("url") or f"https://github.com/{name}",
+        "description": desc, "stars": stars, "forks": candidate.get("forks"),
+        "pushed_at": pushed_at, "archived": bool(candidate.get("archived")),
+        "license": candidate.get("license"), "language": candidate.get("language"),
+        "topics": candidate.get("topics") or [],
+        "discovered_via": candidate.get("discovered_via") or [],
+        "status": status, "reason": reason, "score": score,
+        "relevance": round(relevance, 4), "implementation_strength": round(implementation_strength, 4),
+        "maintenance": maintenance, "completeness": round(completeness, 4), "stars_aux": round(stars_aux, 4),
+        "evidence_quotes": evidence_quotes, "implementation_paths": impl_paths[:6],
+        "code_file_count": len(code), "readme_chars": len(readme),
+        "social_evidence_ids": social_hits, "evaluation_signals": eval_signals,
+    }
+
+
+# ------------------------------------------------------------------ engine
+
+class _Budget:
+    def __init__(self, total, deadline_s=600.0):
+        self.total = int(total)
+        self.started = time.monotonic()
+        self.deadline_s = float(deadline_s)
+        self.ledger = []
+
+    @property
+    def used(self):
+        return len(self.ledger)
+
+    def exhausted(self):
+        return self.used >= self.total or (time.monotonic() - self.started) > self.deadline_s
+
+    def charge(self, kind, platform, label):
+        if self.exhausted():
+            raise BudgetExhausted("discovery_budget", f"{self.used}/{self.total}")
+        entry = {"seq": len(self.ledger) + 1, "kind": kind, "platform": platform,
+                 "label": label, "at": _now_iso()}
+        self.ledger.append(entry)
+        return entry
+
+    def by_platform(self):
+        out = {}
+        for row in self.ledger:
+            out[row["platform"]] = out.get(row["platform"], 0) + 1
+        return out
+
+    def by_kind(self):
+        out = {}
+        for row in self.ledger:
+            out[row["kind"]] = out.get(row["kind"], 0) + 1
+        return out
+
+
+def _item(eid, kind, platform, url, title, body, **extra):
+    record = {"evidence_id": eid, "kind": kind, "platform": platform, "url": url,
+              "title": title, "body": body, "created_at": None, "updated_at": None,
+              "meta": {}, "discovered_via": []}
+    record.update(extra)
+    return record
+
+
+def _evidence_id_for_social(platform, post):
+    basis = str(post.get("url") or post.get("title") or post.get("text") or "")
+    digest = hashlib.sha1(basis.encode("utf-8")).hexdigest()[:12]
+    return f"social:{platform}:{digest}"
+
+
+def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests=None, now=None):
+    """Run B1/B2/B3 discovery; return evidence_pack + evaluation + coverage."""
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    emit = progress or (lambda message: None)
+    depth = plan.get("depth") or "standard"
+    cfg = DISCOVERY_LIMITS.get(depth, DISCOVERY_LIMITS["standard"])
+    max_total = int(max_requests or cfg["max_requests"])
+    try:
+        max_total = min(max_total, int((plan.get("limits") or {}).get("max_total_requests") or max_total))
+    except (TypeError, ValueError):
+        pass
+    budget = _Budget(max_total, deadline_s=float((plan.get("limits") or {}).get("deadline_seconds") or 600.0))
+    now_dt = now or datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    now_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    research_type = plan.get("research_type") or "projects"
+    terms = derive_search_terms(plan)
+    groups = _term_groups(terms)
+    queries_by_platform = build_discovery_queries(plan, depth=depth)
+    platforms = target_platforms(plan)
+
+    items = []
+    by_eid = {}
+    candidates = {}
+    visits = {"repo": set(), "owner": set(), "social": set(), "query": set()}
+    alias_leads = []
+    attempts = []
+    social_posts = []
+    repost_count = 0
+    cycle_stops = 0
+    pruned = []
+
+    def add_item(record):
+        if record["evidence_id"] in by_eid:
+            return by_eid[record["evidence_id"]]
+        by_eid[record["evidence_id"]] = record
+        items.append(record)
+        return record
+
+    def add_via(candidate, via):
+        if via not in candidate["discovered_via"]:
+            candidate["discovered_via"].append(via)
+
+    def add_candidate(full_name, row, via, limit_depth=True):
+        key = _canonical_repo(full_name)
+        if not key:
+            return None, False
+        if key in candidates:
+            add_via(candidates[key], via)
+            return candidates[key], False
+        display = row.get("full_name") or full_name
+        candidates[key] = {
+            "repo_key": key, "full_name": display, "url": row.get("url") or f"https://github.com/{display}",
+            "description": row.get("description") or "", "stars": row.get("stars"),
+            "forks": row.get("forks"), "pushed_at": row.get("pushed_at"),
+            "topics": row.get("topics") or [], "archived": bool(row.get("archived")),
+            "owner": row.get("owner") or display.split("/")[0],
+            "default_branch": row.get("default_branch") or "main",
+            "language": row.get("language"), "license": row.get("license"),
+            "discovered_via": [via], "readme": "", "readme_url": "", "readme_path": None,
+            "tree": None, "releases": [], "releases_text": "", "social_posts": [],
+            "enrich_attempted": False, "tree_error": None, "alias_ambiguous": False,
+            "discovery_depth": via.get("depth", 0),
+        }
+        return candidates[key], True
+
+    # ---------------- round 1: interleaved across platforms (fairness) -------------
+    max_queries = max([len(v) for v in queries_by_platform.values()] or [0])
+    round1_attempts = []
+    new_repos_round1 = []
+    for qi in range(max_queries):
+        for platform in platforms:
+            qlist = queries_by_platform.get(platform) or []
+            if qi >= len(qlist):
+                continue
+            q = qlist[qi]
+            attempt = {"round": 1, "platform": platform, "query": q["query"], "purpose": q.get("purpose"),
+                       "status": "skipped", "error_class": None, "detail": None, "results": 0,
+                       "new_repos": [], "new_independent_projects": 0}
+            key = (platform, q["query"])
+            if key in visits["query"]:
+                attempt["status"] = "duplicate_query_skipped"
+                attempts.append(attempt); round1_attempts.append(attempt)
+                continue
+            visits["query"].add(key)
+            try:
+                budget.charge("query", platform, f"{platform}:{q['query']}")
+                if platform == "github":
+                    rows = backend.search_repos(q["query"], limit=8)
+                    attempt["results"] = len(rows)
+                    for row in rows:
+                        via = {"type": "search", "platform": "github", "query": q["query"], "depth": 0,
+                               "reason": "GitHub 仓库检索命中"}
+                        cand, is_new = add_candidate(row.get("full_name"), row, via)
+                        if cand and is_new:
+                            attempt["new_repos"].append(cand["repo_key"])
+                    attempt["status"] = "ok" if rows else "empty"
+                else:
+                    posts = backend.search_social(platform, q["query"], limit=5)
+                    attempt["results"] = len(posts)
+                    for post in posts:
+                        url = str(post.get("url") or "")
+                        canonical = url or f"{platform}:{post.get('title')}"
+                        if canonical in visits["social"]:
+                            repost_count += 1
+                            continue
+                        visits["social"].add(canonical)
+                        eid = _evidence_id_for_social(platform, post)
+                        record = _item(eid, "social_post", platform, url,
+                                       str(post.get("title") or "")[:240],
+                                       str(post.get("text") or post.get("title") or ""),
+                                       created_at=post.get("created_at"),
+                                       author=post.get("author") or "",
+                                       read_fields=post.get("read_fields") or ["title"],
+                                       channel=post.get("channel"), metrics=post.get("metrics") or {},
+                                       discovered_via=[{"type": "search", "platform": platform,
+                                                        "query": q["query"], "reason": f"{platform} 首轮发现"}])
+                        if eid not in by_eid:
+                            add_item(record)
+                            social_posts.append(record)
+                        text_for_refs = f"{record['title']}\n{record['body']}"
+                        refs = _extract_repo_refs(text_for_refs)
+                        for ref in refs:
+                            via = {"type": "social", "platform": platform, "post": url or eid,
+                                   "depth": 1, "reason": f"{platform} 帖子提到仓库 {ref}"}
+                            cand, is_new = add_candidate(ref, {"full_name": ref}, via, limit_depth=True)
+                            if cand:
+                                if record not in cand["social_posts"]:
+                                    cand["social_posts"].append(record)
+                                if is_new:
+                                    attempt["new_repos"].append(cand["repo_key"])
+                        aliases = _extract_aliases(text_for_refs, post.get("mentions"))
+                        for alias in aliases:
+                            alias_leads.append({"alias": alias, "platform": platform, "post_url": url,
+                                                "evidence_id": eid, "refs": refs})
+                    attempt["status"] = "ok" if posts else "empty"
+            except Exception as exc:  # noqa: BLE001 - classified and recorded honestly
+                err_class, detail = _classify_error(exc)
+                attempt["status"] = "error"
+                attempt["error_class"] = err_class
+                attempt["detail"] = detail
+            attempt["new_independent_projects"] = len(attempt["new_repos"])
+            new_repos_round1.extend(attempt["new_repos"])
+            attempts.append(attempt); round1_attempts.append(attempt)
+            emit(f"[research] 发现第1轮 {platform} 「{q['query']}」-> {attempt['status']} 结果 {attempt['results']} 新候选 {len(attempt['new_repos'])}")
+
+    # ---------------- alias resolution via GitHub search (social-only aliases) ----
+    round2_attempts = []
+    alias_notes = []
+    for lead in alias_leads:
+        alias = lead["alias"]
+        if alias.lower() in ("agent", "agents", "github", "prompt", "prompts", "awesome") or len(alias) < 3:
+            continue
+        if lead["refs"]:
+            continue  # already linked through explicit repo ref
+        if budget.exhausted():
+            alias_notes.append({"alias": alias, "status": "budget_skipped", "post": lead["post_url"]})
+            continue
+        attempt = {"round": 2, "platform": "github", "query": f'"{alias}" in:name,description,readme',
+                   "purpose": "alias_resolution", "status": "skipped", "error_class": None,
+                   "detail": None, "results": 0, "new_repos": [], "new_independent_projects": 0}
+        try:
+            budget.charge("query", "github", f'github:alias:{alias}')
+            rows = backend.search_repos(attempt["query"], limit=5)
+            attempt["results"] = len(rows)
+            matched = []
+            for row in rows:
+                via = {"type": "social_alias", "platform": lead["platform"], "post": lead["post_url"],
+                       "alias": alias, "depth": 1, "reason": f"社媒别名「{alias}」回查仓库命中"}
+                cand, is_new = add_candidate(row.get("full_name"), row, via)
+                if cand:
+                    matched.append(cand)
+                    if is_new:
+                        attempt["new_repos"].append(cand["repo_key"])
+            for cand in matched:
+                if len(matched) > 1:
+                    cand["alias_ambiguous"] = True
+                post = by_eid.get(lead["evidence_id"])
+                if post and post not in cand["social_posts"]:
+                    cand["social_posts"].append(post)
+                    post.setdefault("linked_repos", [])
+                    if cand["repo_key"] not in post["linked_repos"]:
+                        post["linked_repos"].append(cand["repo_key"])
+            attempt["status"] = "ok" if rows else "empty"
+            alias_notes.append({"alias": alias, "status": attempt["status"], "post": lead["post_url"],
+                                "matched_repos": [c["repo_key"] for c in matched]})
+        except Exception as exc:  # noqa: BLE001
+            err_class, detail = _classify_error(exc)
+            attempt["status"] = "error"; attempt["error_class"] = err_class; attempt["detail"] = detail
+            alias_notes.append({"alias": alias, "status": "error", "error_class": err_class, "post": lead["post_url"]})
+        attempt["new_independent_projects"] = len(attempt["new_repos"])
+        round2_attempts.append(attempt); attempts.append(attempt)
+        emit(f"[research] 别名回查「{alias}」-> {attempt['status']} 新候选 {len(attempt['new_repos'])}")
+
+    # ---------------- enrichment: repo metadata + readme + tree + releases ----------
+    def enrich(cand):
+        if cand["enrich_attempted"]:
+            return
+        cand["enrich_attempted"] = True
+        repo = cand["full_name"]
+        if not cand.get("description") and hasattr(backend, "repo_details"):
+            try:
+                if not budget.exhausted():
+                    budget.charge("read", "github", f"github:repo:{repo}")
+                    details = backend.repo_details(repo) or {}
+                    for key in ("description", "stars", "forks", "pushed_at", "archived", "topics",
+                                "owner", "default_branch", "license"):
+                        if details.get(key) not in (None, "", []):
+                            cand[key] = details[key]
+            except Exception as exc:  # noqa: BLE001
+                cand["details_error"] = _classify_error(exc)[0]
+        if not budget.exhausted():
+            try:
+                budget.charge("read", "github", f"github:readme:{repo}")
+                readme = backend.repo_readme(repo, cand.get("default_branch") or "main") or {}
+                cand["readme"] = str(readme.get("text") or "")
+                cand["readme_url"] = readme.get("url") or cand["url"]
+                cand["readme_path"] = readme.get("path")
+            except Exception as exc:  # noqa: BLE001
+                cand["readme_error"] = _classify_error(exc)[0]
+        if not budget.exhausted() and hasattr(backend, "repo_tree"):
+            try:
+                budget.charge("read", "github", f"github:tree:{repo}")
+                cand["tree"] = backend.repo_tree(repo, cand.get("default_branch") or "main")
+                cand["tree_url"] = f"{cand['url']}/tree/{cand.get('default_branch') or 'main'}"
+            except Exception as exc:  # noqa: BLE001
+                cand["tree"] = None
+                cand["tree_error"] = _classify_error(exc)[0]
+        if not budget.exhausted() and hasattr(backend, "repo_releases"):
+            try:
+                budget.charge("read", "github", f"github:releases:{repo}")
+                releases = backend.repo_releases(repo, limit=3) or []
+                cand["releases"] = releases
+                cand["releases_text"] = "\n".join(
+                    f"{r.get('tag', '')} {r.get('name', '')}\n{r.get('body', '')}" for r in releases)
+            except Exception as exc:  # noqa: BLE001
+                cand["releases_error"] = _classify_error(exc)[0]
+        # Evidence items
+        meta_body = "\n".join(filter(None, [
+            cand.get("description") or "", "Topics: " + ", ".join(cand.get("topics") or []) if cand.get("topics") else "",
+            f"Stars: {cand.get('stars')}; Forks: {cand.get('forks')}; Pushed: {cand.get('pushed_at')}; Archived: {cand.get('archived')}",
+        ]))
+        via = list(cand.get("discovered_via") or [])
+        add_item(_item(f"repo:{repo}", "repo_metadata", "github", cand["url"], repo, meta_body,
+                       discovered_via=via, meta={"repo": repo, "stars": cand.get("stars"),
+                                                  "forks": cand.get("forks"), "pushed_at": cand.get("pushed_at"),
+                                                  "archived": cand.get("archived"), "topics": cand.get("topics") or []}))
+        if cand.get("readme"):
+            add_item(_item(f"readme:{repo}", "repo_readme", "github",
+                           cand.get("readme_url") or cand["url"], f"{repo} README",
+                           cand["readme"], discovered_via=via, meta={"repo": repo,
+                                                                    "path": cand.get("readme_path")}))
+        if cand.get("tree") is not None:
+            add_item(_item(f"tree:{repo}", "repo_tree", "github",
+                           cand.get("tree_url") or cand["url"], f"{repo} file tree",
+                           "\n".join(cand["tree"] or []), discovered_via=via, meta={"repo": repo}))
+        for index, release in enumerate(cand.get("releases") or []):
+            body = f"{release.get('name') or ''}\n{release.get('body') or ''}".strip()
+            if not body:
+                continue
+            add_item(_item(f"release:{repo}:{release.get('tag') or index}", "repo_release", "github",
+                           release.get("url") or cand["url"], f"{repo} release {release.get('tag') or ''}",
+                           body, created_at=release.get("published_at"), discovered_via=via,
+                           meta={"repo": repo, "tag": release.get("tag")}))
+
+    # Enrich initial candidates ordered by a cheap preliminary score, deterministic.
+    def preliminary(cand):
+        meta_hits = _match_terms(f"{cand['full_name']} {cand.get('description', '')} "
+                                 f"{' '.join(cand.get('topics') or [])}", groups)
+        social = len(cand.get("social_posts") or [])
+        return (-(len(meta_hits) * 2 + social), cand["repo_key"])
+
+    initial_keys = sorted(candidates.keys(), key=lambda k: preliminary(candidates[k]))
+    for key in initial_keys:
+        if budget.exhausted():
+            candidates[key]["limit_interrupted"] = True
+            continue
+        cand = candidates[key]
+        # Prune off-topic branches: no preliminary signal and discovered only via owner/link.
+        via_types = {v.get("type") for v in cand.get("discovered_via") or []}
+        prelim_zero = (not _match_terms(f"{cand['full_name']} {cand.get('description', '')} "
+                                        f"{' '.join(cand.get('topics') or [])}", groups)
+                       and not cand.get("social_posts"))
+        if prelim_zero and via_types and not ({"search", "social", "social_alias"} & via_types):
+            pruned.append({"repo": cand["full_name"], "reason": "off_topic_branch_pruned"})
+            cand["pruned"] = True
+        enrich(cand)
+
+    # ---------------- graph expansion: owner / README links / substantive forks ----
+    seeds = []
+    for key in initial_keys:
+        cand = candidates[key]
+        if cand.get("pruned") or cand.get("limit_interrupted"):
+            continue
+        prelim_hits = _match_terms(f"{cand['full_name']} {cand.get('description', '')} {cand.get('readme', '')[:4000]}", groups)
+        if prelim_hits or cand.get("social_posts"):
+            seeds.append(cand)
+    seeds.sort(key=lambda c: (-(len(_match_terms(f"{c['full_name']} {c.get('description', '')} {c.get('readme', '')[:4000]}", groups)) + len(c.get("social_posts") or [])), c["repo_key"]))
+    expansion_cfg = min(len(seeds), max(1, cfg["expand_seeds"] * max(1, cfg["read_depth"])))
+    new_repos_round2 = []
+    accepted_forks = []
+    skipped_forks = []
+    seen_owner = set()
+    for seed in seeds[:expansion_cfg]:
+        if budget.exhausted():
+            break
+        owner = seed["owner"]
+        if owner and owner not in seen_owner and not budget.exhausted() and hasattr(backend, "owner_repos"):
+            seen_owner.add(owner)
+            try:
+                budget.charge("read", "github", f"github:owner:{owner}")
+                rows = backend.owner_repos(owner, limit=8) or []
+                for row in rows:
+                    via = {"type": "owner", "parent": seed["full_name"], "owner": owner, "depth": 1,
+                           "reason": f"同一作者 {owner} 的公开仓库"}
+                    cand, is_new = add_candidate(row.get("full_name"), row, via)
+                    if cand and is_new:
+                        new_repos_round2.append(cand["repo_key"])
+            except Exception as exc:  # noqa: BLE001
+                round2_attempts.append({"round": 2, "platform": "github", "query": f"owner:{owner}",
+                                        "purpose": "owner_expansion", "status": "error",
+                                        "error_class": _classify_error(exc)[0], "detail": _classify_error(exc)[1],
+                                        "results": 0, "new_repos": [], "new_independent_projects": 0})
+        # README links to other repos
+        for ref in _extract_repo_refs(seed.get("readme") or "")[:5]:
+            if ref in candidates:
+                continue
+            via = {"type": "readme_link", "parent": seed["full_name"], "depth": 1,
+                   "reason": f"{seed['full_name']} README 引用 {ref}"}
+            cand, is_new = add_candidate(ref, {"full_name": ref}, via)
+            if cand and is_new:
+                new_repos_round2.append(cand["repo_key"])
+        # Fork expansion only when substantively different (description/topics differ).
+        if hasattr(backend, "forks") and not budget.exhausted():
+            try:
+                budget.charge("read", "github", f"github:forks:{seed['full_name']}")
+                forks = backend.forks(seed["full_name"], limit=5) or []
+                for row in forks:
+                    same_desc = (row.get("description") or "") == (seed.get("description") or "")
+                    same_topics = (row.get("topics") or []) == (seed.get("topics") or [])
+                    if same_desc and same_topics:
+                        skipped_forks.append(row.get("full_name"))
+                        continue
+                    via = {"type": "fork", "parent": seed["full_name"], "depth": 1,
+                           "reason": "Fork 的说明或主题与上游实质不同"}
+                    cand, is_new = add_candidate(row.get("full_name"), row, via)
+                    if cand and is_new:
+                        new_repos_round2.append(cand["repo_key"])
+                        accepted_forks.append(cand["repo_key"])
+            except Exception as exc:  # noqa: BLE001
+                round2_attempts.append({"round": 2, "platform": "github", "query": f"forks:{seed['full_name']}",
+                                        "purpose": "fork_expansion", "status": "error",
+                                        "error_class": _classify_error(exc)[0], "detail": _classify_error(exc)[1],
+                                        "results": 0, "new_repos": [], "new_independent_projects": 0})
+
+    # Depth-2 nodes from expansions get one more enrichment round.
+    for key in sorted(set(new_repos_round2)):
+        cand = candidates.get(key)
+        if not cand or cand["enrich_attempted"] or cand.get("pruned"):
+            continue
+        prelim_hits = _match_terms(f"{cand['full_name']} {cand.get('description', '')} {' '.join(cand.get('topics') or [])}", groups)
+        if not prelim_hits and not cand.get("social_posts"):
+            pruned.append({"repo": cand["full_name"], "reason": "off_topic_branch_pruned"})
+            cand["pruned"] = True
+            continue
+        if budget.exhausted():
+            cand["limit_interrupted"] = True
+            continue
+        enrich(cand)
+
+    # ---------------- evaluation ----------------
+    evaluations = []
+    for key in sorted(candidates.keys()):
+        cand = candidates[key]
+        if not cand.get("enrich_attempted"):
+            # never fetched (budget/pruned): keep as needs verification with explicit reason
+            if cand.get("pruned"):
+                evaluations.append({"repo": cand["full_name"], "repo_key": key, "url": cand["url"],
+                                    "status": "off_topic", "reason": "off_topic_branch_pruned",
+                                    "score": 0.0, "discovered_via": cand["discovered_via"],
+                                    "evidence_quotes": [], "social_evidence_ids": []})
+                continue
+            evaluations.append({"repo": cand["full_name"], "repo_key": key, "url": cand["url"],
+                                "status": "needs_verification", "reason": "limit_interrupted_before_read",
+                                "score": 0.0, "discovered_via": cand["discovered_via"],
+                                "evidence_quotes": [], "social_evidence_ids": []})
+            continue
+        evaluation = _evaluate_candidate(cand, groups, research_type, now_iso=now_iso,
+                                         aliases_ambiguous=bool(cand.get("alias_ambiguous")))
+        evaluation["repo_key"] = key
+        evaluation["discovered_via"] = cand["discovered_via"]
+        evaluation["readme_url"] = cand.get("readme_url") or cand["url"]
+        evaluation["tree_url"] = cand.get("tree_url") or cand["url"]
+        evaluation["social_evidence_ids"] = [p["evidence_id"] for p in cand.get("social_posts") or []]
+        if cand.get("tree_error") and evaluation["status"] == "recommended":
+            evaluation["status"], evaluation["reason"] = "needs_verification", "implementation_tree_unavailable"
+        if cand.get("limit_interrupted"):
+            evaluation["limit_interrupted"] = True
+        evaluations.append(evaluation)
+
+    evaluations.sort(key=lambda e: (-float(e.get("score") or 0.0), e["repo_key"]))
+    recommended = [e for e in evaluations if e["status"] == "recommended"]
+    needs_verification = [e for e in evaluations if e["status"] == "needs_verification"]
+    insufficient = [e for e in evaluations if e["status"] in ("concept_only", "reference_only",
+                                                              "insufficient_content", "off_topic")]
+    # Social alias leads that never resolved into a repo also need verification.
+    resolved_aliases = {note["alias"] for note in alias_notes if note.get("matched_repos")}
+    for lead in alias_leads:
+        if lead["alias"] in resolved_aliases or lead["refs"]:
+            continue
+        if not any(n["alias"] == lead["alias"] for n in alias_notes):
+            needs_verification.append({"repo": None, "name": lead["alias"], "status": "needs_verification",
+                                       "reason": "alias_not_resolved", "post": lead["post_url"],
+                                       "platform": lead["platform"], "score": 0.0, "evidence_quotes": [],
+                                       "social_evidence_ids": [lead["evidence_id"]]})
+
+    # ---------------- gaps / completion / coverage ----------------
+    platform_summary = {}
+    gaps = []
+    for platform in platforms:
+        rows = [a for a in attempts if a["platform"] == platform]
+        ok = [a for a in rows if a["status"] in ("ok", "empty")]
+        errors = [a for a in rows if a["status"] == "error"]
+        error_classes = {}
+        for row in errors:
+            error_classes[row.get("error_class") or "UPSTREAM_BROKEN"] = error_classes.get(row.get("error_class") or "UPSTREAM_BROKEN", 0) + 1
+        status = "ok" if any(a["status"] == "ok" for a in rows) else ("empty" if ok else ("error" if errors else "not_run"))
+        platform_summary[platform] = {
+            "requested": True, "attempted": len(rows), "ok": len([a for a in rows if a["status"] == "ok"]),
+            "empty": len([a for a in rows if a["status"] == "empty"]),
+            "errors": len(errors), "error_classes": error_classes,
+            "results": sum(int(a.get("results") or 0) for a in rows),
+            "status": status,
+        }
+        if errors:
+            err_class = rows[-1].get("error_class") if errors else None
+            first_err = next((a for a in errors), {})
+            gap = {"platform": platform, "kind": _gap_kind(first_err.get("error_class") or "UPSTREAM_BROKEN"),
+                   "error_class": first_err.get("error_class"), "detail": first_err.get("detail"),
+                   "attempted_queries": len(rows)}
+            gaps.append(gap)
+        if status == "empty":
+            gaps.append({"platform": platform, "kind": "no_results", "error_class": "EMPTY_RESULT",
+                         "detail": "该平台本轮查询未返回可用结果", "attempted_queries": len(rows)})
+
+    required_platforms = []
+    if not (plan.get("intent") or {}).get("explicit", {}).get("sources"):
+        required_platforms = ["github"] if research_type == "projects" else ["github"]
+    else:
+        required_platforms = [p for p in platforms]
+    required_ok = all(platform_summary.get(p, {}).get("status") in ("ok", "empty") for p in required_platforms)
+    any_ok = any(info["status"] in ("ok", "empty") for info in platform_summary.values())
+    unresolved_high_value = [n for n in needs_verification if n.get("reason") in ("alias_not_resolved", "alias_ambiguous")]
+    untracked = [p for p in recommended if p.get("limit_interrupted")]
+    complete = bool(required_ok and recommended and not gaps and not unresolved_high_value and not any(
+        gap.get("platform") == "github" and gap.get("kind") in ("source_unavailable", "limit_interrupted") for gap in gaps))
+    if not any_ok:
+        status = "failed"
+    elif complete and not gaps:
+        status = "完整通过"
+    else:
+        status = "部分完成"
+
+    def round_record(round_no, rows, new_repos, extra=None):
+        record = {
+            "round": round_no,
+            "queries": rows,
+            "sources_attempted": sorted({r["platform"] for r in rows}),
+            "new_independent_projects": sorted(set(new_repos)),
+            "new_independent_count": len(set(new_repos)),
+            "completed_by_platform": platform_summary,
+            "counterexamples_and_rejections": [{"repo": e.get("repo"), "reason": e.get("reason")}
+                                               for e in insufficient if e.get("status") in ("concept_only", "off_topic")],
+            "open_questions": list((plan.get("intent") or {}).get("open_questions") or []),
+            "next_steps": [],
+        }
+        if extra:
+            record.update(extra)
+        return record
+
+    round1 = round_record(1, round1_attempts, new_repos_round1, extra={
+        "social_posts_parsed": len(social_posts),
+        "social_reposts_deduplicated": repost_count,
+        "alias_leads": [{"alias": a["alias"], "platform": a["platform"], "post": a["post_url"]} for a in alias_leads],
+        "note": "首轮先保证每个目标来源都尝试，再进入别名回查与关系扩展；返回顺序不影响计数。",
+    })
+    round2_rows = round2_attempts + [
+        {"round": 2, "platform": "github", "query": f"expand:{seed['full_name']}",
+         "purpose": "relationship_expansion", "status": "ok", "results": 0, "new_repos": [], "new_independent_projects": 0}
+        for seed in seeds[:expansion_cfg]
+    ]
+    round2 = round_record(2, round2_rows, new_repos_round2, extra={
+        "owner_nodes_expanded": sorted(seen_owner),
+        "readme_link_new_repos": sorted({k for k in new_repos_round2
+                                         if any(v.get("type") == "readme_link" for v in candidates[k]["discovered_via"])}),
+        "substantive_forks_accepted": accepted_forks,
+        "identical_forks_skipped": skipped_forks,
+        "cycles_or_duplicates_stopped": cycle_stops + repost_count,
+        "pruned_branches": pruned,
+    })
+    # Track substantive differences among recommended candidates (mechanism comparison input).
+    method_signatures = {}
+    for ev in recommended:
+        texts = []
+        for quote in ev.get("evidence_quotes") or []:
+            texts.append(quote.get("quote", ""))
+        sig_tokens = sorted({t for t in re.findall(r"[a-z][a-z0-9_-]{4,}", " ".join(texts).lower())
+                             if t not in {"about", "which", "their", "there", "these", "those", "using", "agent"}})[:8]
+        ev["mechanism_signature"] = sig_tokens
+        method_signatures[ev["repo_key"]] = sig_tokens
+    round2["conclusion_changes"] = []
+    round2["counterexamples"] = [
+        {"repo": e.get("repo"), "reason": e.get("reason"), "stars": e.get("stars")}
+        for e in insufficient if e.get("status") == "concept_only"
+    ]
+    round2["open_questions"] = [n.get("repo") or n.get("name") for n in needs_verification]
+    round2["next_steps"] = ([f"人工核实：{n.get('repo') or n.get('name')}（{n.get('reason')}）" for n in needs_verification[:5]]
+                            + ([f"补跑受阻来源：{g['platform']}（{g['kind']}）" for g in gaps] if gaps else []))
+
+    recall = {
+        "candidate_pool": len(evaluations),
+        "recommended_count": len(recommended),
+        "needs_verification_count": len(needs_verification),
+        "insufficient_count": len(insufficient),
+        "discovery_paths": {},
+        "recommended_low_star": [e["repo"] for e in recommended
+                                 if isinstance(e.get("stars"), (int, float)) and e["stars"] <= 10],
+        "recommended_by_social": [e["repo"] for e in recommended if e.get("social_evidence_ids")],
+        "rejected_high_star_mismatch": [{"repo": e["repo"], "stars": e.get("stars"), "reason": e.get("reason")}
+                                        for e in insufficient
+                                        if isinstance(e.get("stars"), (int, float)) and e["stars"] >= 1000],
+        "concept_only": [e["repo"] for e in insufficient if e.get("status") == "concept_only"],
+        "social_posts_parsed": len(social_posts),
+        "social_reposts_deduplicated": repost_count,
+        "cycles_stopped": cycle_stops,
+        "pruned_branches": len(pruned),
+        "alias_leads": alias_notes,
+        "missed_reasons": [],
+    }
+    for ev in evaluations:
+        for via in ev.get("discovered_via") or []:
+            key = via.get("type") or "unknown"
+            recall["discovery_paths"][key] = recall["discovery_paths"].get(key, 0) + 1
+    if gaps:
+        for gap in gaps:
+            recall["missed_reasons"].append(f"{gap['platform']}: {gap['kind']} ({gap.get('error_class')})")
+    if not recommended:
+        recall["missed_reasons"].append("没有任何候选同时通过主题相关性与实现/内容证据门槛")
+
+    coverage = {
+        "schema": "air.research.coverage.v1",
+        "research_type": research_type,
+        "target_platforms": platforms,
+        "required_platforms": required_platforms,
+        "platforms": platform_summary,
+        "rounds": [round1, round2],
+        "gaps": gaps,
+        "needs_verification": [{"name": n.get("repo") or n.get("name"), "reason": n.get("reason"),
+                                "post": n.get("post")} for n in needs_verification],
+        "completion": {
+            "status": status, "complete": bool(complete), "required_sources_ok": required_ok,
+            "all_sources_ok": all(v["status"] in ("ok", "empty") for v in platform_summary.values()),
+            "has_recommendation": bool(recommended),
+            "untracked_high_value_leads": unresolved_high_value,
+            "criteria": ["必要来源已尝试且主来源可用（github）", "至少一个条目通过类型化证据校验",
+                         "无高价值未追踪线索（别名歧义已记录待核实）", "受阻来源按缺口分类并保留续跑入口"],
+        },
+    }
+
+    evidence_pack = {
+        "schema": "air.research.evidence.v2", "run_id": plan.get("run_id"),
+        "query": plan.get("query_raw"), "research_type": research_type,
+        "window": plan.get("window"), "plan": plan,
+        "items": items, "uncertain": [], "undated": [], "excluded": [],
+        "coverage": coverage,
+    }
+    budget_payload = {
+        "used_total": budget.used, "remaining_total": max(0, budget.total - budget.used),
+        "ledger": budget.ledger, "by_kind": budget.by_kind(), "by_platform": budget.by_platform(),
+        "elapsed_s": round(time.monotonic() - budget.started, 3),
+        "limits": {"max_requests": budget.total, "depth": depth},
+    }
+    result = {
+        "evidence_pack": evidence_pack, "evaluations": evaluations,
+        "recommended": recommended, "needs_verification": needs_verification,
+        "insufficient": insufficient, "recall": recall, "coverage": coverage,
+        "budget": budget_payload, "rounds": [round1, round2],
+        "budget_exhausted": budget.exhausted(),
+    }
+    return result
+
+
+def write_discovery_outputs(plan, run_dir, result):
+    """Write evidence/coverage/rounds/budget/synthesis_request/plan/state/manifest."""
+    run_dir = Path(run_dir)
+
+    def write_json(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    write_json(run_dir / "plan.json", plan)
+    write_json(run_dir / "evidence.json", result["evidence_pack"])
+    write_json(run_dir / "coverage.json", result["coverage"])
+    write_json(run_dir / "rounds" / "round_1.json", result["rounds"][0])
+    write_json(run_dir / "rounds" / "round_2.json", result["rounds"][1])
+    write_json(run_dir / "budget.json", result["budget"])
+    write_json(run_dir / "evaluation.json", {"schema": "air.research.discovery_evaluation.v1",
+                                              "evaluations": result["evaluations"],
+                                              "recall": result["recall"]})
+    write_json(run_dir / "state.json", {"run_id": plan.get("run_id"), "plan": plan,
+                                        "budget": result["budget"], "status": "needs_host_synthesis"})
+    from .digest import digest_evidence, digest_pointer
+    digest = digest_evidence(result["evidence_pack"], run_dir)
+    evidence_items = []
+    for item in result["evidence_pack"]["items"]:
+        ptr = digest_pointer((digest.get("items") or {}).get(item["evidence_id"]))
+        entry = {"evidence_id": item["evidence_id"], "kind": item.get("kind"),
+                 "platform": item.get("platform"), "url": item.get("url"),
+                 "title": item.get("title"), "created_at": item.get("created_at"),
+                 "digest": ptr, "meta": item.get("meta") or {},
+                 "discovered_via": item.get("discovered_via") or []}
+        if ptr.get("mode") == "chunk_files":
+            entry["body"] = ""
+        else:
+            entry["body"] = item.get("body") or ""
+        evidence_items.append(entry)
+    request = {
+        "schema": "air.research.discovery_request.v1",
+        "research_type": result["coverage"]["research_type"],
+        "run_id": plan.get("run_id"), "query": plan.get("query_raw"),
+        "intent": plan.get("intent"),
+        "instructions": discovery_instructions(result["coverage"]["research_type"]),
+        "candidates": [{"repo": e["repo"], "url": e["url"], "status": e["status"], "reason": e["reason"],
+                        "score": e.get("score"), "stars": e.get("stars"),
+                        "evidence_quotes": e.get("evidence_quotes") or [],
+                        "implementation_paths": e.get("implementation_paths") or [],
+                        "social_evidence_ids": e.get("social_evidence_ids") or []}
+                       for e in result["evaluations"]],
+        "coverage_summary": {"status": result["coverage"]["completion"]["status"],
+                             "gaps": result["coverage"]["gaps"],
+                             "needs_verification": result["coverage"]["needs_verification"]},
+        "evidence": evidence_items,
+    }
+    write_json(run_dir / "synthesis_request.json", request)
+    manifest = {
+        "run_id": plan.get("run_id"), "status": "needs_host_synthesis",
+        "research_type": result["coverage"]["research_type"],
+        "query": plan.get("query_raw"), "window": plan.get("window"),
+        "counts": {"evidence_items": len(result["evidence_pack"]["items"]),
+                   "candidates": len(result["evaluations"]),
+                   "recommended": len(result["recommended"]),
+                   "needs_verification": len(result["needs_verification"]),
+                   "insufficient": len(result["insufficient"])},
+        "acceptance": result["coverage"]["completion"],
+        "synthesis_request_path": str(run_dir / "synthesis_request.json"),
+        "evidence_path": str(run_dir / "evidence.json"),
+        "coverage_path": str(run_dir / "coverage.json"),
+        "next_step": (f"宿主阅读 synthesis_request.json 后写 {run_dir / 'synthesis.json'}"
+                      f"（schema=air.research.discovery_synthesis.v1），再运行 air research --resume {run_dir} --synthesis {run_dir / 'synthesis.json'} --json"),
+    }
+    write_json(run_dir / "manifest.json", manifest)
+    return request
+
+
+def discovery_instructions(research_type):
+    if research_type == "projects":
+        return {
+            "role": "宿主模型只根据本轮已读来源写项目比较与推荐，不联网补料、不运行陌生仓库、不编造实现。",
+            "output": "写入 synthesis.json（schema=air.research.discovery_synthesis.v1）：{projects:[{name, repo, url, mechanism, why, evidence:[{evidence_id, quote}], limitations, alternatives, status}], comparison_notes, gaps}。",
+            "quote_rule": "quote 必须是对应 evidence_id 的 body 或 context 中逐字连续的短引；implementation evidence 至少一条来自 readme:/tree:/release: 条目，不能只引 repo_metadata 或社媒帖子。",
+            "scoring_rule": "按机制、实现证据、完整性、维护情况、可借鉴之处与局限比较；星标只作辅助，不作为门槛，不因作者名气或同名推荐。",
+        }
+    return {
+        "role": "宿主模型只根据本轮已读来源整理可照做的方法、示例、适用条件与反例。",
+        "output": "写入 synthesis.json（schema=air.research.discovery_synthesis.v1）：{methods:[{name, repo, url, summary, steps:[], example_before, example_after, authored_example:true/false, evidence:[{evidence_id, quote}], applicability, counterexample}], comparison_notes, gaps}。",
+        "quote_rule": "source evidence 的 quote 必须逐字出自对应 evidence_id；自拟的前后改写示例必须标 authored_example=true，不得伪装成来源引用，也不得声称未经对比实验的提升幅度。",
+    }
+
+
+# ------------------------------------------------------------------ project validation
+
+def _quote_in_item(item, quote):
+    needle = normalize_quote_text(quote)
+    if not needle:
+        return False
+    haystack = normalize_quote_text(item.get("body") or "")
+    if needle in haystack:
+        return True
+    return False
+
+
+def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
+    """Typed validation for project/method recommendations (no vote ranking)."""
+    items = {it["evidence_id"]: it for it in evidence_pack.get("items") or []}
+    coverage = evidence_pack.get("coverage") or {}
+    research_type = evidence_pack.get("research_type") or coverage.get("research_type") or "projects"
+    eval_by_key = {e["repo_key"]: e for e in (evaluation or {}).get("evaluations") or []}
+    raw_entries = (synthesis.get("projects") if research_type == "projects" else synthesis.get("methods"))
+    if raw_entries is None:
+        raw_entries = synthesis.get("projects") or synthesis.get("methods") or []
+    if not isinstance(raw_entries, list):
+        raw_entries = []
+    recommendations, needs_verification, insufficient, rejected, citation_issues, duplicates = [], [], [], [], [], []
+    seen_repos = set()
+    for index, raw in enumerate(raw_entries):
+        if not isinstance(raw, dict):
+            rejected.append({"index": index, "reason": "entry_not_object"})
+            continue
+        repo_value = raw.get("repo") or raw.get("url") or ""
+        key = _canonical_repo(repo_value)
+        name = str(raw.get("name") or raw.get("repo") or "").strip()
+        if not name:
+            rejected.append({"index": index, "reason": "missing_name"})
+            continue
+        if not key:
+            needs_verification.append({"name": name, "repo": raw.get("repo"), "reason": "no_repo_reference",
+                                       "status": "needs_verification"})
+            continue
+        if key in seen_repos:
+            duplicates.append(key)
+            continue
+        seen_repos.add(key)
+        evaluation_entry = eval_by_key.get(key) or {}
+        # Verify quotes verbatim.
+        verified_evidence = []
+        for evidence in raw.get("evidence") or []:
+            if not isinstance(evidence, dict):
+                continue
+            eid = str(evidence.get("evidence_id") or "")
+            quote = str(evidence.get("quote") or "")
+            item = items.get(eid)
+            if item is None:
+                citation_issues.append({"repo": key, "evidence_id": eid, "reason": "unknown_evidence_id"})
+                continue
+            if not _quote_in_item(item, quote):
+                citation_issues.append({"repo": key, "evidence_id": eid, "reason": "quote_not_found_in_source"})
+                continue
+            verified_evidence.append({"evidence_id": eid, "quote": quote, "kind": item.get("kind"),
+                                      "url": item.get("url"), "title": item.get("title")})
+        if not verified_evidence:
+            insufficient.append({"name": name, "repo": key, "reason": "no_verified_source_quote",
+                                 "status": "insufficient"})
+            continue
+        # Implementation / content gate: at least one quote from a substantive source.
+        allowed_kinds = (("repo_readme", "repo_tree", "repo_release") if research_type == "projects"
+                         else ("repo_readme", "social_post", "repo_release", "repo_tree"))
+        impl_evidence = [e for e in verified_evidence if e.get("kind") in allowed_kinds]
+        eval_status = evaluation_entry.get("status")
+        eval_reason = evaluation_entry.get("reason")
+        entry_status = str(raw.get("status") or "recommended")
+        if eval_status in ("concept_only", "insufficient_content", "off_topic"):
+            insufficient.append({"name": name, "repo": key, "reason": f"evaluation_{eval_status}:{eval_reason}",
+                                 "status": "insufficient"})
+            continue
+        if not impl_evidence:
+            insufficient.append({"name": name, "repo": key, "reason": "no_substantive_implementation_quote",
+                                 "status": "insufficient"})
+            continue
+        if research_type == "projects" and eval_status not in ("recommended", "reference_only", None):
+            if eval_status == "needs_verification":
+                needs_verification.append({"name": name, "repo": key,
+                                           "reason": eval_reason or "evaluation_needs_verification",
+                                           "status": "needs_verification",
+                                           "evidence": verified_evidence})
+                continue
+        if entry_status == "needs_verification":
+            needs_verification.append({"name": name, "repo": key, "reason": raw.get("reason") or "host_marked_needs_verification",
+                                       "status": "needs_verification", "evidence": verified_evidence})
+            continue
+        independent_sources = sorted({e["kind"] for e in verified_evidence})
+        entry = {
+            "name": name, "repo": key, "url": raw.get("url") or f"https://github.com/{key}",
+            "mechanism": raw.get("mechanism") or raw.get("summary") or "",
+            "why": raw.get("why") or "",
+            "limitations": raw.get("limitations") or "", "alternatives": raw.get("alternatives") or "",
+            "steps": raw.get("steps") or [], "example_before": raw.get("example_before") or "",
+            "example_after": raw.get("example_after") or "",
+            "authored_example": bool(raw.get("authored_example")),
+            "applicability": raw.get("applicability") or raw.get("limitations") or "",
+            "counterexample": raw.get("counterexample") or "",
+            "evidence": verified_evidence, "independent_source_kinds": independent_sources,
+            "implementation_evidence_count": len(impl_evidence),
+            "score": evaluation_entry.get("score", 0.0),
+            "evaluation": {k: evaluation_entry.get(k) for k in
+                           ("status", "reason", "score", "relevance", "implementation_strength",
+                            "maintenance", "completeness", "stars", "stars_aux", "pushed_at", "archived",
+                            "discovered_via", "implementation_paths", "code_file_count", "readme_chars",
+                            "mechanism_signature")},
+        }
+        if entry["authored_example"]:
+            entry["authored_example_note"] = "自拟示例：非来源引用，未做对比实验，不声称提升幅度"
+        recommendations.append(entry)
+    recommendations.sort(key=lambda e: (-len(e["independent_source_kinds"]), -len(e["evidence"]),
+                                        -float(e.get("score") or 0.0), e["repo"]))
+    for rank, entry in enumerate(recommendations, 1):
+        entry["rank"] = rank
+    gaps = list(coverage.get("gaps") or [])
+    status_counts = {"recommended": len(recommendations), "needs_verification": len(needs_verification),
+                     "insufficient": len(insufficient), "rejected": len(rejected)}
+    completion = dict(coverage.get("completion") or {})
+    if citation_issues:
+        completion["status"] = "部分完成" if recommendations else "证据不足"
+        completion["complete"] = False
+        gaps.append({"platform": "validation", "kind": "unverified",
+                     "detail": f"{len(citation_issues)} 条引文未能在来源中逐字定位，已丢弃"})
+    elif recommendations and completion.get("complete") is False and not gaps:
+        completion["status"] = "部分完成"
+    elif recommendations and completion.get("complete"):
+        completion["status"] = "完整通过"
+    elif not recommendations:
+        completion["status"] = "证据不足"
+    return {
+        "schema": "air.research.discovery_validation.v1",
+        "research_type": research_type,
+        "recommendations": recommendations,
+        "needs_verification": needs_verification,
+        "insufficient": insufficient,
+        "rejected": rejected,
+        "duplicates_removed": duplicates,
+        "citation_issues": citation_issues,
+        "status_counts": status_counts,
+        "recall": (evaluation or {}).get("recall") or {},
+        "coverage": coverage,
+        "gaps": gaps,
+        "completion": completion,
+        "verification": {
+            "program_checks": [
+                "每条推荐的 repo 能对应本轮证据条目",
+                "每条引文逐字（空白归一后）出现在对应 evidence_id 的来源正文中",
+                "至少一条引文来自 readme/tree/release（方法题可含社媒帖）",
+                "评估为 concept_only / off_topic 的仓库不能作为推荐",
+                "自拟示例标记 authored_example，不计入来源证据",
+                "按独立来源类型数、证据条数、评估分排序，不使用讨论热度或星标排名",
+            ],
+            "semantic_boundary": "机制解读与推荐理由由宿主模型撰写，程序只校验来源绑定、实现证据门槛、去重与排序；不运行陌生仓库。",
+        },
+    }
+
+
+# ------------------------------------------------------------------ report/answer
+
+def _esc(value):
+    text = " ".join(str(value or "").split())
+    for ch in "\\[]()*_`#<>|":
+        text = text.replace(ch, "\\" + ch)
+    return text
+
+
+def _safe_url(url):
+    url = str(url or "").strip()
+    if re.match(r"^https?://[^\s()<>]+$", url):
+        return url
+    return ""
+
+
+def render_discovery_report(*, plan, evidence_pack, validation, evaluation, report_path=None):
+    research_type = validation.get("research_type") or "projects"
+    coverage = validation.get("coverage") or {}
+    recs = validation.get("recommendations") or []
+    needs = validation.get("needs_verification") or []
+    insuff = validation.get("insufficient") or []
+    gaps = validation.get("gaps") or []
+    completion = validation.get("completion") or {}
+    status = completion.get("status") or "部分完成"
+    window = evidence_pack.get("window") or {}
+    platforms = coverage.get("platforms") or {}
+    title = "开源项目" if research_type == "projects" else "方法与指南"
+    lines = [f"# AIR research 简报：{_esc(plan.get('query_raw'))}", ""]
+    lines.append(f"> **验收状态：{status}**")
+    window_label = ("截至 " + str(window.get("end_utc")) + "（不设起始，用户未限定时间）"
+                    if window.get("open_ended") else
+                    f"{window.get('start_utc')} 至 {window.get('end_utc')}（{window.get('days')} 天）")
+    lines.append(f"> 运行 `{_esc(plan.get('run_id'))}` ｜ 类型：{research_type} ｜ 时间范围（UTC）：{_esc(window_label)} ｜ 深度 {_esc(plan.get('depth'))}")
+    lines.append(f"> 目标来源：{', '.join(coverage.get('target_platforms') or [])} ｜ 只代表本轮实际读到的来源与样本，不代表全网完整盘点。")
+    lines.append("")
+    lines.append("## 一屏摘要")
+    lines.append("")
+    source_bits = []
+    for platform in coverage.get("target_platforms") or []:
+        info = platforms.get(platform) or {}
+        bit = f"{platform} {info.get('status', 'not_run')}"
+        if info.get("errors"):
+            bit += f"（错误 {info.get('errors')}）"
+        source_bits.append(bit)
+    lines.append(f"- **来源尝试**：{'；'.join(source_bits) or '无'}。")
+    lines.append(f"- **推荐 {len(recs)} 条**" + (f"：{len(needs)} 条待核实，{len(insuff)} 条证据不足/未推荐。" if (needs or insuff) else "。"))
+    for rec in recs[:6]:
+        lines.append(f"  - {rec.get('rank')}. {_esc(rec.get('name'))}（`{_esc(rec.get('repo'))}`）：{_esc(rec.get('mechanism') or rec.get('why'))[:180]}")
+    if not recs:
+        lines.append("  - 没有条目同时通过主题相关性与实现/内容证据门槛，不硬凑推荐。")
+    if needs:
+        lines.append(f"- **待核实**：{'；'.join(_esc((n.get('name') or n.get('repo') or '') + '：' + str(n.get('reason'))) for n in needs[:4])}。")
+    if gaps:
+        lines.append("- **缺口**：" + "；".join(_esc(f"{g.get('platform')}（{g.get('kind')}）") for g in gaps[:6]) + "。")
+    lines.append("")
+
+    lines.append("## 一、来源尝试与状态")
+    lines.append("")
+    lines.append("| 来源 | 状态 | 尝试 | ok/空/错误 | 结果数 | 错误类 |")
+    lines.append("| --- | --- | ---: | --- | ---: | --- |")
+    for platform in coverage.get("target_platforms") or []:
+        info = platforms.get(platform) or {}
+        lines.append(f"| {platform} | {info.get('status')} | {info.get('attempted', 0)} | "
+                     f"{info.get('ok', 0)}/{info.get('empty', 0)}/{info.get('errors', 0)} | "
+                     f"{info.get('results', 0)} | {_esc(', '.join((info.get('error_classes') or {}).keys()) or '—')} |")
+    lines.append("")
+    lines.append("说明：平台失败与“确实没有结果”分开记；单次 403/限流只记为本次受限，不推断为 IP 原因。")
+    lines.append("")
+
+    lines.append(f"## 二、推荐清单（按机制与证据比较）")
+    lines.append("")
+    lines.append("排序依据：独立来源类型数、逐字可定位的证据条数、评估分（主题相关性、实现/内容证据、完整性、维护情况；星标只占极小辅助权重）。")
+    lines.append("")
+    if not recs:
+        lines.append("本轮没有通过类型化校验的推荐。")
+        lines.append("")
+    for rec in recs:
+        url = _safe_url(rec.get("url"))
+        lines.append(f"### {rec.get('rank')}. {_esc(rec.get('name'))} ｜ `{_esc(rec.get('repo'))}`")
+        lines.append("")
+        if url:
+            lines.append(f"- 仓库：{url}")
+        if rec.get("mechanism"):
+            lines.append(f"- 机制/做法：{_esc(rec.get('mechanism'))}")
+        if rec.get("why"):
+            lines.append(f"- 推荐理由：{_esc(rec.get('why'))}")
+        if research_type == "methods":
+            if rec.get("steps"):
+                lines.append("- 步骤：" + "；".join(_esc(s) for s in rec.get("steps")))
+            if rec.get("example_before") or rec.get("example_after"):
+                tag = "（自拟示例，非来源引用，未做对比实验）" if rec.get("authored_example") else "（来源示例）"
+                lines.append(f"- 改写示例{tag}：改写前「{_esc(rec.get('example_before'))}」→ 改写后「{_esc(rec.get('example_after'))}」")
+            if rec.get("applicability"):
+                lines.append(f"- 适用条件：{_esc(rec.get('applicability'))}")
+            if rec.get("counterexample"):
+                lines.append(f"- 反例/边界：{_esc(rec.get('counterexample'))}")
+        if rec.get("limitations"):
+            lines.append(f"- 局限：{_esc(rec.get('limitations'))}")
+        if rec.get("alternatives"):
+            lines.append(f"- 替代/对照：{_esc(rec.get('alternatives'))}")
+        ev = rec.get("evaluation") or {}
+        if ev:
+            lines.append(f"- 评估明细：相关性 {ev.get('relevance')}；实现/内容强度 {ev.get('implementation_strength')}；"
+                         f"维护 {ev.get('maintenance')}；完整性 {ev.get('completeness')}；星标辅助 {ev.get('stars_aux')}；"
+                         f"星标 {ev.get('stars')}；最近推送 {ev.get('pushed_at')}；状态 {ev.get('status')}")
+        lines.append("- 依据（逐字可定位）：")
+        for item in rec.get("evidence") or []:
+            link = _safe_url(item.get("url"))
+            target = f" [来源]({link})" if link else ""
+            lines.append(f"  - `{_esc(item.get('evidence_id'))}`（{_esc(item.get('kind'))}）{target}：「{_esc(item.get('quote'))}」")
+        lines.append("")
+
+    lines.append("## 三、待核实与未推荐（含反例）")
+    lines.append("")
+    if needs:
+        lines.append("### 待核实")
+        for n in needs:
+            post = _safe_url(n.get("post"))
+            lines.append(f"- {_esc(n.get('repo') or n.get('name'))}：{_esc(n.get('reason'))}"
+                         + (f"（线索：{post}）" if post else ""))
+    if insuff:
+        lines.append("### 证据不足 / 概念-only / 偏离主题")
+        for e in insuff:
+            lines.append(f"- {_esc(e.get('repo') or e.get('name'))}：{_esc(e.get('reason'))}")
+    if validation.get("citation_issues"):
+        lines.append("### 引文问题")
+        for issue in validation["citation_issues"]:
+            lines.append(f"- {_esc(issue.get('repo'))} `{_esc(issue.get('evidence_id'))}`：{_esc(issue.get('reason'))}")
+    if not needs and not insuff and not validation.get("citation_issues"):
+        lines.append("- 无。")
+    lines.append("")
+
+    lines.append("## 四、发现路径与覆盖账本")
+    lines.append("")
+    recall = validation.get("recall") or {}
+    lines.append(f"- 候选池 {recall.get('candidate_pool', 0)} 个；发现路径计数：{json.dumps(recall.get('discovery_paths') or {}, ensure_ascii=False)}。")
+    lines.append(f"- 社媒帖子解析 {recall.get('social_posts_parsed', 0)} 条；重复转载去重 {recall.get('social_reposts_deduplicated', 0)} 条；循环/重复节点停止 {recall.get('cycles_stopped', 0)} 次；剪枝偏题分支 {recall.get('pruned_branches', 0)} 个。")
+    if recall.get("recommended_low_star") or recall.get("recommended_by_social"):
+        lines.append(f"- 低星（≤10）推荐：{', '.join(recall.get('recommended_low_star') or []) or '无'}；经社媒线索推荐：{', '.join(recall.get('recommended_by_social') or []) or '无'}。")
+    if recall.get("rejected_high_star_mismatch"):
+        lines.append("- 高星但未通过（同名/缺实现/偏题）："
+                     + "；".join(f"{x.get('repo')}（★{x.get('stars')}，{x.get('reason')}）" for x in recall["rejected_high_star_mismatch"]))
+    if recall.get("concept_only"):
+        lines.append("- 只有概念没有实现证据：" + "、".join(recall["concept_only"]))
+    if recall.get("missed_reasons"):
+        lines.append("- 遗漏/受限原因：" + "；".join(_esc(m) for m in recall["missed_reasons"]))
+    lines.append("")
+    for rnd in coverage.get("rounds") or []:
+        lines.append(f"### 第 {rnd.get('round')} 轮")
+        lines.append(f"- 尝试来源：{', '.join(rnd.get('sources_attempted') or []) or '无'}；新增独立项目 {rnd.get('new_independent_count', 0)} 个：{', '.join(rnd.get('new_independent_projects') or []) or '无'}。")
+        lines.append(f"- 查询：{len(rnd.get('queries') or [])} 条；成功 {sum(1 for q in rnd.get('queries') or [] if q.get('status') == 'ok')} 条。")
+        for q in rnd.get("queries") or []:
+            err = f"（{q.get('error_class')}）" if q.get("error_class") else ""
+            new_count = len(q.get('new_repos') or []) if isinstance(q.get('new_repos'), list) else int(q.get('new_independent_projects') or 0)
+            lines.append(f"  - {q.get('platform')}：`{_esc(q.get('query'))}` → {q.get('status')}{err}，结果 {q.get('results', 0)}，新增 {new_count}")
+        if rnd.get("pruned_branches"):
+            lines.append("- 剪枝：" + "；".join(f"{x.get('repo')}（{x.get('reason')}）" for x in rnd["pruned_branches"]))
+        if rnd.get("next_steps"):
+            lines.append("- 下一步：" + "；".join(_esc(s) for s in rnd["next_steps"]))
+        lines.append("")
+
+    lines.append("## 五、验收边界与方法说明")
+    lines.append("")
+    lines.append(f"- 验收状态：**{status}**；完成条件：{('；'.join(completion.get('criteria') or []))}")
+    lines.append("- 程序校验：逐字引文绑定、实现/内容证据门槛、去重、排序复算；语义解读由宿主撰写，不运行陌生仓库代码。")
+    lines.append("- 星标与作者名气不是推荐门槛；低知名度与陌生作者通过机制查询、关系扩展和社媒线索获得独立机会。")
+    if gaps:
+        lines.append("- 缺口分类：" + "；".join(_esc(f"{g.get('platform')}：{g.get('kind')}（{g.get('error_class') or g.get('detail') or ''}）") for g in gaps))
+    for key in ("comparison_notes",):
+        if isinstance(validation.get(key), str) and validation.get(key):
+            lines.append(f"- 补充说明：{_esc(validation[key])}")
+    if report_path:
+        lines.append(f"\n详细证据与用量：`{Path(report_path).parent}`（`evidence.json`、`coverage.json`、`ranking.json`、`verification.json`、`usage.json`）。")
+    lines.append("")
+    return "\n".join(lines)

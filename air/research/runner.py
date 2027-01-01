@@ -547,7 +547,8 @@ def _check_links(evidence_pack):
 def _artifact_paths(run_dir):
     names = ["manifest.json", "plan.json", "evidence.json", "coverage.json", "budget.json",
              "synthesis_request.json", "synthesis.json", "claim_review_request.json", "claim_review.json",
-             "ranking.json", "verification.json", "digest.json", "usage.json",
+             "ranking.json", "verification.json", "digest.json", "usage.json", "evaluation.json",
+             "raw_cache.json",
              "report.md", "answer.md", "reproduce.md", "state.json", "rounds/round_1.json", "rounds/round_2.json"]
     return {name: str(run_dir / name) for name in names if (run_dir / name).is_file()}
 
@@ -765,6 +766,87 @@ def _retrieve(plan, run_dir, window, limits, *, existing_budget=None, progress=N
             "next_step": manifest["next_step"]}
 
 
+def _validate_discovery_run(run_dir, synthesis_path=None, *, progress=None):
+    """Validate a project/method discovery run and render report + answer."""
+    from .answer import compose_chat_answer
+    from .projects import render_discovery_report, validate_discovery_synthesis
+    run_dir = Path(run_dir)
+    started = time.monotonic()
+    emit = _progress_printer(progress)
+    plan = _load_json(run_dir / "plan.json") or {}
+    evidence_pack = _load_json(run_dir / "evidence.json")
+    coverage = _load_json(run_dir / "coverage.json")
+    if not plan or not evidence_pack:
+        raise ValueError(f"run directory is missing plan.json or evidence.json: {run_dir}")
+    evidence_pack.setdefault("plan", plan)
+    if coverage is not None:
+        evidence_pack["coverage"] = coverage
+    else:
+        coverage = evidence_pack.get("coverage") or {}
+    source_path = Path(synthesis_path) if synthesis_path else (run_dir / "synthesis.json")
+    if not source_path.is_file():
+        manifest = _load_json(run_dir / "manifest.json") or {}
+        return {"status": "needs_host_synthesis", "run_id": plan.get("run_id"), "run_dir": str(run_dir),
+                "synthesis_request_path": str(run_dir / "synthesis_request.json"),
+                "evidence_path": str(run_dir / "evidence.json"),
+                "coverage_path": str(run_dir / "coverage.json"),
+                "next_step": manifest.get("next_step") or "等待宿主写 synthesis.json 后再 --resume --synthesis"}
+    synthesis = _load_json(source_path)
+    if synthesis is None:
+        raise ValueError(f"synthesis is not valid JSON: {source_path}")
+    if source_path.resolve() != (run_dir / "synthesis.json").resolve():
+        _write_json(run_dir / "synthesis.json", synthesis)
+    # Rebuild a lightweight evaluation view from stored candidates when possible.
+    evaluation = _load_json(run_dir / "evaluation.json") or {"recall": {}, "evaluations": []}
+    validation = validate_discovery_synthesis(synthesis, evidence_pack, evaluation)
+    if isinstance(synthesis.get("comparison_notes"), str):
+        validation["comparison_notes"] = synthesis["comparison_notes"]
+    validation["completion"] = validation.get("completion") or {}
+    report = render_discovery_report(plan=plan, evidence_pack=evidence_pack, validation=validation,
+                                     evaluation=evaluation, report_path=str(run_dir / "report.md"))
+    (run_dir / "report.md").write_text(report, encoding="utf-8")
+    _write_json(run_dir / "ranking.json", {
+        "schema": "air.research.discovery_ranking.v1",
+        "research_type": validation["research_type"],
+        "recommendations": validation["recommendations"],
+        "needs_verification": validation["needs_verification"],
+        "insufficient": validation["insufficient"],
+        "status_counts": validation["status_counts"],
+        "completion": validation["completion"], "gaps": validation["gaps"],
+    })
+    _write_json(run_dir / "verification.json", {
+        "schema": validation["schema"], "verification": validation["verification"],
+        "citation_issues": validation["citation_issues"], "rejected": validation["rejected"],
+        "duplicates_removed": validation["duplicates_removed"],
+        "recall": validation["recall"], "completion": validation["completion"],
+    })
+    acceptance_view = dict(validation["completion"])
+    acceptance_view["gaps"] = validation["gaps"]
+    chat_answer = compose_chat_answer(query=plan.get("query_raw"), validation=validation,
+                                      acceptance=acceptance_view, evidence_pack=evidence_pack,
+                                      synthesis=synthesis, report_path=str(run_dir / "report.md"),
+                                      answer_path=str(run_dir / "answer.md"))
+    (run_dir / "answer.md").write_text(chat_answer, encoding="utf-8")
+    manifest = _load_json(run_dir / "manifest.json") or {}
+    manifest.update({"status": validation["completion"].get("status"), "acceptance": validation["completion"],
+                     "report_path": str(run_dir / "report.md"), "answer_path": str(run_dir / "answer.md"),
+                     "pending_review": False, "next_step": "已校验并成稿；可运行 air research --validate <run_dir> 复核",
+                     "artifacts": _artifact_paths(run_dir)})
+    _write_json(run_dir / "manifest.json", manifest)
+    _write_usage(run_dir, stage="validate", elapsed_s=time.monotonic() - started)
+    emit(f"[research] 校验完成：{manifest['status']}；推荐 {len(validation['recommendations'])} 条，待核实 {len(validation['needs_verification'])} 条，证据不足 {len(validation['insufficient'])} 条")
+    return {"status": manifest["status"], "research_type": validation["research_type"],
+            "run_id": manifest.get("run_id") or plan.get("run_id"), "run_dir": str(run_dir),
+            "report_path": str(run_dir / "report.md"), "answer_path": str(run_dir / "answer.md"),
+            "ranking_path": str(run_dir / "ranking.json"),
+            "verification_path": str(run_dir / "verification.json"),
+            "recommendations": [{"rank": r["rank"], "name": r["name"], "repo": r["repo"],
+                                 "score": r.get("score")} for r in validation["recommendations"]],
+            "needs_verification": [n.get("repo") or n.get("name") for n in validation["needs_verification"]],
+            "insufficient": [n.get("repo") or n.get("name") for n in validation["insufficient"]],
+            "gaps": validation["gaps"], "answer": chat_answer}
+
+
 def _replan(run_dir, *, background=None, sources=None, days=None, depth=None,
             language=None, exclusions=None, progress=None):
     """A1: revise a saved plan's intent/parameters and keep a revision trail."""
@@ -813,7 +895,8 @@ def _replan(run_dir, *, background=None, sources=None, days=None, depth=None,
 def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=None,
                  run_id=None, resume=None, synthesis_path=None, claim_review_path=None, validate=None,
                  limits=None, progress=None, now=None, commands=None,
-                 background=None, language=None, exclusions=None, plan_only=False, replan=None):
+                 background=None, language=None, exclusions=None, plan_only=False, replan=None,
+                 discovery_backend=None):
     """Run, resume or validate one bounded research job.
 
     Modes:
@@ -826,6 +909,10 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
         return _replan(replan, background=background, sources=sources, days=days, depth=depth,
                        language=language, exclusions=exclusions, progress=progress)
     if validate:
+        run_dir = Path(validate)
+        vplan = _load_json(run_dir / "plan.json") or {}
+        if vplan.get("research_type") in ("projects", "methods"):
+            return _validate_discovery_run(run_dir, synthesis_path, progress=progress)
         return _validate_and_render(validate, synthesis_path, claim_review_path=claim_review_path, progress=progress)
     if resume:
         run_dir = Path(resume)
@@ -833,6 +920,8 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
         plan = _load_json(run_dir / "plan.json") or (state or {}).get("plan")
         if not plan:
             raise ValueError(f"resume directory has no plan.json: {run_dir}")
+        if plan.get("research_type") in ("projects", "methods"):
+            return _validate_discovery_run(run_dir, synthesis_path, progress=progress)
         if claim_review_path or synthesis_path or (run_dir / "synthesis.json").is_file():
             return _validate_and_render(run_dir, synthesis_path, claim_review_path=claim_review_path, progress=progress)
         # Continue retrieval from the persisted plan/window/budget.
@@ -879,4 +968,25 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
             f"air research --resume {run_dir} --synthesis {run_dir / 'synthesis.json'} --json",
         ]
     emit(f"[research] 拆题完成：主题「{params['topic_raw']}」→ 英文检索词「{params['topic_en']}」；平台 {','.join(params['sources'])}；天数 {params['days']}；深度 {params['depth']}；产品 {','.join(params['products']) or '无'}")
+    if params.get("research_type") in ("projects", "methods"):
+        from .projects import LiveProjectBackend, run_project_discovery, write_discovery_outputs
+        backend = discovery_backend if discovery_backend is not None else LiveProjectBackend(run_dir)
+        result = run_project_discovery(plan, backend, run_dir, progress=emit,
+                                       max_requests=(limits or {}).get("max_total_requests"),
+                                       now=now_utc)
+        write_discovery_outputs(plan, run_dir, result)
+        _write_usage(run_dir, stage="retrieve", elapsed_s=result["budget"].get("elapsed_s") or 0.0)
+        return {"status": "needs_host_synthesis", "research_type": params["research_type"],
+                "run_id": run_id, "run_dir": str(run_dir),
+                "synthesis_request_path": str(run_dir / "synthesis_request.json"),
+                "evidence_path": str(run_dir / "evidence.json"),
+                "coverage_path": str(run_dir / "coverage.json"),
+                "budget_path": str(run_dir / "budget.json"),
+                "counts": {"candidates": len(result["evaluations"]),
+                           "recommended": len(result["recommended"]),
+                           "needs_verification": len(result["needs_verification"]),
+                           "insufficient": len(result["insufficient"])},
+                "coverage_status": result["coverage"]["completion"]["status"],
+                "gaps": result["coverage"]["gaps"],
+                "next_step": f"宿主写 {run_dir / 'synthesis.json'} 后运行 air research --resume {run_dir} --synthesis {run_dir / 'synthesis.json'}"}
     return _retrieve(plan, run_dir, window, limits_obj, progress=progress, commands=default_commands)

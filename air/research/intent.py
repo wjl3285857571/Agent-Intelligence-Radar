@@ -44,7 +44,7 @@ _WRITING_CONTEXT_TERMS = (
     "novel", "screenplay", "email", "marketing copy", "translation", "proofreading",
 )
 
-_SUPPORTED_SOURCES = ("github", "x", "reddit")
+_SUPPORTED_SOURCES = ("github", "x", "reddit", "douyin", "hackernews", "arxiv")
 
 _SOURCE_PATTERNS = {
     "github": re.compile(r"github|开源仓库|代码仓库", re.IGNORECASE),
@@ -198,7 +198,7 @@ def detect_requested_sources(query, explicit_sources=None):
         if bad:
             raise ValueError("unsupported research source(s): " + ", ".join(bad))
         return [p for p in _SUPPORTED_SOURCES if p in cleaned], "explicit_parameter"
-    found = [p for p in _SUPPORTED_SOURCES if _SOURCE_PATTERNS[p].search(query or "")]
+    found = [p for p in ("github", "x", "reddit") if _SOURCE_PATTERNS[p].search(query or "")]
     if found:
         return found, "explicit_query"
     return None, "not_specified"

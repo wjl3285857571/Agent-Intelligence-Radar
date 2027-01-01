@@ -288,7 +288,11 @@ def decompose(query, *, sources=None, days=None, depth=None, background=None,
         raise ValueError("research query must be non-empty")
     intent = decompose_intent(raw, background=background, sources=sources, days=days,
                               language=language, exclusions=exclusions, depth=depth)
-    if sources:
+    if intent["research_type"] in ("projects", "methods"):
+        # Discovery runs may name extended sources (douyin/hackernews/arxiv);
+        # preserve the caller's order so scheduling is inspectable.
+        resolved_sources = list(intent["explicit"]["sources"]) or list(PLATFORM_ORDER)
+    elif sources:
         resolved_sources = _detect_sources(raw, sources)
     else:
         named = intent["explicit"]["sources"]
