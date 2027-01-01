@@ -502,6 +502,13 @@ def test_full_offline_end_to_end_prepare_then_validate(tmp_path, install_world, 
     assert "验收状态：完整通过" in report and "本次样本中" in report
     assert "规则与上下文在会话重置后丢失" in report and "https://github.com/anthropics/claude-code/issues/101" in report
     assert "gh:fake/repo#999" not in report.split("## 九、证据索引")[1]
+    # 报告开头是一屏摘要，排名与 ranking.json 同源同序，并给出原文入口。
+    assert report.index("## 一屏摘要") < report.index("## 一、本次样本中讨论最集中的工作流痛点") < report.index("### 1. ")
+    summary = report.split("## 一屏摘要", 1)[1].split("## 一、本次样本中讨论最集中的工作流痛点", 1)[0]
+    for point in ranking["ranking"]:
+        assert f"{point['rank']}. {point['name']}：{point['independent_discussions']} 个独立讨论串" in summary
+    assert top["evidence"][0]["url"] in summary and "原文入口" in summary
+    assert "只代表本次样本" in summary and "本次已深读且入窗" in summary
 
     # CLI --validate --json emits parseable JSON on stdout (no network needed).
     repo_root = Path(__file__).resolve().parents[2]

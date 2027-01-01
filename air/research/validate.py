@@ -449,6 +449,89 @@ def _strength_label(value):
     return {"direct": "直接证据", "inferred": "推断（已降级标注）", "insufficient": "证据不足"}.get(value, "未复核")
 
 
+def _one_screen_summary(*, plan, evidence_pack, window, coverage, validation, acceptance):
+    """Lead the report with a one-screen summary built from the same validation result."""
+    ranking = validation.get("ranking") or []
+    single_clues = validation.get("single_clues") or []
+    inferred_claims = validation.get("inferred_claims") or []
+    insufficient_claims = validation.get("insufficient_claims") or []
+    pending_claims = validation.get("pending_claims") or []
+    sources = [s for s in (plan.get("sources") or []) if s]
+    platforms_cov = coverage.get("platforms") or {}
+    platform_bits = []
+    for platform in sources:
+        info = platforms_cov.get(platform) or {}
+        if "deep_read_in_window" in info:
+            platform_bits.append(f"{_text(platform)} {int(info.get('deep_read_in_window') or 0)}")
+    total_valid = (coverage.get("totals") or {}).get("deep_read_in_window")
+    if total_valid is None:
+        if platform_bits:
+            total_valid = sum(int((platforms_cov.get(p) or {}).get("deep_read_in_window") or 0) for p in sources)
+        else:
+            total_valid = len(evidence_pack.get("items") or [])
+    lines = ["## 一屏摘要", ""]
+    sample = (f"- **样本**：{window.get('start_utc')} 至 {window.get('end_utc')}（UTC，{window.get('days')} 天），"
+              f"本次已深读且入窗 {int(total_valid)} 个独立讨论串")
+    if platform_bits:
+        sample += "（" + "，".join(platform_bits) + "）"
+    lines.append(sample + "。")
+    limits = ["只代表本次样本，不代表全网或总体热度。"]
+    visibility = []
+    if "x" in sources:
+        visibility.append("X 只记录页面可见回复")
+    if "reddit" in sources:
+        visibility.append("Reddit 可见评论可能少于声明总数")
+    if "github" in sources:
+        visibility.append("GitHub 仅统计公开 Issue，PR 已排除")
+    if visibility:
+        limits.append("；".join(visibility) + "，存在检索与可见性偏差。")
+    product_gaps = [g for g in (coverage.get("product_gaps") or plan.get("product_gaps") or [])
+                    if g.get("product")]
+    if product_gaps:
+        names = "、".join(_text(g.get("product")) for g in product_gaps[:4])
+        limits.append(f"未覆盖产品 {len(product_gaps)} 个（{names}），详见第八节。")
+    lines.append("- **样本限制**：" + "".join(limits))
+    lines.append(f"- **核心发现**（主排行 {len(ranking)} 条，与后文及 `ranking.json` 同源于本次校验结果）：")
+    if ranking:
+        for point in ranking:
+            platforms = "、".join(point.get("platforms") or []) or "—"
+            single_note = "，单平台" if point.get("single_source") else ""
+            lines.append(f"  - {point['rank']}. {_text(point['name'])}："
+                         f"{point['independent_discussions']} 个独立讨论串（{_text(platforms)}{single_note}）")
+            links = []
+            for ev in point.get("evidence") or []:
+                link = f"{_text(ev.get('platform'))} · {_safe_link(ev.get('title'), ev.get('url'))}"
+                if link not in links:
+                    links.append(link)
+                if len(links) >= 2:
+                    break
+            if links:
+                lines.append(f"    - 原文入口：{' · '.join(links)}")
+    elif validation.get("pending_review"):
+        lines.append("  - 复核尚未完成、缺失或存在冲突/过期，暂不排名；请先处理待复核项。")
+    else:
+        lines.append("  - 没有达到入榜门槛（≥2 个独立讨论串、结论为直接证据）的主排行结论，证据不足，不凑数。")
+    lines.append(f"- **其他**：单一线索 {len(single_clues)} 条，推断降级 {len(inferred_claims)} 条，"
+                 f"证据不足 {len(insufficient_claims)} 条，待复核 {len(pending_claims)} 条。")
+    if single_clues:
+        clue_bits = []
+        for point in single_clues[:6]:
+            platforms = "、".join(point.get("platforms") or []) or "—"
+            clue_bits.append(f"{_text(point['name'])}（{point['independent_discussions']} 个讨论串，{_text(platforms)}）")
+        suffix = " 等" if len(single_clues) > 6 else ""
+        lines.append("- **单一线索（未入主排行）**：" + "；".join(clue_bits) + suffix + "。")
+    gaps = acceptance.get("gaps") or []
+    status_line = f"- **验收状态**：{_text(acceptance.get('status'))}"
+    if gaps:
+        status_line += f"；主要缺口：{_text(gaps[0])}"
+        if len(gaps) > 1:
+            status_line += f"（共 {len(gaps)} 项，详见第八节）"
+    lines.append(status_line + "。")
+    lines.append("- **详细证据**：以下依次为主排行逐条证据与反例、单一线索、方法、样本覆盖、复核计数、补搜记录与证据索引；摘要不替代详细证据。")
+    lines.append("")
+    return lines
+
+
 def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance, synthesis):
     window = evidence_pack.get("window") or {}
     coverage = evidence_pack.get("coverage") or {}
@@ -472,6 +555,9 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
         lines.append(">")
         lines.append(f"> **引用问题提示**：存在 {len(validation['citation_issues'])} 条不可定位或无效引用，未计票。")
     lines.append("")
+    lines.extend(_one_screen_summary(
+        plan=plan, evidence_pack=evidence_pack, window=window, coverage=coverage,
+        validation=validation, acceptance=acceptance))
     lines.append("## 一、本次样本中讨论最集中的工作流痛点（主排行）")
     lines.append("")
     lines.append("排序规则：只统计复核判定为 `direct_support` 的引用，按独立讨论串数降序；平手看平台覆盖；仍相同则并列。反例、仅背景、证据不足不投票；同一讨论串在同一主张只计一次；平台覆盖只统计有直接支持材料的平台，不把仅转载或无支持材料的平台算入。结论或影响被复核标为推断的，降级标注、不进入主排行。")

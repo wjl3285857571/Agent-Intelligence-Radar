@@ -548,3 +548,136 @@ def test_old_post_new_reply_rule_is_preserved():
     rejected = validate_synthesis(bad, p, make_review(bad, p))
     assert rejected["pending_review"] is True
     assert rejected["citation_issues"][0]["reason"] == "quote_not_in_in_window_reply"
+
+
+# ------------------------------------------------------------------ one-screen summary
+
+SUMMARY_HEADING = "## 一屏摘要"
+DETAIL_HEADING = "## 一、本次样本中讨论最集中的工作流痛点"
+
+
+def _summary_section(report):
+    assert report.index(SUMMARY_HEADING) < report.index(DETAIL_HEADING)
+    return report[report.index(SUMMARY_HEADING):report.index(DETAIL_HEADING)]
+
+
+def _summary_fixture():
+    items = [
+        item("gh:a/b#1", "github", "Quota issue", "The quota ran out before the reset."),
+        item("x:1", "x", "Quota thread", "I exhausted my allowance days before the reset."),
+        item("rd:p1", "reddit", "Quota post", "I burned through 70% of my weekly allowance in four hours.",
+             comments=[{"comment_id": "c1", "author": "u", "created_at": "2026-12-30T10:00:00Z",
+                        "content": "Same here, out of usage until tomorrow.", "is_bot": False}]),
+        item("rd:p2", "reddit", "Lonely clue", "Only one mention of diff noise."),
+    ]
+    p = pack(items)
+    syn = {"pain_points": [
+        {"claim_id": "c1", "name": "额度会在重置前提前耗尽", "blocked_at": "长会话", "impact": "工作中断",
+         "summary": "多位用户报告额度提前耗尽。",
+         "evidence": [{"evidence_id": it["evidence_id"], "quote": it["body"]} for it in items[:3]]},
+        {"claim_id": "c2", "name": "单条线索：diff 噪声", "blocked_at": "改代码", "impact": "返工",
+         "summary": "只有一条讨论。",
+         "evidence": [{"evidence_id": "rd:p2", "quote": "Only one mention of diff noise."}]},
+    ]}
+    return syn, p
+
+
+def test_report_opens_with_one_screen_summary_from_same_validation_as_ranking():
+    syn, p = _summary_fixture()
+    result = validate_synthesis(syn, p, make_review(syn, p))
+    acceptance = acceptance_status(p, rounds_ok(), result)
+    assert acceptance["status"] == "完整通过" and acceptance["gaps"] == []
+    report = render_report(run_id="r", plan=p["plan"], evidence_pack=p, rounds=rounds_ok(),
+                           validation=result, acceptance=acceptance, synthesis=syn)
+    summary = _summary_section(report)
+
+    # 摘要位于报告最前，详细证据（引文原句、分项计数、证据索引）全部在其后。
+    assert report.index(SUMMARY_HEADING) < report.index(DETAIL_HEADING) < report.index("### 1. 额度会在重置前提前耗尽")
+    assert "The quota ran out before the reset." not in summary
+    assert "The quota ran out before the reset." in report.split(DETAIL_HEADING, 1)[1]
+
+    # 样本与限制。
+    assert "2026-12-24T12:00:00Z 至 2026-12-31T12:00:00Z（UTC，7 天）" in summary
+    assert "本次已深读且入窗 4 个独立讨论串（github 1，reddit 2，x 1）" in summary
+    assert "只代表本次样本，不代表全网或总体热度" in summary
+    assert "GitHub 仅统计公开 Issue" in summary and "X 只记录页面可见回复" in summary
+    assert "Reddit 可见评论可能少于声明总数" in summary
+
+    # 核心发现的排名、讨论数、平台与 ranking 结果逐条一致且同序。
+    assert "**核心发现**（主排行 1 条" in summary
+    positions = []
+    for point in result["ranking"]:
+        line = f"{point['rank']}. {point['name']}：{point['independent_discussions']} 个独立讨论串"
+        assert line in summary
+        assert f"（{'、'.join(point['platforms'])}）" in summary
+        positions.append(summary.index(line))
+    assert positions == sorted(positions)
+    assert result["ranking"][0]["single_source"] is False and "单平台" not in summary
+
+    # 原文入口：每条主排行最多两条可点原链，证据索引里的其余链接仍在详细部分。
+    assert summary.count("原文入口") == len(result["ranking"])
+    assert "[Quota issue](https://github.com/a/b/issues/1)" in summary
+    assert "[Quota thread](https://example.org/x/x:1)" in summary
+    assert "https://example.org/reddit/rd:p1" not in summary
+    assert "https://example.org/reddit/rd:p1" in report.split(DETAIL_HEADING, 1)[1]
+
+    # 单一线索、计数与验收状态。
+    assert "单一线索 1 条" in summary and "待复核 0 条" in summary
+    assert "**单一线索（未入主排行）**：单条线索：diff 噪声（1 个讨论串，reddit）" in summary
+    assert "**验收状态**：完整通过" in summary
+    assert "主要缺口" not in summary
+
+
+def test_one_screen_summary_marks_single_platform_and_escapes_untrusted_fields():
+    items = [
+        item("gh:a/b#1", "github", "标题<script>alert(1)</script>", "direct quote one"),
+        item("gh:a/b#2", "github", "另一个标题", "direct quote two"),
+    ]
+    items[0]["url"] = "javascript:alert(1)"
+    p = pack(items)
+    syn = {"pain_points": [{"claim_id": "c1",
+        "name": "痛点 [click](javascript:alert(1)) <script>x</script>", "blocked_at": "步骤",
+        "impact": "影响", "summary": "摘要",
+        "evidence": [{"evidence_id": "gh:a/b#1", "quote": "direct quote one"},
+                     {"evidence_id": "gh:a/b#2", "quote": "direct quote two"}]}]}
+    result = validate_synthesis(syn, p, make_review(syn, p))
+    acceptance = acceptance_status(p, rounds_ok(), result)
+    report = render_report(run_id="r", plan=p["plan"], evidence_pack=p, rounds=rounds_ok(),
+                           validation=result, acceptance=acceptance, synthesis=syn)
+    summary = _summary_section(report)
+
+    assert result["ranking"][0]["single_source"] is True
+    assert "2 个独立讨论串（github，单平台）" in summary
+    assert "<script>" not in summary and "&lt;script&gt;" in summary
+    assert "javascript:" not in summary and "](javascript" not in summary
+    # 不安全的 URL 只保留转义后的标题文本，不生成链接。
+    assert "原文入口：github · 标题&lt;script&gt;alert\\(1\\)&lt;/script&gt; · github · [另一个标题](https://github.com/a/b/issues/2)" in summary
+
+
+def test_one_screen_summary_hides_ranking_when_pending_or_insufficient():
+    syn, p = _summary_fixture()
+
+    pending = validate_synthesis(syn, p)
+    pending_acceptance = acceptance_status(p, rounds_ok(), pending)
+    pending_report = render_report(run_id="r", plan=p["plan"], evidence_pack=p, rounds=rounds_ok(),
+                                   validation=pending, acceptance=pending_acceptance, synthesis=syn)
+    pending_summary = _summary_section(pending_report)
+    assert "**验收状态**：待复核" in pending_summary
+    assert "复核尚未完成、缺失或存在冲突/过期，暂不排名" in pending_summary
+    assert "待复核 2 条" in pending_summary
+    assert "原文入口" not in pending_summary and "### 1." not in pending_summary
+    assert "（共 2 项，详见第八节）" in pending_summary
+
+    clue_only = {"pain_points": [syn["pain_points"][1]]}
+    clue_result = validate_synthesis(clue_only, p, make_review(clue_only, p))
+    clue_acceptance = acceptance_status(p, rounds_ok(), clue_result)
+    assert clue_acceptance["status"] == "证据不足"
+    clue_report = render_report(run_id="r", plan=p["plan"], evidence_pack=p, rounds=rounds_ok(),
+                                validation=clue_result, acceptance=clue_acceptance, synthesis=clue_only)
+    clue_summary = _summary_section(clue_report)
+    assert "**验收状态**：证据不足" in clue_summary
+    assert "没有达到入榜门槛（≥2 个独立讨论串、结论为直接证据）的主排行结论" in clue_summary
+    assert "原文入口" not in clue_summary
+    assert "单条线索：diff 噪声（1 个讨论串，reddit）" in clue_summary
+    assert "主要缺口：没有通过复核且达到入榜门槛" in clue_summary
+    assert "详见第八节" not in clue_summary
