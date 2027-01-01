@@ -475,3 +475,84 @@ def test_cache_prevents_repeat_charge(tmp_path, monkeypatch):
     third = Collector(Budget(Limits()), ResearchCache(tmp_path / "cache.json")).verify_repo(
         "Claude Code", "anthropics/claude-code")
     assert third["cache_hit"] is True and third["requests"] == 0 and len(calls) == 1
+
+
+# ------------------------------------------------------------------ A1 intent
+
+def test_a1_prompt_question_decomposes_differently_under_three_contexts():
+    from air.research.plan import decompose
+    plain = decompose("怎么更好地写 Prompt？")
+    coding = decompose("怎么更好地写 Prompt？", background="我在做 Python 后端编程和代码调试，想提升给 AI 的提示词效果")
+    writing = decompose("怎么更好地写营销文案的 Prompt？")
+    assert plain["research_type"] == coding["research_type"] == writing["research_type"] == "methods"
+    assert plain["intent"]["scene"] == "general"
+    assert plain["intent"]["scene_source"] == "default_general"
+    assert coding["intent"]["scene"] == "coding"
+    assert coding["intent"]["scene_source"] == "background_inferred"
+    assert coding["intent"]["background_provided"] is True
+    assert writing["intent"]["scene"] == "writing"
+    assert writing["intent"]["scene_source"] == "explicit_query"
+    assert writing["intent"]["explicit"]["scene"] == "writing"
+    # Different scenes produce visibly different plans, not just a label.
+    assert plain["intent"]["dimensions"] != coding["intent"]["dimensions"] or coding["intent"]["scene"] in str(coding["intent"]["dimensions"])
+    assert coding["intent"]["open_questions"] != plain["intent"]["open_questions"]
+    # No background -> no default 7-day cut and no forced coding scene.
+    assert plain["days"] is None and coding["days"] is None and writing["days"] is None
+    assert "编程" not in str(plain["intent"]["goal"])
+
+
+def test_a1_project_and_pain_questions_get_type_specific_evidence_standards():
+    from air.research.plan import decompose
+    project = decompose("帮我找关于 Agent 自我进化的开源项目")
+    assert project["research_type"] == "projects" and project["days"] is None
+    assert project["intent"]["necessary_sources"]["primary"] == ["github"]
+    assert "实现依据" in project["intent"]["evidence_standard"]
+    assert "星标" in project["intent"]["evidence_standard"]
+    assert any("机制" in d["question"] for d in project["intent"]["dimensions"])
+
+    pain = decompose("近七天 GitHub、X 和 Reddit 上 AI 编程工作流痛点")
+    assert pain["research_type"] == "pain_points" and pain["days"] == 7
+    assert set(pain["sources"]) == {"github", "x", "reddit"}
+    assert "独立讨论串" in pain["intent"]["evidence_standard"]
+    assert pain["intent"]["explicit"]["days"] == 7
+
+    # Open-ended plans can still build round-1 queries (no time cut).
+    q = round1_queries(project, None, [])
+    assert "created:>=" not in json.dumps(q) and q["github"]
+    assert q["reddit"][0]["params"]["time_range"] == "all"
+
+
+def test_a1_explicit_constraints_win_and_inference_is_separated():
+    from air.research.plan import decompose
+    p = decompose("最近 14 天用英文看 Reddit 的 Rust 异步讨论，不要 GitHub", sources=["reddit", "x"], days=3)
+    assert set(p["sources"]) == {"reddit", "x"} and p["days"] == 3
+    intent = p["intent"]
+    assert set(intent["explicit"]["sources"]) == {"reddit", "x"}
+    assert intent["explicit"]["days"] == 3
+    assert intent["explicit"]["language"] == "en"
+    assert "GitHub" in intent["explicit"]["exclusions"]
+    assert intent["inferred"]["scene"] == "general"
+    # Explicit language in the question is honoured without an explicit arg.
+    q = decompose("用英文整理关于本地检索的方案")
+    assert q["intent"]["explicit"]["language"] == "en"
+    # A vague short question may ask exactly one key clarification.
+    vague = decompose("帮我查一下 AI")
+    assert vague["intent"]["clarification"]["needed"] is True
+    assert vague["intent"]["clarification"]["question"].count("？") == 1
+
+
+def test_a1_plan_only_and_replan_keep_revision_trail(tmp_path):
+    from air.research import run_research
+    out = run_research("怎么更好地写 Prompt？", output_dir=str(tmp_path / "plan"), run_id="plan-only",
+                       plan_only=True, now=NOW)
+    assert out["status"] == "plan_only" and out["intent"]["scene"] == "general"
+    assert not (tmp_path / "plan" / "evidence.json").exists()
+    # Save the plan so --replan can revise it.
+    (tmp_path / "plan").mkdir(exist_ok=True)
+    (tmp_path / "plan" / "plan.json").write_text(json.dumps(
+        {**out["plan"], "run_id": out["run_id"], "window": out["window"]}, ensure_ascii=False), encoding="utf-8")
+    revised = run_research(replan=str(tmp_path / "plan"), background="我在写 Python 代码，想改进代码审查提示词")
+    assert revised["status"] == "plan_revised" and revised["intent"]["scene"] == "coding"
+    assert revised["revisions"] == 1
+    saved = json.loads((tmp_path / "plan" / "plan.json").read_text())
+    assert saved["intent"]["scene"] == "coding" and len(saved["intent_revisions"]) == 1

@@ -11,6 +11,8 @@ question therefore produces a different plan, which the offline tests check.
 import re
 from datetime import timedelta
 
+from .intent import decompose_intent
+
 
 PRODUCT_CATALOG = (
     {
@@ -146,7 +148,7 @@ _TIME_PATTERNS = (
 
 _STRIP_PATTERNS = (
     r"用内置全网实时数据工具|内置全网实时数据工具|无需\s*API\s*Key|免\s*Key|不用\s*API\s*Key",
-    r"(?:最近|近|过去)\s*\d+\s*(?:天|日)|(?:last|past|recent)\s+\d+\s+days?|(?:最近|近)\s*一周|past\s+week|last\s+week|(?:最近|近)\s*(?:一个月|一月)|past\s+month|last\s+month",
+    r"(?:最近|近|过去)\s*[\d一二两三四五六七八九十]+\s*(?:天|日)|(?:last|past|recent)\s+\d+\s+days?|(?:最近|近)\s*一周|past\s+week|last\s+week|(?:最近|近)\s*(?:一个月|一月)|past\s+month|last\s+month",
     r"what\s+are\s+the|what\s+is\s+the|please\s+|can\s+you\s+|could\s+you\s+|help\s+me\s+|give\s+me\s+(?:a\s+)?(?:brief\s+)?(?:insight|summary|report|brief)|brief\s+insight|most\s+discussed|most\s+popular",
     r"帮我(?:查一下|查|看看|看下|调研一下|调研|分析一下|分析|找一下|找|整理一下|整理|写一份|写个)|请帮我|麻烦帮我|给我(?:一份|一个|看看|查一下)?|来一份|出一份|整理一下|总结一下|汇总一下|查一下|看看|调研一下",
     r"上开发者讨论最多的|开发者讨论最多的|开发者讨论最多|开发者最常遇到的|开发者最常遇到|最常遇到的|讨论最多的|讨论最多|最热门的|最热门|热门的|大家最常遇到的|用户最常遇到的",
@@ -271,13 +273,30 @@ def _detect_depth(query, explicit):
     return "standard"
 
 
-def decompose(query, *, sources=None, days=None, depth=None):
-    """Turn a natural-language research question into explicit parameters and topic terms."""
+def decompose(query, *, sources=None, days=None, depth=None, background=None,
+              language=None, exclusions=None):
+    """Turn a natural-language research question into explicit parameters and topic terms.
+
+    A1: also returns ``research_type`` and an ``intent`` bundle that separates
+    what the user stated from what was inferred.  Without an explicit time
+    request only pain-point research keeps the historical 7-day default; other
+    question types are open-ended (``days=None``) instead of silently limiting
+    the search to the last week.
+    """
     raw = str(query or "").strip()
     if not raw:
         raise ValueError("research query must be non-empty")
-    resolved_sources = _detect_sources(raw, sources)
-    resolved_days = _detect_days(raw, days)
+    intent = decompose_intent(raw, background=background, sources=sources, days=days,
+                              language=language, exclusions=exclusions, depth=depth)
+    if sources:
+        resolved_sources = _detect_sources(raw, sources)
+    else:
+        named = intent["explicit"]["sources"]
+        resolved_sources = ([p for p in PLATFORM_ORDER if p in named] if named
+                            else list(PLATFORM_ORDER))
+    resolved_days = intent["explicit"]["days"]
+    if resolved_days is None:
+        resolved_days = intent["inferred"]["days"] if intent["research_type"] == "pain_points" else None
     resolved_depth = _detect_depth(raw, depth)
     topic_raw = _clean_topic(raw)
     if not topic_raw:
@@ -301,6 +320,8 @@ def decompose(query, *, sources=None, days=None, depth=None):
         "query_raw": raw,
         "sources": resolved_sources,
         "days": resolved_days,
+        "research_type": intent["research_type"],
+        "intent": intent,
         "depth": resolved_depth,
         "topic_raw": topic_raw,
         "topic_zh": topic_raw if _has_cjk(topic_raw) else "",
@@ -319,6 +340,8 @@ def decompose(query, *, sources=None, days=None, depth=None):
 
 
 def _reddit_time_range(days):
+    if days is None:
+        return "all"
     if days <= 1:
         return "day"
     if days <= 7:
@@ -338,7 +361,8 @@ def round1_queries(params, window_start, verified_repos):
     ``verified_repos`` is a list of ``{product, repo, verified, has_issues, gap}``.
     Returns ``{platform: [query dict, ...]}``.
     """
-    start_date = window_start.strftime("%Y-%m-%d")
+    start_date = window_start.strftime("%Y-%m-%d") if window_start is not None else None
+    date_clause = f" created:>={start_date}" if start_date else ""
     core_en = " ".join(params["core_terms"]) or params["topic_en"]
     focus_en = " ".join(params["focus_terms"]) or core_en
     pain_words = params["pain_words"]
@@ -351,14 +375,14 @@ def round1_queries(params, window_start, verified_repos):
         if usable:
             queries.append({
                 "platform": "github",
-                "query": f"{_repo_clause(usable)} is:issue created:>={start_date}",
+                "query": f"{_repo_clause(usable)} is:issue{date_clause}",
                 "lang": "en",
                 "purpose": "repo_issues_new",
                 "params": {"sort": "created", "order": "desc", "per_page": 30},
             })
             queries.append({
                 "platform": "github",
-                "query": f"{_repo_clause(usable)} is:issue created:>={start_date}",
+                "query": f"{_repo_clause(usable)} is:issue{date_clause}",
                 "lang": "en",
                 "purpose": "repo_issues_most_commented",
                 "params": {"sort": "comments", "order": "desc", "per_page": 30},
@@ -367,7 +391,7 @@ def round1_queries(params, window_start, verified_repos):
             # 没有可核实的问题库时才做跨仓库主题检索，避免无关仓库噪声。
             queries.append({
                 "platform": "github",
-                "query": f"{core_en} is:issue created:>={start_date}",
+                "query": f"{core_en} is:issue{date_clause}",
                 "lang": "en",
                 "purpose": "topic_issues_new",
                 "params": {"sort": "created", "order": "desc", "per_page": 15},
@@ -461,7 +485,8 @@ def plan_supplement(params, round1_evidence, round1_queries, window_start, *, ve
     IDs, the query change and the stop reason per platform.
     """
     verified_repos = verified_repos or []
-    start_date = window_start.strftime("%Y-%m-%d")
+    start_date = window_start.strftime("%Y-%m-%d") if window_start is not None else None
+    date_clause = f" created:>={start_date}" if start_date else ""
     core_en = " ".join(params["core_terms"]) or params["topic_en"]
     focus_en = " ".join(params["focus_terms"]) or core_en
     pain_words = params["pain_words"]

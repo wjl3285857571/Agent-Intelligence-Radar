@@ -144,6 +144,12 @@ def _progress_printer(progress):
 
 def _window_info(now_utc, days):
     from datetime import timedelta
+    if days is None:
+        # A1: open-ended research (projects / methods) without an explicit time
+        # request.  The window ends at run start and has no artificial 7-day cut.
+        return {"days": None, "start_utc": _iso(datetime(1970, 1, 1, tzinfo=timezone.utc)),
+                "end_utc": _iso(now_utc), "timezone": "UTC", "inclusive": True,
+                "fixed_at_start": True, "open_ended": True}
     start = now_utc - timedelta(days=days)
     return {"days": days, "start_utc": _iso(start), "end_utc": _iso(now_utc),
             "timezone": "UTC", "inclusive": True, "fixed_at_start": True}
@@ -708,9 +714,55 @@ def _retrieve(plan, run_dir, window, limits, *, existing_budget=None, progress=N
             "next_step": manifest["next_step"]}
 
 
+def _replan(run_dir, *, background=None, sources=None, days=None, depth=None,
+            language=None, exclusions=None, progress=None):
+    """A1: revise a saved plan's intent/parameters and keep a revision trail."""
+    run_dir = Path(run_dir)
+    plan_path = run_dir / "plan.json"
+    plan = _load_json(plan_path)
+    if not plan or not plan.get("query_raw"):
+        raise ValueError(f"run directory has no plan.json with query_raw: {run_dir}")
+    raw = plan["query_raw"]
+    previous_intent = plan.get("intent") or {}
+    prior_background = (previous_intent.get("scene_evidence") or {}).get("background")
+    new_params = decompose(raw, sources=sources if sources is not None else plan.get("sources"),
+                           days=days, depth=depth if depth is not None else plan.get("depth"),
+                           background=background if background is not None else prior_background,
+                           language=language, exclusions=exclusions)
+    now_utc = _utc_now()
+    revisions = plan.get("intent_revisions") if isinstance(plan.get("intent_revisions"), list) else []
+    revisions.append({"at": _iso(now_utc), "background": background,
+                      "previous_type": previous_intent.get("research_type"),
+                      "new_type": new_params["research_type"],
+                      "previous_sources": plan.get("sources"), "new_sources": new_params["sources"],
+                      "previous_days": plan.get("days"), "new_days": new_params["days"]})
+    window = _window_info(now_utc, new_params["days"])
+    merged = {**new_params, "run_id": plan.get("run_id"), "window": window,
+              "limits": plan.get("limits"), "intent_revisions": revisions,
+              "replanned_at": _iso(now_utc)}
+    # Keep retrieval artifacts only when sources/days/window did not change.
+    compatible = (plan.get("sources") == new_params["sources"]
+                  and plan.get("days") == new_params["days"]
+                  and previous_intent.get("research_type") == new_params["research_type"])
+    merged["replan_compatible_with_existing_retrieval"] = compatible
+    if compatible:
+        for key in ("products_verified", "product_gaps", "round1_queries", "supplement_queries"):
+            if key in plan:
+                merged[key] = plan[key]
+    _write_json(plan_path, merged)
+    return {"status": "plan_revised", "run_dir": str(run_dir),
+            "research_type": merged["research_type"], "sources": merged["sources"],
+            "days": merged["days"], "depth": merged["depth"], "window": window,
+            "intent": merged["intent"], "revisions": len(revisions),
+            "compatible_with_existing_retrieval": compatible,
+            "next_step": ("可继续 air research --resume <run_dir>" if compatible
+                         else "范围已变：建议用新 --output-dir 重新检索，或在无检索结果时直接 --resume")}
+
+
 def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=None,
                  run_id=None, resume=None, synthesis_path=None, claim_review_path=None, validate=None,
-                 limits=None, progress=None, now=None, commands=None):
+                 limits=None, progress=None, now=None, commands=None,
+                 background=None, language=None, exclusions=None, plan_only=False, replan=None):
     """Run, resume or validate one bounded research job.
 
     Modes:
@@ -719,6 +771,9 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
       * ``--validate DIR [--synthesis FILE] [--claim-review FILE]``: validate existing synthesis and re-render report
     """
     emit = _progress_printer(progress)
+    if replan:
+        return _replan(replan, background=background, sources=sources, days=days, depth=depth,
+                       language=language, exclusions=exclusions, progress=progress)
     if validate:
         return _validate_and_render(validate, synthesis_path, claim_review_path=claim_review_path, progress=progress)
     if resume:
@@ -737,7 +792,8 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
                          commands=commands)
     if not query:
         raise ValueError("research query must be non-empty")
-    params = decompose(query, sources=sources, days=days, depth=depth)
+    params = decompose(query, sources=sources, days=days, depth=depth, background=background,
+                       language=language, exclusions=exclusions)
     now_utc = now or _utc_now()
     if now_utc.tzinfo is None:
         now_utc = now_utc.replace(tzinfo=timezone.utc)
@@ -746,6 +802,24 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
     window = _window_info(now_utc, params["days"])
     limits_obj = limits_for_depth(params["depth"], overrides=limits)
     plan = {**params, "run_id": run_id, "window": window, "limits": limits_obj.__dict__}
+    plan["reproduce_commands"] = [
+        "air research " + json.dumps(params["query_raw"], ensure_ascii=False)
+        + (f" --background {json.dumps(background, ensure_ascii=False)}" if background else "")
+        + f" --sources {','.join(params['sources'])}"
+        + (f" --days {params['days']}" if params["days"] is not None else "")
+        + f" --depth {params['depth']} --output-dir {run_dir} --json",
+    ]
+    if plan_only:
+        intent = params.get("intent") or {}
+        return {"status": "plan_only", "run_id": run_id, "run_dir": str(run_dir),
+                "research_type": params["research_type"], "sources": params["sources"],
+                "days": params["days"], "depth": params["depth"],
+                "topic_raw": params["topic_raw"], "topic_en": params["topic_en"],
+                "products": params["products"], "window": window,
+                "intent": intent,
+                "clarification": intent.get("clarification"),
+                "plan": {k: v for k, v in params.items() if k not in ("intent",)},
+                "next_step": "检查/修订意图后去掉 --plan-only 运行；可用 --replan <run_dir> 记录修订"}
     default_commands = commands
     if default_commands is None:
         source_arg = ",".join(params["sources"])

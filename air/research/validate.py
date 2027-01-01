@@ -470,7 +470,9 @@ def _one_screen_summary(*, plan, evidence_pack, window, coverage, validation, ac
         else:
             total_valid = len(evidence_pack.get("items") or [])
     lines = ["## 一屏摘要", ""]
-    sample = (f"- **样本**：{window.get('start_utc')} 至 {window.get('end_utc')}（UTC，{window.get('days')} 天），"
+    window_text = (f"截至 {window.get('end_utc')}（UTC，不设起始时间）" if window.get("open_ended")
+                   else f"{window.get('start_utc')} 至 {window.get('end_utc')}（UTC，{window.get('days')} 天）")
+    sample = (f"- **样本**：{window_text}，"
               f"本次已深读且入窗 {int(total_valid)} 个独立讨论串")
     if platform_bits:
         sample += "（" + "，".join(platform_bits) + "）"
@@ -546,7 +548,10 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
     lines.append(f"# AIR research 简报：{_text(plan.get('query_raw'))}")
     lines.append("")
     lines.append(f"> **验收状态：{acceptance['status']}**")
-    lines.append(f"> 运行 `{_text(run_id)}` ｜ 时间窗（UTC，固定运行开始时刻 T，含两端）：`{window.get('start_utc')}` 至 `{window.get('end_utc')}` ｜ 天数 {window.get('days')} ｜ 深度 {_text(plan.get('depth'))}")
+    window_label = (f"时间范围（UTC）：截至 `{window.get('end_utc')}`，不设起始（用户未限定时间）"
+                    if window.get("open_ended") else
+                    f"时间窗（UTC，固定运行开始时刻 T，含两端）：`{window.get('start_utc')}` 至 `{window.get('end_utc')}` ｜ 天数 {window.get('days')}")
+    lines.append(f"> 运行 `{_text(run_id)}` ｜ {window_label} ｜ 深度 {_text(plan.get('depth'))}")
     lines.append(f"> 来源：{', '.join(plan.get('sources') or [])} ｜ 口径：以下结论仅代表**本次样本中**已深读、通过主张级复核的证据，不代表全网普遍性。")
     if validation.get("pending_review"):
         lines.append(">")
@@ -661,7 +666,10 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
     lines.append("## 四、方法说明")
     lines.append("")
     lines.append(f"- **拆题与路由**：原题清洗后的主题为「{_text(plan.get('topic_raw'))}」，英文检索词 `{_text(plan.get('topic_en'))}`；产品范围：{', '.join(plan.get('products') or ['（未限定产品）'])}；社区/仓库见下。")
-    lines.append(f"- **时间窗**：固定运行开始时刻 T 为 `{window.get('end_utc')}`，向前 {window.get('days')}×24 小时到 `{window.get('start_utc')}`，按 UTC 含两端。新帖按创建时间；评论引用另行校验其自身创建时间是否在窗内（含两端），缺时间或窗外评论不计票；旧帖只有在窗内有实质性新回复时才计入，并引用该回复；编辑、机器人维护、被索引、采集时间不算新讨论；缺日期单列。")
+    if window.get("open_ended"):
+        lines.append(f"- **时间范围**：用户未限定时间，本轮不设起始时间，截至运行开始时刻 `{window.get('end_utc')}`（UTC）；不套用近 7 天默认窗。新帖按创建时间；评论引用另行校验其自身创建时间不晚于截止时刻，缺时间不计票；旧帖只有在窗口内有实质性新回复时才计入，并引用该回复；编辑、机器人维护、被索引、采集时间不算新讨论；缺日期单列。")
+    else:
+        lines.append(f"- **时间窗**：固定运行开始时刻 T 为 `{window.get('end_utc')}`，向前 {window.get('days')}×24 小时到 `{window.get('start_utc')}`，按 UTC 含两端。新帖按创建时间；评论引用另行校验其自身创建时间是否在窗内（含两端），缺时间或窗外评论不计票；旧帖只有在窗内有实质性新回复时才计入，并引用该回复；编辑、机器人维护、被索引、采集时间不算新讨论；缺日期单列。")
     lines.append("- **去重口径**：GitHub 按仓库+Issue 编号，Reddit 按根帖，X 按可证实的会话根归并；回复、转发、重复命中不重复计票；明显跨平台转载按链接引用或长文本近似合并并保留出处；根帖无法确认的 X 回复单列为不确定，不参与排名。平台覆盖只统计有直接支持材料的平台。")
     lines.append("- **主张级复核**：宿主先写候选主张与候选引用（`synthesis.json`）；程序生成盲审输入 `claim_review_request.json`（只含主张、来源、原文、引文与上下文，不含排名、票数或宿主角色标注）；独立复核者逐条给出 `direct_support` / `counterexample` / `background_only` / `insufficient_evidence`，并写明原句能证明什么、不能证明什么；同时对每条主张的结论与影响强度给出 `direct` / `inferred` / `insufficient` 判断。只有 `direct_support` 计票；结论或影响为推断的降级标注、不进入主排行。")
     lines.append("- **绑定校验**：复核记录绑定确切主张（`claim_hash`）、证据 ID、引文（`quote_hash`）、来源内容（`source_hash`）与引用上下文（`context_hash` + `location`）；改标题、关键论断、引文或源内容后原复核自动失效、不计票且不显示完整通过。同一候选出现支持与反例等互相冲突的有效复核、或同一主张出现冲突的结论/影响强度时，冲突票不计并显式标待复核；完全相同记录只计一次。缺失、过期或不可定位均不计票。")

@@ -208,6 +208,15 @@ def build_parser():
                                  help="--expand 的上下文半径（字符）；缺省返回命中片段全文")
     research_parser.add_argument("--usage", metavar="RUN_DIR",
                                  help="查看某次运行的宿主输入体量、检索请求与可观测用量")
+    research_parser.add_argument("--background", default=None,
+                                 help="可选的宿主上下文（如任务场景）；缺省时问题不锁定编程场景")
+    research_parser.add_argument("--language", default=None, help="输出/来源语言偏好（用户明说要优先）")
+    research_parser.add_argument("--exclude", action="append", default=None,
+                                 help="要排除的来源或关键词，可重复或逗号分隔")
+    research_parser.add_argument("--plan-only", action="store_true",
+                                 help="只拆题并输出可检查的初始计划与 intent，不发起检索")
+    research_parser.add_argument("--replan", metavar="RUN_DIR",
+                                 help="修订已有运行目录的拆题/上下文并保留修订记录")
     return parser
 
 
@@ -376,11 +385,17 @@ def main():
                 overrides["max_total_requests"] = args.max_requests
             if args.deadline_s is not None:
                 overrides["deadline_seconds"] = args.deadline_s
+            exclusions = []
+            for item in args.exclude or []:
+                exclusions.extend(part.strip() for part in str(item).split(",") if part.strip())
             report = run_research(args.query, sources=sources, days=args.days, depth=args.depth,
                                   output_dir=args.output_dir, run_id=args.run_id,
                                   resume=args.resume, synthesis_path=args.synthesis,
                                   claim_review_path=args.claim_review,
-                                  validate=args.validate, limits=overrides or None)
+                                  validate=args.validate, limits=overrides or None,
+                                  background=args.background, language=args.language,
+                                  exclusions=exclusions or None, plan_only=args.plan_only,
+                                  replan=args.replan)
             if args.json:
                 print(redact_text(json.dumps(report, ensure_ascii=False, indent=2)))
             else:
