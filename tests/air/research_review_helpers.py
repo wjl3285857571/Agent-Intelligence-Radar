@@ -34,7 +34,9 @@ def make_review(synthesis, evidence_pack, verdicts=None, *, claim_assessments=No
             "impact_basis": override.get("impact_basis", "fixture impact basis"),
         })
         for cand in claim["candidates"]:
-            if "quote_hash" not in cand or "source_hash" not in cand:
+            if (cand.get("problem") or not cand.get("quote_hash")
+                    or not cand.get("source_hash") or not cand.get("context_hash")
+                    or not cand.get("location")):
                 continue
             verdict = default_verdict
             for key in ((index, cand["evidence_id"], cand["quote"][:24]),

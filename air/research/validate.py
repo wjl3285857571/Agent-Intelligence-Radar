@@ -15,8 +15,9 @@ from datetime import datetime, timezone
 from urllib.parse import quote, urlsplit
 
 from ..redact import redact_text
-from .analysis import normalize_quote_text
-from .review import (CONCLUSION_STRENGTHS, IMPACT_STRENGTHS, VERDICTS, build_review_request,
+from .analysis import normalize_quote_text, parse_ts
+from .review import (COMMENT_WINDOW_REASONS, CONCLUSION_STRENGTHS, IMPACT_STRENGTHS, VERDICTS,
+                     build_review_request,
                      claim_candidates, claim_hash, claim_id_for, context_hash,
                      locate_with_context, match_claim_assessment, match_review_record,
                      quote_hash, source_hash, validate_review_record)
@@ -26,7 +27,7 @@ def _now_iso():
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def _validate_unclustered(raw, by_id):
+def _validate_unclustered(raw, by_id, window=None):
     result = []
     for entry in raw or []:
         if not isinstance(entry, dict):
@@ -38,7 +39,7 @@ def _validate_unclustered(raw, by_id):
             result.append({"evidence_id": eid, "status": "rejected", "reason": "unknown_or_unread_evidence",
                            "reason_note": str(entry.get("reason") or "")})
             continue
-        ok, _location, _offset, _context, reason = locate_with_context(item, quote_text)
+        ok, _location, _offset, _context, reason = locate_with_context(item, quote_text, window=window)
         result.append({"evidence_id": eid, "quote": normalize_quote_text(quote_text),
                        "url": item.get("url"), "platform": item.get("platform"),
                        "status": "valid" if ok else "rejected",
@@ -71,7 +72,7 @@ def _pending_validation(synthesis, evidence_pack, review_request, unclustered):
         "citation_issues": [], "orphan_reviews": [],
         "semantic_judgment_source": None,
         "ranking_recomputed_by_program": False,
-        "quote_rule": "短引去空白归一后必须是对应证据原文（正文/已读评论；旧帖新回复必须落在窗内实质回复中）的连续子串",
+        "quote_rule": "短引去空白归一后必须是对应证据原文（正文/已读评论）的连续子串；评论必须独立通过固定时间窗校验（UTC 含两端，缺时间/窗外不计票）；旧帖新回复仍只允许落在窗内实质回复中",
         "review_binding_rule": "复核记录必须绑定确切主张（claim_hash）、证据 ID、引文（quote_hash）、来源内容（source_hash）与引用上下文（context_hash + location）；同一候选出现互相冲突的有效复核、或同一主张出现冲突的结论/影响强度时，冲突票不计且该主张标待复核；完全相同记录只计一次；仅 direct_support 计票",
     }
     return {
@@ -100,7 +101,8 @@ def validate_synthesis(synthesis, evidence_pack, claim_review=None):
     if not isinstance(raw_points, list):
         raise ValueError("synthesis.pain_points must be a list")
     review_request = build_review_request(synthesis, evidence_pack)
-    unclustered = _validate_unclustered(synthesis.get("unclustered"), by_id)
+    window = evidence_pack.get("window")
+    unclustered = _validate_unclustered(synthesis.get("unclustered"), by_id, window=window)
     if claim_review is None:
         return _pending_validation(synthesis, evidence_pack, review_request, unclustered)
     if not isinstance(claim_review, dict):
@@ -161,11 +163,12 @@ def validate_synthesis(synthesis, evidence_pack, claim_review=None):
                 citation_issues.append({"claim_id": cid, "evidence_id": eid, "reason": "not_in_window"})
                 claim_pending = True
                 continue
-            ok, location, offset, context, reason = locate_with_context(item, quote_text)
+            ok, location, offset, context, reason = locate_with_context(item, quote_text, window=window)
             if not ok:
                 rejected_evidence.append({"evidence_id": eid, "reason": reason})
                 citation_issues.append({"claim_id": cid, "evidence_id": eid, "reason": reason})
-                claim_pending = True
+                if reason not in COMMENT_WINDOW_REASONS:
+                    claim_pending = True
                 continue
             qh, sh, ctxh = quote_hash(quote_text), source_hash(item), context_hash(context)
             record, issue, issue_detail = match_review_record(
@@ -310,7 +313,7 @@ def validate_synthesis(synthesis, evidence_pack, claim_review=None):
         "verdict_counts": verdict_counts,
         "reviewed_verdict_counts": reviewed_verdict_counts,
         "ranking_recomputed_by_program": True,
-        "quote_rule": "短引去空白归一后必须是对应证据原文（正文/已读评论；旧帖新回复必须落在窗内实质回复中）的连续子串",
+        "quote_rule": "短引去空白归一后必须是对应证据原文（正文/已读评论）的连续子串；评论必须独立通过固定时间窗校验（UTC 含两端，缺时间/窗外不计票）；旧帖新回复仍只允许落在窗内实质回复中",
         "review_binding_rule": "复核记录必须绑定确切主张（claim_hash）、证据 ID、引文（quote_hash）、来源内容（source_hash）与引用上下文（context_hash + location）；同一候选出现互相冲突的有效复核、或同一主张出现冲突的结论/影响强度时，冲突票不计且该主张标待复核；完全相同记录只计一次；仅 direct_support 计票",
         "program_cannot_judge": "程序不判断语义：否定、同词异义、转述、无关真引、观点真伪均依赖复核者判断；程序只校验绑定、原文定位、时间窗、去重与计数。",
     }
@@ -363,11 +366,21 @@ def acceptance_status(evidence_pack, rounds, validation):
     supplement_queries = [q for rnd in rounds if rnd.get("round") == 2 for q in rnd.get("queries") or []
                           if q.get("executed") and q.get("trigger_evidence_ids")]
     comment_verified = False
-    for item in evidence_pack.get("items") or []:
-        if item.get("comments_status") == "ok" and any(
-                str(c.get("content") or "").strip() and c.get("created_at") for c in item.get("comments") or []):
-            comment_verified = True
-            break
+    window = evidence_pack.get("window") or {}
+    window_start = parse_ts(window.get("start_utc"))
+    window_end = parse_ts(window.get("end_utc"))
+    if window_start is not None and window_end is not None:
+        for item in evidence_pack.get("items") or []:
+            if item.get("comments_status") != "ok":
+                continue
+            for comment in item.get("comments") or []:
+                stamp = parse_ts(comment.get("created_at"))
+                if (str(comment.get("content") or "").strip() and stamp is not None
+                        and window_start <= stamp <= window_end):
+                    comment_verified = True
+                    break
+            if comment_verified:
+                break
     ranking = validation.get("ranking") or []
     pending_review = bool(validation.get("pending_review"))
     review_issues = validation.get("review_issues") or []
@@ -562,7 +575,7 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
     lines.append("## 四、方法说明")
     lines.append("")
     lines.append(f"- **拆题与路由**：原题清洗后的主题为「{_text(plan.get('topic_raw'))}」，英文检索词 `{_text(plan.get('topic_en'))}`；产品范围：{', '.join(plan.get('products') or ['（未限定产品）'])}；社区/仓库见下。")
-    lines.append(f"- **时间窗**：固定运行开始时刻 T 为 `{window.get('end_utc')}`，向前 {window.get('days')}×24 小时到 `{window.get('start_utc')}`，按 UTC 含两端。新帖按创建时间；旧帖只有在窗内有实质性新回复时才计入，并引用该回复；编辑、机器人维护、被索引、采集时间不算新讨论；缺日期单列。")
+    lines.append(f"- **时间窗**：固定运行开始时刻 T 为 `{window.get('end_utc')}`，向前 {window.get('days')}×24 小时到 `{window.get('start_utc')}`，按 UTC 含两端。新帖按创建时间；评论引用另行校验其自身创建时间是否在窗内（含两端），缺时间或窗外评论不计票；旧帖只有在窗内有实质性新回复时才计入，并引用该回复；编辑、机器人维护、被索引、采集时间不算新讨论；缺日期单列。")
     lines.append("- **去重口径**：GitHub 按仓库+Issue 编号，Reddit 按根帖，X 按可证实的会话根归并；回复、转发、重复命中不重复计票；明显跨平台转载按链接引用或长文本近似合并并保留出处；根帖无法确认的 X 回复单列为不确定，不参与排名。平台覆盖只统计有直接支持材料的平台。")
     lines.append("- **主张级复核**：宿主先写候选主张与候选引用（`synthesis.json`）；程序生成盲审输入 `claim_review_request.json`（只含主张、来源、原文、引文与上下文，不含排名、票数或宿主角色标注）；独立复核者逐条给出 `direct_support` / `counterexample` / `background_only` / `insufficient_evidence`，并写明原句能证明什么、不能证明什么；同时对每条主张的结论与影响强度给出 `direct` / `inferred` / `insufficient` 判断。只有 `direct_support` 计票；结论或影响为推断的降级标注、不进入主排行。")
     lines.append("- **绑定校验**：复核记录绑定确切主张（`claim_hash`）、证据 ID、引文（`quote_hash`）、来源内容（`source_hash`）与引用上下文（`context_hash` + `location`）；改标题、关键论断、引文或源内容后原复核自动失效、不计票且不显示完整通过。同一候选出现支持与反例等互相冲突的有效复核、或同一主张出现冲突的结论/影响强度时，冲突票不计并显式标待复核；完全相同记录只计一次。缺失、过期或不可定位均不计票。")

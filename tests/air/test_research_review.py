@@ -431,3 +431,120 @@ def test_identical_duplicate_claim_assessment_counts_once():
     result = validate_synthesis(syn, p, duplicated)
     assert result["pending_review"] is False and result["review_issues"] == []
     assert result["ranking"][0]["independent_discussions"] == 3
+
+
+def _comment_window_fixture(comment_created="2026-12-30T10:00:00Z", *, omit_created=False):
+    comment = {"comment_id": "late", "author": "u", "content": "comment quote reports the same failure",
+               "is_bot": False}
+    if not omit_created:
+        comment["created_at"] = comment_created
+    items = [
+        item("gh:a/b#1", "github", "A", "github body reports the same failure"),
+        item("x:1", "x", "B", "x body reports the same failure"),
+        item("rd:p1", "reddit", "C", "讨论笔记", comments=[comment]),
+    ]
+    p = pack(items)
+    # The first two quotes come from the same discussion; the comment is the
+    # only direct support in the second discussion.
+    p["items"][0]["discussion_group"] = "same"
+    p["items"][1]["discussion_group"] = "same"
+    syn = {"pain_points": [{"claim_id": "c1", "name": "同步后正文丢失", "blocked_at": "同步",
+        "impact": "正文丢失", "summary": "讨论报告同步后正文消失。",
+        "evidence": [
+            {"evidence_id": "gh:a/b#1", "quote": "github body reports the same failure"},
+            {"evidence_id": "x:1", "quote": "x body reports the same failure"},
+            {"evidence_id": "rd:p1", "quote": "comment quote reports the same failure"},
+        ]}]}
+    return syn, p
+
+
+@pytest.mark.parametrize("comment_created", [NOW_START, NOW_END, "2026-12-30T10:00:00Z"])
+def test_new_post_comment_quote_accepts_in_window_boundaries_and_normal_comment(comment_created):
+    syn, p = _comment_window_fixture(comment_created)
+    request = build_review_request(syn, p)
+    comment_candidate = request["claims"][0]["candidates"][2]
+    assert "problem" not in comment_candidate
+    assert comment_candidate["location"] == "comment:late"
+    result = validate_synthesis(syn, p, make_review(syn, p))
+    assert result["pending_review"] is False and result["citation_issues"] == []
+    assert result["ranking"][0]["independent_discussions"] == 2
+    assert result["ranking"][0]["evidence_count"] == 2
+    acceptance = acceptance_status(p, rounds_ok(), result)
+    assert acceptance["comment_verified"] is True
+    assert acceptance["status"] == "完整通过"
+
+
+def test_moving_third_support_to_out_of_window_comment_leaves_one_vote_and_clue():
+    syn, p = _comment_window_fixture("2026-12-30T10:00:00Z")
+    initial = validate_synthesis(syn, p, make_review(syn, p))
+    assert initial["pending_review"] is False
+    assert initial["ranking"][0]["independent_discussions"] == 2
+    assert initial["ranking"][0]["duplicate_votes_removed"] == 1
+    assert acceptance_status(p, rounds_ok(), initial)["status"] == "完整通过"
+
+    # Move the only support of the second discussion to a future comment and
+    # rebind the review to the modified source.
+    p["items"][2]["comments"][0]["created_at"] = "2027-01-10T00:00:00Z"
+    p["items"][2]["comments"][0]["published_at"] = "2027-01-10T00:00:00Z"
+    request = build_review_request(syn, p)
+    candidate = request["claims"][0]["candidates"][2]
+    assert candidate["problem"] == "quote_in_comment_outside_window"
+    assert candidate["location"] == "comment:late"
+    assert candidate["quote_hash"] and candidate["source_hash"]
+    assert candidate["context_hash"] is None
+    result = validate_synthesis(syn, p, make_review(syn, p))
+    assert result["pending_review"] is False
+    assert result["ranking"] == []
+    clue = result["single_clues"][0]
+    assert clue["claim_id"] == "c1" and clue["independent_discussions"] == 1
+    assert clue["evidence_count"] == 1
+    assert any(r["reason"] == "quote_in_comment_outside_window"
+               for r in clue["rejected_evidence"])
+    assert any(c["reason"] == "quote_in_comment_outside_window"
+               for c in result["citation_issues"])
+    assert result["verification"]["verdict_counts"]["direct_support"] == 1
+    acceptance = acceptance_status(p, rounds_ok(), result)
+    assert acceptance["comment_verified"] is False
+    assert acceptance["status"] != "完整通过"
+
+
+@pytest.mark.parametrize("created", [None, "not-a-timestamp"])
+def test_comment_quote_with_missing_or_invalid_timestamp_does_not_vote(created):
+    syn, p = _comment_window_fixture("2026-12-30T10:00:00Z")
+    if created is None:
+        p["items"][2]["comments"][0].pop("created_at", None)
+    else:
+        p["items"][2]["comments"][0]["created_at"] = created
+    request = build_review_request(syn, p)
+    candidate = request["claims"][0]["candidates"][2]
+    assert candidate["problem"] == "quote_in_comment_missing_created_at"
+    result = validate_synthesis(syn, p, make_review(syn, p))
+    assert result["pending_review"] is False
+    assert result["ranking"] == []
+    clue = result["single_clues"][0]
+    assert clue["independent_discussions"] == 1 and clue["evidence_count"] == 1
+    assert any(r["reason"] == "quote_in_comment_missing_created_at"
+               for r in clue["rejected_evidence"])
+    acceptance = acceptance_status(p, rounds_ok(), result)
+    assert acceptance["status"] != "完整通过"
+
+
+def test_old_post_new_reply_rule_is_preserved():
+    old = item("gh:a/b#9", "github", "Old", "old body text before window",
+               created="2026-12-20T10:00:00Z", basis="new_reply",
+               comments=[{"comment_id": "new", "author": "u", "created_at": "2026-12-30T10:00:00Z",
+                          "content": "still broken in the in-window reply", "is_bot": False}],
+               cited=[{"comment_id": "new", "url": "u", "created_at": "2026-12-30T10:00:00Z",
+                       "author": "u"}])
+    p = pack([old])
+    good = {"pain_points": [{"claim_id": "c1", "name": "旧帖新回复", "blocked_at": "x",
+        "impact": "y", "evidence": [{"evidence_id": "gh:a/b#9",
+                                      "quote": "still broken in the in-window reply"}]}]}
+    result = validate_synthesis(good, p, make_review(good, p))
+    assert result["pending_review"] is False
+    assert result["single_clues"][0]["evidence"][0]["location"] == "comment:new"
+    bad = {"pain_points": [{"claim_id": "c1", "name": "旧帖新回复", "blocked_at": "x",
+        "impact": "y", "evidence": [{"evidence_id": "gh:a/b#9", "quote": "old body text before window"}]}]}
+    rejected = validate_synthesis(bad, p, make_review(bad, p))
+    assert rejected["pending_review"] is True
+    assert rejected["citation_issues"][0]["reason"] == "quote_not_in_in_window_reply"
