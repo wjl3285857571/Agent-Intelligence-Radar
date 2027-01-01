@@ -1,0 +1,342 @@
+"""Second-round review tests: claim-level binding, verdict voting and generalization."""
+
+import copy
+import json
+
+import pytest
+
+from air.research.analysis import assign_discussion_groups
+from air.research.review import build_review_request
+from air.research.validate import acceptance_status, render_report, validate_synthesis
+from tests.air.research_review_helpers import make_review
+
+
+NOW_END = "2026-12-31T12:00:00Z"
+NOW_START = "2026-12-24T12:00:00Z"
+
+
+def item(eid, platform, title, body, *, created="2026-12-28T10:00:00Z", url=None,
+         group=None, comments=None, basis="created", cited=None, in_window=True, deep_read=True):
+    return {
+        "evidence_id": eid, "thread_id": group or eid, "platform": platform,
+        "url": url or (f"https://github.com/{eid.split(':', 1)[1].replace('#', '/issues/')}" if platform == "github"
+                        else f"https://example.org/{platform}/{eid}"),
+        "title": title, "author": "dev", "created_at": created, "updated_at": created,
+        "engagement": {}, "body": body, "comments": comments or [], "basis": basis,
+        "cited_comments": cited or [], "comments_status": "ok" if comments else "empty",
+        "deep_read": deep_read, "in_window": in_window,
+    }
+
+
+def pack(items, *, sources=None, coverage_ok=True, rounds=None, plan=None):
+    groups, merges = assign_discussion_groups(items)
+    for it in items:
+        it["discussion_group"] = groups.get(it["evidence_id"], it["thread_id"])
+    sources = list(sources or sorted({it["platform"] for it in items}))
+    coverage = {"platforms": {}}
+    for platform in sources:
+        platform_items = [it for it in items if it["platform"] == platform]
+        verified = [it for it in platform_items if it.get("deep_read") and it.get("in_window")]
+        coverage["platforms"][platform] = {
+            "deep_read_in_window": len(verified),
+            "comments_ok": sum(1 for it in verified if it.get("comments_status") == "ok"),
+            "comments_empty": 0, "comments_failed": 0,
+            "valid_sample_denominator": len(verified),
+            "failure": None if coverage_ok else "simulated_source_failure",
+        }
+    return {
+        "run_id": "review-fixture", "query": "q", "window": {"days": 7, "start_utc": NOW_START, "end_utc": NOW_END},
+        "items": items, "uncertain": [], "undated": [], "excluded": [], "merge_records": merges,
+        "plan": plan or {"query_raw": "q", "sources": sources, "days": 7, "depth": "deep", "products": []},
+        "coverage": coverage,
+    }
+
+
+def rounds_ok():
+    return [{"round": 1, "queries": []},
+            {"round": 2, "queries": [{"platform": "github", "query": "q2", "executed": True,
+                                      "trigger_evidence_ids": ["ev1"]}]}]
+
+
+def test_tampered_conclusion_gets_zero_votes_and_pending_not_full_pass():
+    items = [
+        item("gh:acme/tool#1", "github", "Quota issue", "The quota ran out before the reset.", comments=[{"comment_id": "c1", "author": "u", "created_at": NOW_END, "content": "Same here, quota ran out.", "is_bot": False}]),
+        item("x:9001", "x", "Quota issue", "I exhausted my allowance days before the reset."),
+        item("rd:p1", "reddit", "Quota issue", "I burned through 70% of my weekly allowance in four hours."),
+        item("rd:p2", "reddit", "Quota issue", "I am out of usage after five minutes."),
+    ]
+    p = pack(items)
+    original = {"schema": "air.research.synthesis.v2", "pain_points": [{
+        "claim_id": "c1", "name": "额度会在重置前提前耗尽", "blocked_at": "长会话", "impact": "工作中断",
+        "summary": "多位用户报告额度提前耗尽。",
+        "evidence": [{"evidence_id": "gh:acme/tool#1", "quote": "The quota ran out before the reset."},
+                     {"evidence_id": "x:9001", "quote": "I exhausted my allowance days before the reset."},
+                     {"evidence_id": "rd:p1", "quote": "I burned through 70% of my weekly allowance in four hours."},
+                     {"evidence_id": "rd:p2", "quote": "I am out of usage after five minutes."}],
+        "limitations": "fixture"}]}
+    review = make_review(original, p)
+    ok = validate_synthesis(original, p, review)
+    assert ok["pending_review"] is False
+    assert ok["ranking"][0]["independent_discussions"] == 4
+    assert ok["ranking"][0]["evidence_platforms"] == ["github", "reddit", "x"]
+
+    # Same quotes, opposite conclusion: old review must not vote.
+    tampered = copy.deepcopy(original)
+    tampered["pain_points"][0]["name"] = "所有工具均提供无限用量，完全没有额度上限"
+    bad = validate_synthesis(tampered, p, review)
+    assert bad["pending_review"] is True
+    assert bad["ranking"] == [] and bad["single_clues"] == []
+    assert bad["pending_claims"][0]["evidence_count"] == 0
+    assert any(i["type"] == "stale_review_claim_changed" for i in bad["review_issues"])
+    assert any(i["type"] == "stale_claim_assessment_changed" for i in bad["review_issues"])
+    acceptance = acceptance_status(p, rounds_ok(), bad)
+    assert acceptance["status"] == "待复核" and acceptance["status"] != "完整通过"
+
+    # Old path: no review at all is readable but pending, never 4 votes.
+    old = validate_synthesis(original, p)
+    assert old["pending_review"] is True and old["ranking"] == []
+    assert old["pending_claims"][0]["candidate_count"] == 4
+    report = render_report(run_id="r", plan=p["plan"], evidence_pack=p, rounds=rounds_ok(),
+                           validation=old, acceptance=acceptance_status(p, rounds_ok(), old), synthesis=original)
+    assert "验收状态：待复核" in report and "待复核提示" in report
+    assert "### 1." not in report
+
+
+def test_only_direct_support_votes_and_review_explanations_required():
+    items = [
+        item("gh:a/b#1", "github", "A", "direct quote one about the problem"),
+        item("x:1", "x", "B", "direct quote two about the problem"),
+        item("rd:p1", "reddit", "C", "opposite experience: it works perfectly"),
+        item("rd:p2", "reddit", "D", "background context only"),
+        item("rd:p3", "reddit", "E", "maybe related but unclear"),
+    ]
+    p = pack(items)
+    syn = {"pain_points": [{"claim_id": "c1", "name": "问题 X", "blocked_at": "步骤 A", "impact": "影响 B",
+        "evidence": [{"evidence_id": "gh:a/b#1", "quote": "direct quote one about the problem"},
+                     {"evidence_id": "x:1", "quote": "direct quote two about the problem"},
+                     {"evidence_id": "rd:p1", "quote": "opposite experience: it works perfectly"},
+                     {"evidence_id": "rd:p2", "quote": "background context only"},
+                     {"evidence_id": "rd:p3", "quote": "maybe related but unclear"}]}]}
+    verdicts = {(0, "rd:p1"): "counterexample", (0, "rd:p2"): "background_only",
+                (0, "rd:p3"): "insufficient_evidence"}
+    review = make_review(syn, p, verdicts=verdicts)
+    result = validate_synthesis(syn, p, review)
+    point = result["ranking"][0]
+    assert point["independent_discussions"] == 2 and point["evidence_count"] == 2
+    assert point["platforms"] == ["github", "x"]
+    assert len(point["counterexamples"]) == 1 and len(point["background"]) == 1 and len(point["insufficient"]) == 1
+    assert result["pending_review"] is False
+
+    # Explanations are mandatory; a direct_support record without them cannot vote.
+    bad_review = copy.deepcopy(review)
+    for record in bad_review["reviews"]:
+        if record["evidence_id"] == "x:1":
+            record["what_it_proves"] = ""
+    bad = validate_synthesis(syn, p, bad_review)
+    assert bad["pending_review"] is True
+    assert any(i["type"] == "missing_what_it_proves" for i in bad["review_issues"])
+    assert bad["ranking"] == [] and bad["pending_claims"][0]["evidence_count"] == 1
+
+    # Invalid verdict is rejected too.
+    invalid = copy.deepcopy(review)
+    invalid["reviews"][0]["verdict"] = "looks_good"
+    bad2 = validate_synthesis(syn, p, invalid)
+    assert any(i["type"] == "invalid_review_verdict" for i in bad2["review_issues"])
+    assert bad2["pending_review"] is True
+
+
+@pytest.mark.parametrize("tamper,expected", [
+    ("quote", "stale_review_quote_changed"),
+    ("source", "stale_review_source_changed"),
+    ("context_hash", "stale_review_context_changed"),
+    ("claim_summary", "stale_review_claim_changed"),
+    ("claim_impact", "stale_review_claim_changed"),
+    ("remove_record", "unreviewed"),
+    ("remove_assessment", "unreviewed_claim_assessment"),
+    ("assessment_hash", "stale_claim_assessment_changed"),
+])
+def test_review_binding_invalidates_on_any_claim_quote_source_or_context_change(tamper, expected):
+    items = [item("gh:a/b#1", "github", "A", "first sentence. target quote here. trailing sentence."),
+             item("x:1", "x", "B", "second direct quote here.")]
+    p = pack(items)
+    syn = {"pain_points": [{"claim_id": "c1", "name": "问题 X", "blocked_at": "步骤 A", "impact": "影响 B",
+        "summary": "摘要", "evidence": [{"evidence_id": "gh:a/b#1", "quote": "target quote here"},
+                                              {"evidence_id": "x:1", "quote": "second direct quote here"}]}]}
+    review = make_review(syn, p)
+    syn2, p2, review2 = copy.deepcopy(syn), copy.deepcopy(p), copy.deepcopy(review)
+    if tamper == "quote":
+        syn2["pain_points"][0]["evidence"][0]["quote"] = "first sentence."
+    elif tamper == "source":
+        p2["items"][0]["body"] += " changed"
+    elif tamper == "context_hash":
+        review2["reviews"][0]["context_hash"] = "0" * 64
+    elif tamper == "claim_summary":
+        syn2["pain_points"][0]["summary"] = "被改写的关键论断"
+    elif tamper == "claim_impact":
+        syn2["pain_points"][0]["impact"] = "被改写的影响"
+    elif tamper == "remove_record":
+        review2["reviews"] = [r for r in review2["reviews"] if r["evidence_id"] != "gh:a/b#1"]
+    elif tamper == "remove_assessment":
+        review2["claim_assessments"] = []
+    elif tamper == "assessment_hash":
+        review2["claim_assessments"][0]["claim_hash"] = "f" * 64
+    result = validate_synthesis(syn2, p2, review2)
+    assert result["pending_review"] is True, tamper
+    assert result["ranking"] == [] and result["single_clues"] == []
+    types = {i["type"] for i in result["review_issues"]}
+    assert expected in types, (tamper, types)
+    acceptance = acceptance_status(p2, rounds_ok(), result)
+    assert acceptance["status"] == "待复核" and acceptance["status"] != "完整通过"
+
+
+def test_platform_coverage_counts_only_direct_support_platforms_and_single_evidence_is_clue():
+    # github + reddit are the same discussion (repost); x is another github discussion.
+    items = [
+        item("gh:a/b#1", "github", "A", "same problem text repeated across a repost https://example.org/reddit/rd:p1"),
+        item("rd:p1", "reddit", "A repost", "same problem text repeated across a repost"),
+        item("gh:a/b#2", "github", "B", "another independent report of the same problem"),
+    ]
+    p = pack(items)
+    assert p["items"][0]["discussion_group"] == p["items"][1]["discussion_group"]
+    syn = {"pain_points": [
+        {"claim_id": "c1", "name": "双平台讨论但只有单平台支持", "blocked_at": "x", "impact": "y",
+         "evidence": [{"evidence_id": "gh:a/b#1", "quote": "same problem text repeated across a repost"},
+                      {"evidence_id": "rd:p1", "quote": "same problem text repeated across a repost"},
+                      {"evidence_id": "gh:a/b#2", "quote": "another independent report of the same problem"}]},
+        {"claim_id": "c2", "name": "只有一条直接证据", "blocked_at": "x", "impact": "y",
+         "evidence": [{"evidence_id": "gh:a/b#1", "quote": "same problem text repeated across a repost"}]},
+    ]}
+    review = make_review(syn, p, verdicts={(0, "rd:p1"): "background_only"})
+    result = validate_synthesis(syn, p, review)
+    c1 = result["ranking"][0]
+    assert c1["independent_discussions"] == 2
+    assert c1["platforms"] == ["github"]  # reddit repost had no direct support and is not counted
+    assert c1["single_source"] is True and c1["multi_source"] is False
+    assert c1["per_platform"] == {"github": 2}
+    assert result["single_clues"][0]["claim_id"] == "c2"
+
+
+def test_no_valid_main_ranking_is_explicit_insufficient_evidence():
+    items = [item("gh:a/b#1", "github", "A", "only one discussion here")]
+    p = pack(items)
+    syn = {"pain_points": [{"claim_id": "c1", "name": "单条线索", "blocked_at": "x", "impact": "y",
+        "evidence": [{"evidence_id": "gh:a/b#1", "quote": "only one discussion here"}]}]}
+    review = make_review(syn, p)
+    result = validate_synthesis(syn, p, review)
+    assert result["ranking"] == [] and len(result["single_clues"]) == 1
+    acceptance = acceptance_status(p, rounds_ok(), result)
+    assert acceptance["status"] == "证据不足"
+    assert any("主排行" in gap for gap in acceptance["gaps"])
+    report = render_report(run_id="r", plan=p["plan"], evidence_pack=p, rounds=rounds_ok(),
+                           validation=result, acceptance=acceptance, synthesis=syn)
+    assert "验收状态：证据不足" in report
+    assert "本次没有达到入榜门槛" in report
+
+
+def test_inferred_conclusion_is_downgraded_not_ranked():
+    items = [item("gh:a/b#1", "github", "A", "direct one"), item("x:1", "x", "B", "direct two")]
+    p = pack(items)
+    syn = {"pain_points": [{"claim_id": "c1", "name": "推断结论", "blocked_at": "x", "impact": "y",
+        "evidence": [{"evidence_id": "gh:a/b#1", "quote": "direct one"}, {"evidence_id": "x:1", "quote": "direct two"}]}]}
+    review = make_review(syn, p, claim_assessments={0: {"conclusion": "inferred", "conclusion_basis": "原句只给线索，结论是归纳"}})
+    result = validate_synthesis(syn, p, review)
+    assert result["ranking"] == [] and result["inferred_claims"][0]["independent_discussions"] == 2
+    assert result["inferred_claims"][0]["conclusion_strength"] == "inferred"
+    acceptance = acceptance_status(p, rounds_ok(), result)
+    assert acceptance["status"] == "证据不足"  # inferred cannot masquerade as main ranking
+
+
+def test_generalization_different_domain_negation_homonym_paraphrase_irrelevant_repost_and_cross_window():
+    # Database migration domain, completely different from the original question.
+    old_issue = item("gh:db/migrate#2", "github", "Old migration issue", "Old body says migration locks tables.",
+                     created="2026-12-20T10:00:00Z", basis="new_reply",
+                     comments=[{"comment_id": "old", "author": "a", "created_at": "2026-12-21T10:00:00Z",
+                                "content": "old comment about locking tables", "is_bot": False},
+                               {"comment_id": "new", "author": "b", "created_at": "2026-12-30T10:00:00Z",
+                                "content": "Still locking for 30 minutes after upgrade.", "is_bot": False}],
+                     cited=[{"comment_id": "new", "url": "u", "created_at": "2026-12-30T10:00:00Z", "author": "b"}])
+    old_issue["in_window"] = True
+    items = [
+        item("gh:db/migrate#1", "github", "Migration locks orders", "Online migration locks the orders table for 40 minutes."),
+        item("x:9001", "x", "Paraphrase", "Our schema change blocked writes for the entire afternoon."),
+        item("rd:p1", "reddit", "Negation", "We do not have any locking problem with this migration tool."),
+        item("rd:p2", "reddit", "Homonym", "The migration tool locks the feature flag to a stable version."),
+        item("x:9002", "x", "Irrelevant true quote", "Our team migrated to a new office last week."),
+        item("rd:p3", "reddit", "Repost", "Same report as https://github.com/db/migrate/issues/1 : Online migration locks the orders table for 40 minutes."),
+        old_issue,
+    ]
+    p = pack(items)
+    syn = {"pain_points": [{"claim_id": "c1", "name": "在线迁移会锁表并阻塞写入", "blocked_at": "数据库迁移", "impact": "写入被阻塞",
+        "evidence": [
+            {"evidence_id": "gh:db/migrate#1", "quote": "Online migration locks the orders table for 40 minutes."},
+            {"evidence_id": "x:9001", "quote": "Our schema change blocked writes for the entire afternoon."},
+            {"evidence_id": "rd:p1", "quote": "We do not have any locking problem with this migration tool."},
+            {"evidence_id": "rd:p2", "quote": "The migration tool locks the feature flag to a stable version."},
+            {"evidence_id": "x:9002", "quote": "Our team migrated to a new office last week."},
+            {"evidence_id": "rd:p3", "quote": "Online migration locks the orders table for 40 minutes."},
+            {"evidence_id": "gh:db/migrate#2", "quote": "Still locking for 30 minutes after upgrade."}]}]}
+    verdicts = {(0, "rd:p1"): "counterexample", (0, "rd:p2"): "insufficient_evidence",
+                (0, "x:9002"): "background_only"}
+    review = make_review(syn, p, verdicts=verdicts)
+    result = validate_synthesis(syn, p, review)
+    # Host-judgment cases: negation -> counterexample; homonym -> insufficient; irrelevant -> background.
+    point = result["ranking"][0]
+    assert point["independent_discussions"] == 3  # gh#1, x:9001 paraphrase, gh#2 in-window reply
+    assert point["platforms"] == ["github", "x"]
+    assert point["duplicate_votes_removed"] == 1  # rd:p3 repost merged into gh#1 group
+    assert [e["evidence_id"] for e in point["counterexamples"]] == ["rd:p1"]
+    assert [e["evidence_id"] for e in point["insufficient"]] == ["rd:p2"]
+    assert [e["evidence_id"] for e in point["background"]] == ["x:9002"]
+    # Program auto-reject: a quote from the old body cannot stand in for the
+    # in-window reply (separate synthesis so the valid claim stays rankable).
+    bad_syn = copy.deepcopy(syn)
+    bad_syn["pain_points"][0]["evidence"].append(
+        {"evidence_id": "gh:db/migrate#2", "quote": "Old body says migration locks tables."})
+    bad_review = make_review(bad_syn, p, verdicts=verdicts)
+    bad_result = validate_synthesis(bad_syn, p, bad_review)
+    assert bad_result["pending_review"] is True and bad_result["ranking"] == []
+    assert any(c["reason"] == "quote_not_in_in_window_reply" for c in bad_result["citation_issues"])
+    # Program auto-reject: conclusion tampering after review invalidates binding.
+    tampered = copy.deepcopy(syn)
+    tampered["pain_points"][0]["name"] = "迁移永远不会锁表"
+    stale = validate_synthesis(tampered, p, review)
+    assert stale["pending_review"] is True and stale["ranking"] == []
+    assert any(i["type"] == "stale_review_claim_changed" for i in stale["review_issues"])
+    # The program explicitly records that semantics are the reviewer's job.
+    assert "不判断语义" in result["verification"]["program_cannot_judge"]
+    assert result["verification"]["semantic_judgment_source"].startswith("reviewer")
+
+
+def test_review_request_is_blind_and_contains_source_context_only():
+    items = [item("gh:a/b#1", "github", "Title", "first. target quote. last.", comments=[
+        {"comment_id": "c1", "author": "u", "created_at": NOW_END, "content": "a comment", "is_bot": False}])]
+    p = pack(items)
+    syn = {"pain_points": [{"claim_id": "c1", "name": "主张 A", "blocked_at": "步骤", "impact": "影响", "summary": "摘要",
+        "evidence": [{"evidence_id": "gh:a/b#1", "quote": "target quote", "note": "HOST SECRET NOTE"}],
+        "counterexamples": [{"evidence_id": "gh:a/b#1", "quote": "a comment", "note": "HOST COUNTER NOTE"}],
+        "independent_discussions": 99, "platforms": ["github", "x"]}]}
+    request = build_review_request(syn, p)
+    assert request["schema"] == "air.research.claim_review_request.v1"
+    claim = request["claims"][0]
+    assert claim["claim"]["name"] == "主张 A"
+    assert len(claim["candidates"]) == 2
+    serialized = json.dumps(request, ensure_ascii=False)
+    for forbidden in ("HOST SECRET NOTE", "HOST COUNTER NOTE", "independent_discussions", "expected_votes", "ranking"):
+        assert forbidden not in serialized
+    for cand in claim["candidates"]:
+        assert cand["source"]["body"] == "first. target quote. last."
+        assert cand["context"] and "target quote" in cand["context"] or "a comment" in cand["context"]
+        assert cand["quote_hash"] and cand["source_hash"] and cand["context_hash"] and cand["location"]
+        assert "verdict" not in cand and "role" not in cand and "note" not in cand
+
+
+def test_review_record_with_wrong_context_or_location_is_stale():
+    items = [item("gh:a/b#1", "github", "A", "prefix. target quote. suffix.")]
+    p = pack(items)
+    syn = {"pain_points": [{"claim_id": "c1", "name": "X", "blocked_at": "s", "impact": "i",
+        "evidence": [{"evidence_id": "gh:a/b#1", "quote": "target quote"}]}]}
+    review = make_review(syn, p)
+    review["reviews"][0]["location"] = "comment:wrong"
+    result = validate_synthesis(syn, p, review)
+    assert result["pending_review"] is True and result["ranking"] == []
+    assert any(i["type"] == "stale_review_context_changed" for i in result["review_issues"])

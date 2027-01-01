@@ -12,6 +12,7 @@ from air.research.analysis import (assign_discussion_groups, evaluate_window, is
 from air.research.budget import Budget, BudgetExhausted, Limits, limits_for_depth
 from air.research.plan import decompose, plan_supplement, round1_queries
 from air.research.validate import acceptance_status, render_report, validate_synthesis
+from tests.air.research_review_helpers import make_review
 
 
 NOW = datetime(2026, 12, 31, 12, 0, 0, tzinfo=timezone.utc)
@@ -234,12 +235,16 @@ def test_cross_platform_repost_merges_and_heat_is_not_summed():
         {"name": "上下文窗口太小", "blocked_at": "长任务", "impact": "频繁截断",
          "evidence": [{"evidence_id": "gh:acme/tool#9", "quote": "I must re-paste them"}]},
     ]}
-    result = validate_synthesis(synthesis, pack)
-    first = next(p for p in result["ranking"] + result["single_clues"] if p["name"] == "规则在会话重置后丢失")
+    review = make_review(synthesis, pack)
+    result = validate_synthesis(synthesis, pack, review)
+    assert result["pending_review"] is False
+    first = next(p for p in result["single_clues"] if p["name"] == "规则在会话重置后丢失")
     assert first["independent_discussions"] == 1  # merged repost counted once
-    assert first["platforms"] == ["github", "x"]
-    # The repost is the same discussion, not a second independent source.
+    # Only the github entry's direct support is counted; the repost platform is
+    # not counted as independent platform coverage.
+    assert first["platforms"] == ["github"]
     assert first["multi_source"] is False and first["tier"] == "single_clue"
+    assert first["duplicate_votes_removed"] == 1
 
 
 def test_ranking_uses_counts_then_platform_coverage_and_keeps_ties():
@@ -256,7 +261,7 @@ def test_ranking_uses_counts_then_platform_coverage_and_keeps_ties():
         {"name": "B", "evidence": [{"evidence_id": "x:8001", "quote": "beta blocker in tests"},
                                       {"evidence_id": "gh:acme/b#2", "quote": "beta blocker in tests"}]},
     ]}
-    result = validate_synthesis(synthesis, pack)
+    result = validate_synthesis(synthesis, pack, make_review(synthesis, pack))
     assert [p["rank"] for p in result["ranking"]] == [1, 1]  # tie on count=2 and platform_count=2
     # Same count, different platform coverage: broader platform coverage first.
     synthesis2 = {"pain_points": [
@@ -268,7 +273,7 @@ def test_ranking_uses_counts_then_platform_coverage_and_keeps_ties():
     gh2 = _gh("acme/c", 3, "another", "2026-12-29T10:00:00Z", body="alpha blocker in review")
     pack2 = _evidence_pack([a1, gh2, b1, b2])
     synthesis2["pain_points"][0]["evidence"].append({"evidence_id": "gh:acme/c#3", "quote": "alpha blocker in review"})
-    result2 = validate_synthesis(synthesis2, pack2)
+    result2 = validate_synthesis(synthesis2, pack2, make_review(synthesis2, pack2))
     assert result2["ranking"][0]["name"] == "both" and result2["ranking"][1]["name"] == "only-gh"
     assert result2["ranking"][0]["rank"] == 1 and result2["ranking"][1]["rank"] == 2
 
@@ -297,20 +302,22 @@ def test_validation_rejects_fake_id_misquote_empty_evidence_and_duplicate_votes(
             {"evidence_id": "gh:acme/tool#12", "quote": "Title only"},
             {"evidence_id": "gh:acme/tool#13", "quote": "Old"},
         ]}]}
-    result = validate_synthesis(synthesis, pack)
-    point = result["ranking"][0] if result["ranking"] else result["single_clues"][0]
-    assert point["independent_discussions"] == 1
-    assert point["duplicate_votes_removed"] == 1
+    review = make_review(synthesis, pack)
+    result = validate_synthesis(synthesis, pack, review)
+    assert result["ranking"] == [] and result["single_clues"] == []
+    point = result["pending_claims"][0]
+    assert point["pending"] is True
     reasons = {r["reason"] for r in point["rejected_evidence"]}
     assert {"unknown_evidence_id", "empty_quote", "quote_not_found_in_source",
             "not_deep_read", "not_in_window", "duplicate_vote_same_thread"} <= reasons
     assert point["evidence_count"] == 1
+    assert result["pending_review"] is True
 
-    # A pain point with no valid evidence is dropped completely.
+    # A pain point with only an unknown evidence id cannot vote and is pending.
     bad = validate_synthesis({"pain_points": [{"name": "fake", "evidence": [
-        {"evidence_id": "gh:nope#1", "quote": "x"}]}]}, pack)
+        {"evidence_id": "gh:nope#1", "quote": "x"}]}]}, pack, make_review({"pain_points": []}, pack))
     assert bad["ranking"] == [] and bad["single_clues"] == []
-    assert bad["rejected_pain_points"][0]["reason"] == "no_valid_evidence"
+    assert bad["pending_claims"][0]["rejected_evidence"][0]["reason"] == "unknown_evidence_id"
 
 
 def test_new_reply_basis_requires_quote_from_in_window_human_reply():
@@ -331,17 +338,18 @@ def test_new_reply_basis_requires_quote_from_in_window_human_reply():
         {"evidence_id": "gh:acme/tool#21", "quote": "Still broken after the latest update"},   # valid
         {"evidence_id": "gh:acme/tool#21", "quote": "Still broken after the latest update"},  # duplicate vote
     ]}]}
-    result = validate_synthesis(synthesis, pack)
-    point = result["ranking"][0] if result["ranking"] else result["single_clues"][0]
+    result = validate_synthesis(synthesis, pack, make_review(synthesis, pack))
+    point = result["single_clues"][0]
     assert point["evidence_count"] == 1
     assert point["evidence"][0]["basis"] == "new_reply"
     assert point["evidence"][0]["cited_comments"][0]["comment_id"] == "c-new"
-    assert point["rejected_evidence"][0]["reason"] == "duplicate_vote_same_thread"
 
-    wrong = validate_synthesis({"pain_points": [{"name": "x", "evidence": [
-        {"evidence_id": "gh:acme/tool#21", "quote": "Body text from before the window."}]}]}, pack)
+    wrong_syn = {"pain_points": [{"name": "x", "evidence": [
+        {"evidence_id": "gh:acme/tool#21", "quote": "Body text from before the window."}]}]}
+    wrong = validate_synthesis(wrong_syn, pack, make_review(wrong_syn, pack))
     assert wrong["ranking"] == [] and wrong["single_clues"] == []
-    assert wrong["rejected_pain_points"][0]["rejected"][0]["reason"] == "quote_not_in_in_window_reply"
+    assert wrong["pending_claims"][0]["rejected_evidence"][0]["reason"] == "quote_not_in_in_window_reply"
+    assert wrong["citation_issues"][0]["reason"] == "quote_not_in_in_window_reply"
 
 
 def test_prompt_injection_in_source_is_escaped_and_treated_as_data(tmp_path):
@@ -352,7 +360,7 @@ def test_prompt_injection_in_source_is_escaped_and_treated_as_data(tmp_path):
     synthesis = {"pain_points": [{"name": "注入测试", "blocked_at": "<b>step</b>",
                                   "impact": "[link](javascript:alert(1))",
                                   "evidence": [{"evidence_id": "gh:acme/tool#31", "quote": quote}]}]}
-    validation = validate_synthesis(synthesis, pack)
+    validation = validate_synthesis(synthesis, pack, make_review(synthesis, pack))
     acceptance = acceptance_status(pack, [{"round": 1, "queries": []}, {"round": 2, "queries": []}], validation)
     report = render_report(run_id="r", plan={"query_raw": "q", "sources": ["github"], "days": 7,
                                               "depth": "standard", "products": []},

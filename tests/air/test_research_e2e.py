@@ -13,6 +13,7 @@ from air.models import Candidate
 from air.research import run_research
 from air.research import collect as research_collect
 from air.research.budget import limits_for_depth
+from tests.air.research_review_helpers import make_review
 
 
 NOW = datetime(2026, 12, 31, 12, 0, 0, tzinfo=timezone.utc)
@@ -371,7 +372,7 @@ def build_full_world():
     return w
 
 
-def _write_synthesis(run_dir, evidence):
+def _write_synthesis(run_dir, evidence, *, include_invalid=True):
     items = {item["evidence_id"]: item for item in evidence["items"]}
     def find_quote(eid, needle):
         item = items[eid]
@@ -381,7 +382,7 @@ def _write_synthesis(run_dir, evidence):
             if idx >= 0:
                 return text[idx:idx + len(needle)]
         raise AssertionError(f"needle not found for {eid}: {needle}")
-    synthesis = {"schema": "air.research.synthesis.v1", "pain_points": [], "unclustered": [],
+    synthesis = {"schema": "air.research.synthesis.v2", "pain_points": [], "unclustered": [],
                  "method_notes": "离线夹具验收", "coverage_gaps": "无"}
     p1 = {"name": "规则与上下文在会话重置后丢失", "blocked_at": "会话重置/新开会话", "impact": "开发者重复粘贴规则，浪费上下文与时间",
           "evidence": [], "counterexamples": [], "limitations": "多为自述体验，缺少统一量化指标。"}
@@ -419,11 +420,12 @@ def _write_synthesis(run_dir, evidence):
         synthesis["pain_points"].append({"name": "审批提示打断工作流", "blocked_at": "编辑审批", "impact": "频繁中断",
             "evidence": [{"evidence_id": "rd:p103", "quote": find_quote("rd:p103", "Approval prompts interrupt my workflow")}],
             "counterexamples": [], "limitations": "仅单一线索"})
-    # Deliberately invalid entries to prove they are rejected, not counted
-    synthesis["pain_points"].append({"name": "伪造证据的痛点", "evidence": [
-        {"evidence_id": "gh:fake/repo#999", "quote": "invented quote"},
-        {"evidence_id": "x:9001", "quote": "not in the source text at all"},
-        {"evidence_id": "x:9001", "quote": ""}]})
+    if include_invalid:
+        # Deliberately invalid entries to prove they are rejected, not counted
+        synthesis["pain_points"].append({"name": "伪造证据的痛点", "evidence": [
+            {"evidence_id": "gh:fake/repo#999", "quote": "invented quote"},
+            {"evidence_id": "x:9001", "quote": "not in the source text at all"},
+            {"evidence_id": "x:9001", "quote": ""}]})
     return synthesis
 
 
@@ -474,9 +476,12 @@ def test_full_offline_end_to_end_prepare_then_validate(tmp_path, install_world, 
     assert budget["ledger"] and budget["remaining_total"] >= 0
 
     # Host synthesis → validate + render.
-    synthesis = _write_synthesis(run_dir, evidence)
+    synthesis = _write_synthesis(run_dir, evidence, include_invalid=False)
     (run_dir / "synthesis.json").write_text(json.dumps(synthesis, ensure_ascii=False), encoding="utf-8")
-    final = run_research(resume=str(run_dir), synthesis_path=str(run_dir / "synthesis.json"))
+    review = make_review(synthesis, evidence, verdicts={(0, "x:9005"): "counterexample"})
+    (run_dir / "claim_review.json").write_text(json.dumps(review, ensure_ascii=False), encoding="utf-8")
+    final = run_research(resume=str(run_dir), synthesis_path=str(run_dir / "synthesis.json"),
+                         claim_review_path=str(run_dir / "claim_review.json"))
     assert final["status"] == "完整通过", final
     assert Path(final["report_path"]).is_file()
     ranking = json.loads((run_dir / "ranking.json").read_text())
@@ -489,14 +494,14 @@ def test_full_offline_end_to_end_prepare_then_validate(tmp_path, install_world, 
     assert top["name"] == "规则与上下文在会话重置后丢失"
     assert top["independent_discussions"] >= 4 and set(top["platforms"]) == {"github", "x", "reddit"}
     assert top["multi_source"] is True
-    assert top["counterexamples"] and top["counterexamples"][0]["status"] == "valid"
+    assert top["counterexamples"] and top["counterexamples"][0]["verdict"] == "counterexample"
     assert verification["acceptance"]["status"] == "完整通过"
     assert verification["links_checked"]["total"] == len(evidence["items"])
-    assert all(row["status"] == "valid" for row in verification["rows"] if row.get("status") == "valid")
+    assert verification["rows"] and all(row.get("status") for row in verification["rows"])
     report = Path(final["report_path"]).read_text(encoding="utf-8")
     assert "验收状态：完整通过" in report and "本次样本中" in report
     assert "规则与上下文在会话重置后丢失" in report and "https://github.com/anthropics/claude-code/issues/101" in report
-    assert "gh:fake/repo#999" not in report.split("## 七、证据索引")[1]
+    assert "gh:fake/repo#999" not in report.split("## 九、证据索引")[1]
 
     # CLI --validate --json emits parseable JSON on stdout (no network needed).
     repo_root = Path(__file__).resolve().parents[2]
@@ -522,18 +527,59 @@ def test_partial_sources_failure_delivers_partial_brief(tmp_path, install_world)
     assert coverage["platforms"]["github"]["deep_read_in_window"] >= 1
     assert coverage["platforms"]["x"]["failure"] and coverage["platforms"]["reddit"]["failure"]
     evidence = json.loads((run_dir / "evidence.json").read_text())
-    synthesis = {"pain_points": [{"name": "规则在会话重置后丢失", "blocked_at": "会话重置", "impact": "重复配置",
-        "evidence": [{"evidence_id": "gh:anthropics/claude-code#101",
-                      "quote": "After a context reset the agent forgets my project rules"}]}],
+    synthesis = {"schema": "air.research.synthesis.v2", "pain_points": [
+        {"claim_id": "c1", "name": "规则与上下文在长任务中丢失或被截断", "blocked_at": "会话重置/大仓库阅读", "impact": "信息丢失与重复解释",
+         "evidence": [
+             {"evidence_id": "gh:anthropics/claude-code#101",
+              "quote": "After a context reset the agent forgets my project rules"},
+             {"evidence_id": "gh:google-gemini/gemini-cli#304",
+              "quote": "The context window is too small for my repo and the agent truncates files and misses errors."}]}],
         "method_notes": "部分来源失败", "coverage_gaps": "x/reddit 不可用"}
     (run_dir / "synthesis.json").write_text(json.dumps(synthesis, ensure_ascii=False), encoding="utf-8")
+    (run_dir / "claim_review.json").write_text(
+        json.dumps(make_review(synthesis, evidence), ensure_ascii=False), encoding="utf-8")
     final = run_research(validate=str(run_dir))
-    assert final["status"] == "部分通过"
+    assert final["status"] == "部分通过", final
     assert any("x" in gap for gap in final["gaps"]) and any("reddit" in gap for gap in final["gaps"])
     report = Path(final["report_path"]).read_text()
     assert "验收状态：部分通过" in report and "验收缺口" in report
     ranking = json.loads((run_dir / "ranking.json").read_text())
-    assert ranking["single_clues"] and ranking["single_clues"][0]["name"] == "规则在会话重置后丢失"
+    assert ranking["ranking"] and ranking["ranking"][0]["name"] == "规则与上下文在长任务中丢失或被截断"
+    assert ranking["ranking"][0]["independent_discussions"] == 2
+    assert ranking["ranking"][0]["single_source"] is True
+
+
+def test_prepare_review_then_claim_review_completes(tmp_path, install_world):
+    install_world(build_full_world())
+    run_dir = tmp_path / "reviewflow"
+    first = run_research(QUERY, sources=["github", "x", "reddit"], days=7, depth="deep",
+                         output_dir=str(run_dir), run_id="research-reviewflow", now=NOW)
+    assert first["status"] == "needs_host_synthesis"
+    evidence = json.loads((run_dir / "evidence.json").read_text())
+    synthesis = _write_synthesis(run_dir, evidence, include_invalid=False)
+    (run_dir / "synthesis.json").write_text(json.dumps(synthesis, ensure_ascii=False), encoding="utf-8")
+
+    pending = run_research(resume=str(run_dir), synthesis_path=str(run_dir / "synthesis.json"))
+    assert pending["status"] == "待复核" and pending["pending_review"] is True
+    assert pending["ranking"] == [] and pending["single_clues"] == []
+    request_path = run_dir / "claim_review_request.json"
+    assert request_path.is_file()
+    request = json.loads(request_path.read_text())
+    assert request["schema"] == "air.research.claim_review_request.v1"
+    for claim in request["claims"]:
+        for candidate in claim["candidates"]:
+            assert "verdict" not in candidate and "note" not in candidate
+            assert "context" in candidate
+    report = (run_dir / "report.md").read_text()
+    assert "验收状态：待复核" in report and "待复核提示" in report
+
+    review = make_review(synthesis, evidence, verdicts={(0, "x:9005"): "counterexample"})
+    (run_dir / "claim_review.json").write_text(json.dumps(review, ensure_ascii=False), encoding="utf-8")
+    final = run_research(resume=str(run_dir), claim_review_path=str(run_dir / "claim_review.json"))
+    assert final["status"] == "完整通过", final
+    verification = json.loads((run_dir / "verification.json").read_text())
+    assert verification["semantic_judgment_source"].startswith("reviewer")
+    assert verification["acceptance"]["pending_review"] is False
 
 
 def test_all_sources_failure_is_explicit_failure_not_empty_success(tmp_path, install_world):
