@@ -22,6 +22,7 @@ _PAIN_TERMS = (
 )
 _PROJECT_TERMS = (
     "项目", "仓库", "开源", "工具推荐", "框架推荐", "库推荐", "插件推荐", "方案推荐",
+    "工具", "软件",
     "repo", "repos", "repository", "repositories", "open source", "open-source",
     "project", "projects", "library", "libraries", "toolkit", "framework",
 )
@@ -283,6 +284,44 @@ def _open_questions(research_type, scene, background):
     return questions
 
 
+_FOLLOWUP_HISTORY_RE = re.compile(
+    r"(?:上次|上一次|之前(?:那)?(?:几个|些|批)?项目).{0,12}(?:更新|变化|改了|新增|变了|有什么新|进展)"
+    r"|(?:那几个项目|上次那些|上次的).{0,8}(?:更新|变化|怎么样|如何)"
+    r"|what\s+changed.{0,20}(?:last|previous)\s+(?:time|run|projects?)", re.IGNORECASE)
+_FRESH_RESEARCH_RE = re.compile(
+    r"重新(?:全面)?(?:调研|搜索|查|研究|盘点)|从头(?:调研|搜|来)|全面重做|全部重搜|重新搜一遍|"
+    r"start\s+over|fresh\s+(?:full\s+)?research|research\s+again\s+from\s+scratch", re.IGNORECASE)
+_DIRECT_REPO_RE = (
+    re.compile(r"https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)"),
+    re.compile(r"(?:repo|仓库|项目地址|项目仓库)\s*[:：]?\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.IGNORECASE),
+    re.compile(r"(?:查一下|看看|了解|调研)\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"),
+)
+
+
+def detect_history_mode(query):
+    text = str(query or "")
+    if _FRESH_RESEARCH_RE.search(text):
+        return "fresh_full"
+    if _FOLLOWUP_HISTORY_RE.search(text):
+        return "followup"
+    return "normal"
+
+
+def detect_direct_repo(query):
+    text = str(query or "")
+    for regex in _DIRECT_REPO_RE:
+        match = regex.search(text)
+        if match:
+            if regex.groups >= 2:
+                owner, name = match.group(1), match.group(2).removesuffix(".git")
+            else:
+                owner, _, name = match.group(1).partition("/")
+                name = name.removesuffix(".git")
+            if owner and name and owner.lower() not in ("search", "topics", "orgs", "users"):
+                return f"{owner}/{name}"
+    return None
+
+
 def decompose_intent(query, *, background=None, sources=None, days=None, language=None,
                      exclusions=None, depth=None):
     """Return the A1 intent bundle for ``query`` with optional context/limits."""
@@ -290,6 +329,9 @@ def decompose_intent(query, *, background=None, sources=None, days=None, languag
     if not raw:
         raise ValueError("research query must be non-empty")
     research_type, type_hits = detect_research_type(raw, background)
+    direct_repo = detect_direct_repo(raw)
+    if direct_repo and research_type != "methods":
+        research_type = "projects"
     scene, scene_source, scene_evidence = detect_scene(raw, background)
     requested, sources_source = detect_requested_sources(raw, sources)
     detected_days, days_source = detect_time(raw, days)
@@ -362,6 +404,9 @@ def decompose_intent(query, *, background=None, sources=None, days=None, languag
         "evidence_standard": _evidence_standard(research_type),
         "clarification": clarification,
         "exclusion_effects": {"removed_platforms": removed},
+        "history_mode": detect_history_mode(raw),
+        "direct_repo": direct_repo,
+        "background": background or None,
     }
     return intent
 

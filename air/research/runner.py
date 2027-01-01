@@ -873,6 +873,8 @@ def _replan(run_dir, *, background=None, sources=None, days=None, depth=None,
     merged = {**new_params, "run_id": plan.get("run_id"), "window": window,
               "limits": plan.get("limits"), "intent_revisions": revisions,
               "replanned_at": _iso(now_utc)}
+    if plan.get("history_dir"):
+        merged["history_dir"] = plan.get("history_dir")
     # Keep retrieval artifacts only when sources/days/window did not change.
     compatible = (plan.get("sources") == new_params["sources"]
                   and plan.get("days") == new_params["days"]
@@ -896,7 +898,7 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
                  run_id=None, resume=None, synthesis_path=None, claim_review_path=None, validate=None,
                  limits=None, progress=None, now=None, commands=None,
                  background=None, language=None, exclusions=None, plan_only=False, replan=None,
-                 discovery_backend=None):
+                 discovery_backend=None, history_dir=None):
     """Run, resume or validate one bounded research job.
 
     Modes:
@@ -949,6 +951,9 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
         + (f" --days {params['days']}" if params["days"] is not None else "")
         + f" --depth {params['depth']} --output-dir {run_dir} --json",
     ]
+    if history_dir:
+        plan["history_dir"] = str(history_dir)
+        plan["reproduce_commands"][0] += f" --history {json.dumps(str(history_dir), ensure_ascii=False)}"
     if plan_only:
         intent = params.get("intent") or {}
         return {"status": "plan_only", "run_id": run_id, "run_dir": str(run_dir),
@@ -973,7 +978,7 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
         backend = discovery_backend if discovery_backend is not None else LiveProjectBackend(run_dir)
         result = run_project_discovery(plan, backend, run_dir, progress=emit,
                                        max_requests=(limits or {}).get("max_total_requests"),
-                                       now=now_utc)
+                                       now=now_utc, history_dir=history_dir)
         write_discovery_outputs(plan, run_dir, result)
         _write_usage(run_dir, stage="retrieve", elapsed_s=result["budget"].get("elapsed_s") or 0.0)
         return {"status": "needs_host_synthesis", "research_type": params["research_type"],
@@ -982,6 +987,8 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
                 "evidence_path": str(run_dir / "evidence.json"),
                 "coverage_path": str(run_dir / "coverage.json"),
                 "budget_path": str(run_dir / "budget.json"),
+                "history_diff_path": (str(run_dir / "history_diff.json")
+                                      if (run_dir / "history_diff.json").is_file() else None),
                 "counts": {"candidates": len(result["evaluations"]),
                            "recommended": len(result["recommended"]),
                            "needs_verification": len(result["needs_verification"]),

@@ -23,6 +23,7 @@ import hashlib
 import html
 import json
 import math
+import os
 import re
 import time
 import urllib.error
@@ -142,13 +143,151 @@ def _cjk_runs(text):
     return re.findall(r"[\u4e00-\u9fff]+", str(text or ""))
 
 
+_GENERIC_EN_TERMS = {"tools", "tool", "project", "projects", "open source", "open", "source",
+                     "software", "app", "application", "system", "platform", "library", "package",
+                     "solution", "service", "repo", "repository"}
+
+# Request boilerplate and generic object words removed before extracting the
+# actual topic from a Chinese question.  None of these entries names a domain:
+# they are how people phrase "find me an open-source thing that ...".
+_ZH_BOILERPLATE = (
+    "帮我找一下", "帮我查一下", "帮我看看", "帮我找", "帮我查", "帮我搜索", "请帮我", "麻烦帮我", "帮我",
+    "麻烦", "请问", "我想找", "我想查", "想找", "想要", "需要找", "求推荐", "推荐一下", "推荐",
+    "有没有", "有哪些", "哪些", "什么", "一下", "关于", "相关", "适合", "用来", "用于",
+    "可以做", "能做", "能够", "可以", "需要", "支持", "实现", "最好", "好用", "免费",
+    "开源项目", "开源工具", "开源软件", "开源方案", "开源库", "开源仓库", "开源",
+    "项目", "工具", "软件", "平台", "应用", "程序", "方案", "产品", "系统", "仓库",
+    "开源版", "的", "了", "吗", "呢",
+)
+_ZH_CONNECTORS = tuple("把并且和与及或从在里，,。；;：:！!？?、（）()【】[]\"'“”‘’\n\t")
+# Generic action words.  They are kept for query/constraint context (a query
+# may still include the most specific one), and removed for the relaxed query
+# or when they end up alone.
+_ZH_SOFT_VERBS = (
+    "转写", "转录", "转换", "转成", "翻译", "识别", "辨认", "提取", "抽取", "区分", "分离",
+    "标注", "分析", "生成", "汇总", "总结", "摘要", "搜索", "检索", "管理", "编辑", "检测",
+    "分类", "匹配", "导出", "同步", "备份", "下载", "播放", "录制", "转码", "压缩", "加密",
+    "解密", "处理", "整理", "读取", "解析", "校对", "审核", "审查", "比较", "对比", "监控",
+    "追踪", "发现", "部署", "安装", "运行", "调用", "创建", "构建",
+)
+_ZH_VERB_PRIORITY = (
+    "转写", "转录", "识别", "提取", "抽取", "区分", "分离", "翻译", "标注", "解析", "解析",
+    "汇总", "总结", "生成", "检测", "分类", "匹配", "扫描", "转换",
+)
+# Bilingual synonyms used only to match hard constraints against candidate
+# text (README/tree/description).  Unknown phrases simply fall back to literal
+# matching, so unseen topics still work without adding entries here.
+_CONSTRAINT_SYNONYMS = {
+    "离线": ("offline", "local", "本地", "断网", "无需联网", "no internet", "on-premise", "on-prem", "私有化"),
+    "本地": ("offline", "local", "本地部署", "on-premise"),
+    "会议录音": ("会议音频", "会议录音转写", "会议转写", "meeting recording", "meeting audio",
+                 "meeting transcription", "meeting transcription"),
+    "会议音频": ("会议录音", "meeting audio", "meeting recording"),
+    "说话人": ("发言人", "speaker", "diarization", "diarisation", "说话人分离", "说话人识别",
+               "speaker separation", "speaker identification"),
+    "文字": ("文本", "字幕", "transcript", "transcription", "text", "subtitle", "caption"),
+    "音频": ("语音", "audio", "voice", "speech"),
+    "语音": ("音频", "audio", "voice", "speech"),
+    "视频": ("video", "影片"),
+    "字幕": ("subtitle", "captions", "字幕翻译", "subtitle translation"),
+    "照片": ("图片", "图像", "相片", "photo", "image", "picture", "camera"),
+    "图片": ("照片", "图像", "image", "photo", "picture"),
+    "植物": ("花卉", "花草", "plant", "plants", "flower", "leaf", "tree"),
+    "识别": ("辨认", "鉴定", "identify", "identification", "recognition", "recognize", "detect", "detection"),
+    "扫描合同": ("合同扫描", "扫描件合同", "scanned contract", "contract scan", "scan contract",
+                 "scanned agreement", "扫描 合同"),
+    "合同": ("contract", "agreement", "协议"),
+    "扫描": ("scan", "scanned", "scanner", "扫描件"),
+    "表格": ("表单", "table", "tables", "spreadsheet", "excel", "表格提取", "table extraction"),
+    "转写": ("转录", "transcribe", "transcription", "speech to text", "speech-to-text", "asr", "文字转录"),
+}
+
+
+def chinese_query_parts(text):
+    """Split a Chinese request into topic pieces and generic action verbs.
+
+    Example (purely structural, no domain dictionary):
+      "帮我找能离线把会议录音转写成文字并区分说话人的开源项目"
+      -> pieces ["离线", "会议录音", "文字", "说话人"], verbs ["转写", "区分"]
+    """
+    raw_text = str(text or "")
+    # Drop the request prefix, then replace boilerplate/generic nouns and
+    # connectors with a separator so topic pieces can be recovered in order.
+    raw_text = re.sub(r"^(?:帮我|请|麻烦|我想|想|求|找|查|搜索|搜|推荐)+", "", raw_text.strip())
+    raw_text = re.sub(r"^(?:能不能|能否|能|可|可以|支持|需要|要|想要)+", "", raw_text)
+    cleaned = raw_text
+    for phrase in sorted(_ZH_BOILERPLATE, key=len, reverse=True):
+        cleaned = cleaned.replace(phrase, "|")
+    # Separate generic action verbs first (so e.g. 上传/下载 stay whole), then
+    # split on structural connectors.
+    marked = ""
+    index = 0
+    while index < len(cleaned):
+        hit = next((verb for verb in _ZH_SOFT_VERBS if cleaned.startswith(verb, index)), None)
+        if hit:
+            marked += "|" + hit + "|"
+            index += len(hit)
+        else:
+            marked += cleaned[index]
+            index += 1
+    cleaned = marked
+    for mark in _ZH_CONNECTORS + ("上", "中"):
+        cleaned = cleaned.replace(mark, "|")
+    # Handle common result/degree complements that stay attached to a phrase.
+    cleaned = re.sub(r"(?<=[\u4e00-\u9fff])成(?=[\u4e00-\u9fff])", "成|", cleaned)
+    raw_pieces = []
+    for run in re.split(r"\|+", cleaned):
+        run = run.strip()
+        if not run:
+            continue
+        for sub in re.findall(r"[\u4e00-\u9fff]+|[A-Za-z0-9+#._-]+", run):
+            buffer = ""
+            index = 0
+            while index < len(sub):
+                hit = next((verb for verb in _ZH_SOFT_VERBS if sub.startswith(verb, index)), None)
+                if hit:
+                    if buffer:
+                        raw_pieces.append(buffer)
+                        buffer = ""
+                    raw_pieces.append(hit)
+                    index += len(hit)
+                else:
+                    buffer += sub[index]
+                    index += 1
+            if buffer:
+                raw_pieces.append(buffer)
+    pieces, verbs = [], []
+    for piece in raw_pieces:
+        piece = piece.strip("的与和及把并从在")
+        if piece.startswith("成") and len(piece) > 2:
+            piece = piece[1:]
+        if len(piece) < 2 or piece in _GENERIC_EN_TERMS:
+            continue
+        if piece in _ZH_SOFT_VERBS:
+            if piece not in verbs:
+                verbs.append(piece)
+        elif piece not in pieces:
+            pieces.append(piece)
+    return pieces, verbs
+
+
+def _select_zh_query_parts(pieces, verbs):
+    ranked = sorted(enumerate(pieces), key=lambda pair: (-len(pair[1]), pair[0]))
+    top = [piece for _, piece in ranked[:2]]
+    verb = next((v for v in _ZH_VERB_PRIORITY if v in verbs), verbs[0] if verbs else None)
+    primary = top + ([verb] if verb and verb not in top else [])
+    broad = top[:1] if len(top) == 2 and not verb else top
+    return primary, broad
+
+
 def derive_search_terms(plan):
     """Return ordered bilingual English search terms derived from the plan."""
     terms = []
 
     def add(term):
         term = str(term or "").strip().lower()
-        if term and term not in terms and term not in ("open source", "project", "github"):
+        if (term and term not in terms and term not in ("open source", "project", "github")
+                and term not in _GENERIC_EN_TERMS):
             terms.append(term)
 
     for term in plan.get("topic_keywords") or []:
@@ -160,18 +299,22 @@ def derive_search_terms(plan):
         if zh in cjk_text:
             for en in _ZH_TO_EN[zh]:
                 add(en)
-    # Stopword-ish english words that are not topical.
-    for junk in ("how", "better", "write", "writing", "best", "about", "find", "project"):
+    for junk in ("how", "better", "write", "writing", "best", "about", "find"):
         if junk in terms and len(terms) > 1:
             terms.remove(junk)
     return terms
 
 
-def _term_groups(terms):
+def _term_groups(terms, *, extra_pieces=None):
     groups = []
     seen = set()
-    for term in terms:
+    for term in list(terms or []) + list(extra_pieces or []):
         variants = list(_TERM_VARIANTS.get(term, (term,)))
+        for syn in _CONSTRAINT_SYNONYMS.get(term, ()):  # constraint matching aid
+            if syn not in variants:
+                variants.append(syn)
+        if term in _CONSTRAINT_SYNONYMS and term not in variants:
+            variants.append(term)
         key = variants[0].lower()
         if key in seen:
             continue
@@ -180,17 +323,7 @@ def _term_groups(terms):
     return groups
 
 
-def _zh_terms(plan):
-    text = " ".join(_cjk_runs(plan.get("topic_raw") or ""))
-    found = []
-    for zh in sorted(_ZH_TO_EN, key=len, reverse=True):
-        if zh in text and zh not in found:
-            found.append(zh)
-    return found[:3]
-
-
 def _phrase_list(terms):
-    """Human-friendly phrases for social community queries."""
     groups = _term_groups(terms)
     if len(groups) >= 2:
         return [f"{groups[1]['term']} {groups[0]['term']}",
@@ -198,15 +331,40 @@ def _phrase_list(terms):
     return [groups[0]["term"]] if groups else []
 
 
+def plan_discovery_terms(plan):
+    """Shared query/evaluation vocabulary for one plan (English + Chinese)."""
+    terms = derive_search_terms(plan)
+    pieces, verbs = [], []
+    for source_text in (plan.get("topic_raw") or "", plan.get("query_raw") or ""):
+        p2, v2 = chinese_query_parts(source_text)
+        for item in p2:
+            if item not in pieces:
+                pieces.append(item)
+        for item in v2:
+            if item not in verbs:
+                verbs.append(item)
+    return {"en_terms": terms, "zh_pieces": pieces, "zh_verbs": verbs}
+
+
 def build_discovery_queries(plan, *, depth="standard"):
     """Derive per-platform discovery queries; no whole question is hardcoded."""
-    terms = derive_search_terms(plan)
-    zh = _zh_terms(plan)
-    phrases = _phrase_list(terms)
+    parsed = plan_discovery_terms(plan)
+    terms = parsed["en_terms"]
+    pieces = parsed["zh_pieces"]
+    verbs = parsed["zh_verbs"]
     research_type = plan.get("research_type") or "projects"
     queries = {}
     gh = []
+    relaxed_queries = set()
     if research_type == "projects":
+        zh_only = [p for p in pieces if _cjk_runs(p) and p not in _GENERIC_EN_TERMS]
+        if zh_only:
+            primary, broad = _select_zh_query_parts(zh_only, verbs)
+            if primary:
+                gh.append(" ".join(primary) + " in:name,description,readme")
+            if broad and broad != primary:
+                gh.append(" ".join(broad) + " in:name,description,readme")
+                relaxed_queries.add(" ".join(broad) + " in:name,description,readme")
         if len(terms) >= 2:
             main = terms[0]
             for modifier in terms[1:4]:
@@ -215,35 +373,60 @@ def build_discovery_queries(plan, *, depth="standard"):
         elif terms:
             gh.append(f'"{terms[0]}" open source in:name,description,readme')
             gh.append(f'{terms[0]} tool in:name,description,readme')
-        for z in zh[:1]:
-            gh.append(f'{z} in:name,description,readme')
     else:
-        t = terms[0] if terms else "topic"
-        gh.append(f'"{t}" guide in:name,description,readme')
-        gh.append(f'{t} examples best practices in:name,description,readme')
-        gh.append(f'awesome {t} in:name,description,readme')
+        t = terms[0] if terms else (pieces[0] if pieces else "")
+        if t:
+            gh.append(f'"{t}" guide in:name,description,readme')
+            gh.append(f"{t} examples best practices in:name,description,readme")
+            gh.append(f"awesome {t} in:name,description,readme")
     seq = []
+    relaxed_marked = set()
     for q in gh:
         if q not in seq:
             seq.append(q)
-    queries["github"] = [{"platform": "github", "query": q, "purpose": "repo_search" if research_type == "projects" else "guide_search",
-                          "lang": "zh" if _cjk_runs(q) else "en"} for q in seq[:4]]
-    phrases = phrases or [plan.get("topic_raw") or "topic"]
-    queries["x"] = [{"platform": "x", "query": q, "purpose": "social_discovery", "lang": "en"}
-                    for q in [f'"{phrases[0]}" open source', f'{phrases[0]} github']]
-    queries["reddit"] = [{"platform": "reddit", "query": q, "purpose": "social_discovery", "lang": "en"}
-                         for q in [f"{phrases[0]} open source", f"{phrases[0]} alternatives"]]
-    zh_query = (plan.get("topic_raw") or "").strip() or phrases[0]
-    queries["douyin"] = [{"platform": "douyin", "query": zh_query, "purpose": "social_discovery_zh", "lang": "zh"},
-                         {"platform": "douyin", "query": f"{zh_query} 教程", "purpose": "social_discovery_zh", "lang": "zh"}]
-    queries["hackernews"] = [{"platform": "hackernews", "query": phrases[0], "purpose": "community_discovery", "lang": "en"}]
-    queries["arxiv"] = [{"platform": "arxiv", "query": phrases[0], "purpose": "paper_discovery", "lang": "en"}]
+            if q in relaxed_queries:
+                relaxed_marked.add(q)
+    queries["github"] = []
+    for q in seq[:4]:
+        entry = {"platform": "github", "query": q,
+                 "purpose": "repo_search" if research_type == "projects" else "guide_search",
+                 "lang": "zh" if _cjk_runs(q) else "en"}
+        if q in relaxed_marked:
+            entry["relaxed"] = True
+        queries["github"].append(entry)
+    # Social/community rewrites keep the original-language phrases as well as
+    # English hints; they never carry only generic words.
+    social_phrases = []
+    if pieces:
+        primary, _broad = _select_zh_query_parts(pieces, verbs)
+        social_phrases.append(" ".join(primary))
+    phrases = _phrase_list(terms) or []
+    social_phrases.extend(phrases)
+    zh_query = (plan.get("query_raw") or "").strip()
+    if phrases or social_phrases:
+        first_phrase = phrases[0] if phrases else social_phrases[0]
+        queries["x"] = [{"platform": "x", "query": q, "purpose": "social_discovery", "lang": "en"}
+                        for q in [f'"{first_phrase}" open source' if phrases else f'"{first_phrase}" 开源',
+                                  f'{first_phrase} github' if phrases else f'{first_phrase} github']]
+        queries["reddit"] = [{"platform": "reddit", "query": q, "purpose": "social_discovery", "lang": "en"}
+                             for q in [f"{first_phrase} open source" if phrases else f"{first_phrase} 开源",
+                                       f"{first_phrase} alternatives" if phrases else f"{first_phrase} 对比"]]
+        queries["douyin"] = [{"platform": "douyin", "query": zh_query, "purpose": "social_discovery_zh", "lang": "zh"}]
+        if pieces:
+            queries["douyin"].append({"platform": "douyin", "query": " ".join(_select_zh_query_parts(pieces, verbs)[0]),
+                                      "purpose": "social_discovery_zh", "lang": "zh"})
+        queries["hackernews"] = [{"platform": "hackernews", "query": first_phrase,
+                                  "purpose": "community_discovery", "lang": "en" if phrases else "zh"}]
+        queries["arxiv"] = [{"platform": "arxiv", "query": phrases[0] if phrases else zh_query,
+                             "purpose": "paper_discovery", "lang": "en"}]
     return queries
 
 
 def target_platforms(plan):
     """Which sources this run must attempt, honoring explicit user limits."""
     intent = plan.get("intent") or {}
+    if intent.get("direct_repo"):
+        return ["github"]
     explicit = (intent.get("explicit") or {}).get("sources") or []
     exclusions = [str(x).lower() for x in ((intent.get("explicit") or {}).get("exclusions") or [])]
     research_type = plan.get("research_type") or "projects"
@@ -283,6 +466,11 @@ class LiveProjectBackend:
                 self._cache = {}
         self._github_headers = github_headers or {
             "Accept": "application/vnd.github+json", "User-Agent": "AIR-research/1.0"}
+        try:
+            self._min_search_interval = float(os.environ.get("AIR_RESEARCH_GITHUB_MIN_INTERVAL_S", "7"))
+        except ValueError:
+            self._min_search_interval = 7.0
+        self._last_search_at = 0.0
 
     def _save(self):
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -315,6 +503,11 @@ class LiveProjectBackend:
             if exc.code == 404:
                 raise FileNotFoundError(f"HTTP 404: {url}") from exc
             if exc.code in (403, 429):
+                if "/search/" in url and not getattr(self, "_retried_search", False):
+                    self._retried_search = True
+                    time.sleep(20.0)
+                    self._retried_search = False
+                    return self._get(url, headers=headers, timeout=timeout)
                 raise RuntimeError(f"RATE_LIMITED: HTTP {exc.code} for {url} {body}") from exc
             raise RuntimeError(f"UPSTREAM_BROKEN: HTTP {exc.code} for {url}") from exc
         except Exception as exc:
@@ -322,6 +515,10 @@ class LiveProjectBackend:
 
     # -- GitHub
     def search_repos(self, query, limit=8):
+        wait = self._min_search_interval - (time.monotonic() - self._last_search_at)
+        if wait > 0:
+            time.sleep(wait)
+        self._last_search_at = time.monotonic()
         url = "https://api.github.com/search/repositories?" + urllib.parse.urlencode(
             {"q": query, "per_page": int(limit)})
         payload = self._get(url)
@@ -565,8 +762,39 @@ def _method_signals(text):
     return signals
 
 
+def constraint_variants(piece):
+    variants = [piece]
+    extra = list(_TERM_VARIANTS.get(piece, ())) + list(_CONSTRAINT_SYNONYMS.get(piece, ()))
+    extra.extend(_ZH_TO_EN.get(piece, ()))
+    for value in list(extra):
+        extra.extend(_TERM_VARIANTS.get(str(value).lower(), ()))
+    for value in extra:
+        if value not in variants:
+            variants.append(value)
+    return variants
+
+
+_NEGATION_MARKERS = ("不包含", "不支持", "不具备", "不含", "不做", "没有", "无需", "无法",
+                     "不提供", "尚未", "not ", "no ", "without ", "doesn't", "does not", "don't")
+
+
+def _variant_present(haystack, variant):
+    needle = str(variant or "").lower()
+    if not needle:
+        return False
+    start = 0
+    while True:
+        pos = haystack.find(needle, start)
+        if pos < 0:
+            return False
+        window = haystack[max(0, pos - 10):pos]
+        if not any(marker in window for marker in _NEGATION_MARKERS):
+            return True
+        start = pos + 1
+
+
 def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_ambiguous=False,
-                        method_focus=None):
+                        method_focus=None, constraints=None, direct=False):
     """Score one candidate from stored readme/tree/release/social evidence."""
     name = candidate.get("full_name") or ""
     desc = candidate.get("description") or ""
@@ -576,6 +804,18 @@ def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_am
     releases_text = candidate.get("releases_text") or ""
     social = candidate.get("social_posts") or []
     combined_meta = f"{name} {desc} {topics}"
+    haystack_all = "\n".join([name, desc, topics, readme, "\n".join(tree or []), releases_text,
+                              " ".join(f"{p.get('title', '')} {p.get('text', '')}" for p in social)]).lower()
+    constraint_checks = []
+    missing_constraints = []
+    if research_type == "projects" and not direct:
+        for piece in constraints or []:
+            matched = next((v for v in constraint_variants(piece)
+                            if _variant_present(haystack_all, v)), None)
+            constraint_checks.append({"constraint": piece, "matched": bool(matched),
+                                      "matched_variant": matched})
+            if not matched:
+                missing_constraints.append(piece)
     name_hits = _match_terms(combined_meta, groups)
     readme_hits = _match_terms(readme, groups)
     tree_hits = _match_terms("\n".join(tree or []), groups)
@@ -623,9 +863,14 @@ def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_am
                      + 0.10 * min(1.0, len(release_hits)))
         if not name_hits and not readme_hits and not social_hits:
             relevance = 0.0
+        if direct:
+            # Explicit repo target: judge implementation on its own evidence,
+            # not on keyword overlap with the request sentence.
+            relevance = 1.0 if (readme or tree_known) else 0.4
         implementation_strength = min(1.0, (0.5 * bool(readme_hits) + 0.25 * bool(impl_tree_hits or tree_hits)
                                             + 0.25 * bool(code)))
-        has_implementation = bool((readme_hits and code) or impl_tree_hits or tree_hits or release_hits)
+        has_implementation = bool((readme_hits and code) or impl_tree_hits or tree_hits or release_hits
+                                  or (direct and code and (readme or releases_text)))
         status, reason = "recommended", "verified_repo_and_implementation"
         if relevance < 0.25:
             status, reason = "off_topic", "low_relevance"
@@ -635,6 +880,8 @@ def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_am
             status, reason = "concept_only", "no_code_files_in_repo"
         elif not has_implementation:
             status, reason = "concept_only", "name_or_desc_only_without_implementation"
+        elif missing_constraints:
+            status, reason = "insufficient_content", "missing_required_capability:" + ",".join(missing_constraints)
         elif aliases_ambiguous:
             status, reason = "needs_verification", "alias_ambiguous"
         elif candidate.get("archived"):
@@ -690,6 +937,7 @@ def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_am
         "evidence_quotes": evidence_quotes, "implementation_paths": impl_paths[:6],
         "code_file_count": len(code), "readme_chars": len(readme),
         "social_evidence_ids": social_hits, "evaluation_signals": eval_signals,
+        "constraint_checks": constraint_checks, "missing_constraints": missing_constraints,
     }
 
 
@@ -744,11 +992,16 @@ def _evidence_id_for_social(platform, post):
     return f"social:{platform}:{digest}"
 
 
-def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests=None, now=None):
+def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests=None, now=None,
+                          history_dir=None):
     """Run B1/B2/B3 discovery; return evidence_pack + evaluation + coverage."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     emit = progress or (lambda message: None)
+    history_mode = (plan.get("intent") or {}).get("history_mode") or "normal"
+    if history_mode == "followup":
+        return _run_history_followup(plan, backend, run_dir, history_dir, progress=emit,
+                                     now=now, max_requests=max_requests)
     depth = plan.get("depth") or "standard"
     cfg = DISCOVERY_LIMITS.get(depth, DISCOVERY_LIMITS["standard"])
     max_total = int(max_requests or cfg["max_requests"])
@@ -762,9 +1015,14 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         now_dt = now_dt.replace(tzinfo=timezone.utc)
     now_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     research_type = plan.get("research_type") or "projects"
-    terms = derive_search_terms(plan)
-    groups = _term_groups(terms)
-    queries_by_platform = build_discovery_queries(plan, depth=depth)
+    parsed_terms = plan_discovery_terms(plan)
+    terms = parsed_terms["en_terms"]
+    zh_pieces = parsed_terms["zh_pieces"]
+    zh_verbs = parsed_terms["zh_verbs"]
+    groups = _term_groups(terms + zh_verbs, extra_pieces=zh_pieces)
+    constraints = zh_pieces if research_type == "projects" else []
+    direct_repo = (plan.get("intent") or {}).get("direct_repo")
+    queries_by_platform = {} if direct_repo else build_discovery_queries(plan, depth=depth)
     platforms = target_platforms(plan)
 
     items = []
@@ -816,12 +1074,36 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
     max_queries = max([len(v) for v in queries_by_platform.values()] or [0])
     round1_attempts = []
     new_repos_round1 = []
+    new_repos_round2 = []
+    round2_attempts = []
+    if direct_repo:
+        cand, _is_new = add_candidate(direct_repo, {"full_name": direct_repo,
+                                                   "url": f"https://github.com/{direct_repo}"},
+                                      {"type": "direct", "query": direct_repo, "depth": 0,
+                                       "reason": "用户明确指定仓库/项目，直接核实原始来源"})
+        if cand:
+            new_repos_round1.append(cand["repo_key"])
+        direct_attempt = {"round": 1, "platform": "github", "query": f"repo:{direct_repo}",
+                          "purpose": "direct_repo_lookup", "status": "ok", "error_class": None,
+                          "detail": None, "results": 1, "new_repos": [direct_repo.lower()],
+                          "new_independent_projects": 1}
+        attempts.append(direct_attempt); round1_attempts.append(direct_attempt)
+        emit(f"[research] 直查指定仓库 {direct_repo}（不扩展成全行业调研）")
+    if "github" in platforms and not direct_repo and not any(
+            q for q in (queries_by_platform.get("github") or [])):
+        no_terms = {"round": 1, "platform": "github", "query": "", "purpose": "repo_search",
+                    "status": "skipped", "error_class": "INSUFFICIENT_QUERY_TERMS",
+                    "detail": "问题里只剩泛词或缺少可用检索词，未发起空泛 GitHub 请求",
+                    "results": 0, "new_repos": [], "new_independent_projects": 0}
+        attempts.append(no_terms); round1_attempts.append(no_terms)
     for qi in range(max_queries):
         for platform in platforms:
             qlist = queries_by_platform.get(platform) or []
             if qi >= len(qlist):
                 continue
             q = qlist[qi]
+            if q.get("relaxed"):
+                continue  # executed on demand only if the primary query is empty/off-topic
             attempt = {"round": 1, "platform": platform, "query": q["query"], "purpose": q.get("purpose"),
                        "status": "skipped", "error_class": None, "detail": None, "results": 0,
                        "new_repos": [], "new_independent_projects": 0}
@@ -893,7 +1175,6 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
             emit(f"[research] 发现第1轮 {platform} 「{q['query']}」-> {attempt['status']} 结果 {attempt['results']} 新候选 {len(attempt['new_repos'])}")
 
     # ---------------- alias resolution via GitHub search (social-only aliases) ----
-    round2_attempts = []
     alias_notes = []
     for lead in alias_leads:
         alias = lead["alias"]
@@ -1034,6 +1315,58 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
             cand["pruned"] = True
         enrich(cand)
 
+    # ---------------- on-demand relaxed query when primary results are missing/off-topic ----
+    def _prelim_quality(cand):
+        if not cand.get("enrich_attempted"):
+            return 0.0
+        meta_hits = _match_terms(f"{cand['full_name']} {cand.get('description', '')} "
+                                 f"{' '.join(cand.get('topics') or [])} {cand.get('readme', '')[:6000]}", groups)
+        if not meta_hits:
+            return 0.0
+        hay = "\n".join([cand["full_name"], cand.get("description", ""), cand.get("readme", ""),
+                          "\n".join(cand.get("tree") or [])]).lower()
+        covered = sum(1 for pc in constraints if any(str(v).lower() in hay for v in constraint_variants(pc)))
+        ratio = (covered / len(constraints)) if constraints else 1.0
+        return len(meta_hits) + ratio
+
+    relaxed_executed = []
+    base_quality = max((_prelim_quality(candidates[k]) for k in candidates), default=0.0)
+    if not direct_repo and base_quality < 1.5:
+        for platform in platforms:
+            for q in queries_by_platform.get(platform) or []:
+                if not q.get("relaxed") or platform != "github":
+                    continue
+                attempt = {"round": 2, "platform": "github", "query": q["query"],
+                           "purpose": "relaxed_query", "status": "skipped", "error_class": None,
+                           "detail": None, "results": 0, "new_repos": [], "new_independent_projects": 0,
+                           "reason": "首轮结果为空或偏题，改用更宽的原文短语"}
+                if budget.exhausted():
+                    attempt["status"] = "error"; attempt["error_class"] = "BUDGET_EXHAUSTED"
+                    round2_attempts.append(attempt); attempts.append(attempt)
+                    continue
+                try:
+                    budget.charge("query", "github", f"github:relaxed:{q['query']}")
+                    rows = backend.search_repos(q["query"], limit=8)
+                    attempt["results"] = len(rows)
+                    for row in rows:
+                        via = {"type": "search", "platform": "github", "query": q["query"],
+                               "relaxed": True, "depth": 0, "reason": "首轮偏题后的放宽检索"}
+                        cand, is_new = add_candidate(row.get("full_name"), row, via)
+                        if cand and is_new:
+                            attempt["new_repos"].append(cand["repo_key"])
+                            new_repos_round2.append(cand["repo_key"])
+                            if not budget.exhausted():
+                                enrich(cand)
+                    attempt["status"] = "ok" if rows else "empty"
+                except Exception as exc:  # noqa: BLE001
+                    err_class, detail = _classify_error(exc)
+                    attempt["status"] = "error"; attempt["error_class"] = err_class; attempt["detail"] = detail
+                attempt["new_independent_projects"] = len(attempt["new_repos"])
+                round2_attempts.append(attempt); attempts.append(attempt)
+                relaxed_executed.append(q["query"])
+                emit(f"[research] 放宽检索 github 「{q['query']}」-> {attempt['status']} 新候选 {len(attempt['new_repos'])}")
+                break  # at most one relaxed query
+
     # ---------------- graph expansion: owner / README links / substantive forks ----
     seeds = []
     for key in initial_keys:
@@ -1045,11 +1378,11 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
             seeds.append(cand)
     seeds.sort(key=lambda c: (-(len(_match_terms(f"{c['full_name']} {c.get('description', '')} {c.get('readme', '')[:4000]}", groups)) + len(c.get("social_posts") or [])), c["repo_key"]))
     expansion_cfg = min(len(seeds), max(1, cfg["expand_seeds"] * max(1, cfg["read_depth"])))
-    new_repos_round2 = []
     accepted_forks = []
     skipped_forks = []
     seen_owner = set()
-    for seed in seeds[:expansion_cfg]:
+    expansion_slice = [] if direct_repo else seeds[:expansion_cfg]
+    for seed in expansion_slice:
         if budget.exhausted():
             break
         owner = seed["owner"]
@@ -1134,7 +1467,9 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
                                 "evidence_quotes": [], "social_evidence_ids": []})
             continue
         evaluation = _evaluate_candidate(cand, groups, research_type, now_iso=now_iso,
-                                         aliases_ambiguous=bool(cand.get("alias_ambiguous")))
+                                         aliases_ambiguous=bool(cand.get("alias_ambiguous")),
+                                         constraints=([] if direct_repo else constraints),
+                                         direct=bool(direct_repo))
         evaluation["repo_key"] = key
         evaluation["discovered_via"] = cand["discovered_via"]
         evaluation["readme_url"] = cand.get("readme_url") or cand["url"]
@@ -1190,6 +1525,11 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         if status == "empty":
             gaps.append({"platform": platform, "kind": "no_results", "error_class": "EMPTY_RESULT",
                          "detail": "该平台本轮查询未返回可用结果", "attempted_queries": len(rows)})
+        if any(a.get("error_class") == "INSUFFICIENT_QUERY_TERMS" for a in rows):
+            gaps.append({"platform": platform, "kind": "insufficient_query_terms",
+                         "error_class": "INSUFFICIENT_QUERY_TERMS",
+                         "detail": "问题里只剩泛词或缺少可用主题词，未发起空泛请求",
+                         "attempted_queries": len(rows)})
 
     required_platforms = []
     if not (plan.get("intent") or {}).get("explicit", {}).get("sources"):
@@ -1201,7 +1541,8 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
     unresolved_high_value = [n for n in needs_verification if n.get("reason") in ("alias_not_resolved", "alias_ambiguous")]
     untracked = [p for p in recommended if p.get("limit_interrupted")]
     complete = bool(required_ok and recommended and not gaps and not unresolved_high_value and not any(
-        gap.get("platform") == "github" and gap.get("kind") in ("source_unavailable", "limit_interrupted") for gap in gaps))
+        gap.get("platform") == "github" and gap.get("kind") in ("source_unavailable", "limit_interrupted",
+                                                                "insufficient_query_terms") for gap in gaps))
     if not any_ok:
         status = "failed"
     elif complete and not gaps:
@@ -1283,6 +1624,11 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         "cycles_stopped": cycle_stops,
         "pruned_branches": len(pruned),
         "alias_leads": alias_notes,
+        "hard_constraints": constraints,
+        "missing_constraint_rejections": [{"repo": e["repo"], "stars": e.get("stars"),
+                                            "missing": e.get("missing_constraints")}
+                                           for e in insufficient if e.get("missing_constraints")],
+        "relaxed_queries_executed": relaxed_executed,
         "missed_reasons": [],
     }
     for ev in evaluations:
@@ -1298,6 +1644,14 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
     coverage = {
         "schema": "air.research.coverage.v1",
         "research_type": research_type,
+        "history": {"mode": history_mode, "history_dir": str(history_dir) if history_dir else None,
+                    "previous_run_used_as_seed": False,
+                    "note": ("重新全面调研：旧候选不圈定本次范围" if history_mode == "fresh_full"
+                             else "本次为独立新调研，不使用旧候选")},
+        "direct_repo": direct_repo,
+        "query_terms": {"english": terms, "chinese_pieces": zh_pieces, "chinese_verbs": zh_verbs},
+        "hard_constraints": constraints,
+        "relaxed_queries_executed": relaxed_executed,
         "target_platforms": platforms,
         "required_platforms": required_platforms,
         "platforms": platform_summary,
@@ -1338,6 +1692,447 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
     return result
 
 
+# ------------------------------------------------------------------ history reuse
+
+_HISTORY_IMPORTANT_MARKERS = (
+    "remove", "removed", "delete", "deleted", "drop", "dropped", "breaking", "deprecate",
+    "deprecated", "rename", "renamed", "replace", "replaced", "migrate", "migration",
+    "dependency", "dependencies", "requires", "requirement", "breaking change", "no longer",
+    "移除", "删除", "废弃", "破坏性", "不兼容", "依赖", "改为", "不再", "升级要求", "行为变化",
+)
+_EPS = 1e-9
+
+
+def _sha256_text(text):
+    return hashlib.sha256(str(text or "").encode("utf-8")).hexdigest()
+
+
+def _split_sentences(text):
+    parts = re.split(r"(?<=[。！？!?\n])|(?<=\.)\s+", str(text or ""))
+    out = []
+    for part in parts:
+        cleaned = " ".join(part.split())
+        if cleaned:
+            out.append(cleaned)
+    return out
+
+
+def _diff_sentences(old_text, new_text):
+    old_sentences = _split_sentences(old_text)
+    new_sentences = _split_sentences(new_text)
+    old_set, new_set = set(old_sentences), set(new_sentences)
+    added = [s for s in new_sentences if s not in old_set]
+    removed = [s for s in old_sentences if s not in new_set]
+    return added, removed
+
+
+def _important_changes(old_text, new_text):
+    added, removed = _diff_sentences(old_text, new_text)
+    important = []
+    for kind, sentences, source in (("added", added, new_text), ("removed", removed, old_text)):
+        for sentence in sentences:
+            low = sentence.lower()
+            matched = [m for m in _HISTORY_IMPORTANT_MARKERS if m in low]
+            if not matched:
+                continue
+            pos = str(source).find(sentence)
+            context = str(source)[max(0, pos - 120):pos + len(sentence) + 120] if pos >= 0 else sentence
+            important.append({"change": kind, "markers": matched, "sentence": sentence,
+                              "context": " ".join(context.split())})
+    return important, added, removed
+
+
+def load_history_snapshot(history_dir):
+    """Read a previous discovery run read-only; return baseline + per-repo material."""
+    if not history_dir:
+        return {"baseline_ok": False, "reasons": ["没有提供历史运行目录（--history），无法确认同一项目、历史时间和材料完整性"],
+                "repos": [], "previous_time": None, "history_dir": None}
+    run_dir = Path(history_dir)
+    reasons = []
+    if not run_dir.is_dir():
+        return {"baseline_ok": False, "reasons": [f"历史目录不存在或不可读：{run_dir}"],
+                "repos": [], "previous_time": None, "history_dir": str(run_dir)}
+
+    def load(name, default=None):
+        path = run_dir / name
+        if not path.is_file():
+            return default
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return default
+
+    manifest = load("manifest.json") or {}
+    plan = load("plan.json") or {}
+    evidence = load("evidence.json") or {}
+    ranking = load("ranking.json") or {}
+    evaluation = load("evaluation.json") or {}
+    prev_research_type = plan.get("research_type") or evidence.get("research_type") or manifest.get("research_type")
+    items = {it.get("evidence_id"): it for it in evidence.get("items") or [] if isinstance(it, dict)}
+    eval_by_repo = {e.get("repo"): e for e in evaluation.get("evaluations") or [] if isinstance(e, dict)}
+    if prev_research_type not in (None, "projects"):
+        reasons.append(f"历史运行类型是 {prev_research_type}，不是项目调研")
+    recs = ranking.get("recommendations")
+    if not isinstance(recs, list) or not recs:
+        if isinstance(ranking.get("projects"), list):
+            recs = ranking["projects"]
+        else:
+            recs = [{"repo": e.get("repo"), "url": e.get("url")} for e in eval_by_repo.values()
+                    if e.get("status") == "recommended"]
+    repos = []
+    for rec in recs or []:
+        if not isinstance(rec, dict):
+            continue
+        repo_value = rec.get("repo") or rec.get("full_name")
+        key = _canonical_repo(repo_value)
+        if not key:
+            continue
+        display = rec.get("repo") or _display_repo(key)
+        readme_item = items.get(f"readme:{display}") or items.get(f"readme:{key}") or {}
+        tree_item = items.get(f"tree:{display}") or items.get(f"tree:{key}") or {}
+        release_items = [it for eid, it in items.items()
+                         if isinstance(eid, str) and (eid.startswith(f"release:{display}:") or eid.startswith(f"release:{key}:"))]
+        releases_text = "\n".join(sorted(it.get("body") or "" for it in release_items))
+        readme_text = str(readme_item.get("body") or "")
+        tree_text = str(tree_item.get("body") or "")
+        prev_eval = eval_by_repo.get(display) or eval_by_repo.get(repo_value) or {}
+        repos.append({
+            "repo": display, "repo_key": key, "url": rec.get("url") or f"https://github.com/{display}",
+            "name": rec.get("name") or display,
+            "readme": readme_text, "tree": tree_text, "releases_text": releases_text,
+            "hashes": {"readme": _sha256_text(readme_text), "tree": _sha256_text(tree_text),
+                       "releases": _sha256_text(releases_text)},
+            "evaluation": prev_eval,
+            "material_complete": bool(readme_text and tree_text),
+        })
+    previous_time = (manifest.get("finished_at") or manifest.get("generated_at")
+                     or manifest.get("checked_at") or (plan.get("window") or {}).get("end_utc"))
+    if previous_time is None and (run_dir / "ranking.json").is_file():
+        previous_time = datetime.fromtimestamp((run_dir / "ranking.json").stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if not repos:
+        reasons.append("历史运行里没有可对照的已推荐项目（缺少 ranking.json / evaluation.json 或推荐列表为空）")
+    incomplete = [r["repo"] for r in repos if not r["material_complete"]]
+    if incomplete:
+        reasons.append("历史材料不完整（缺少 README 或目录证据）：" + "、".join(incomplete))
+    return {"baseline_ok": not reasons, "reasons": reasons, "repos": repos,
+            "previous_time": previous_time, "history_dir": str(run_dir),
+            "research_type": prev_research_type}
+
+
+def _run_history_followup(plan, backend, run_dir, history_dir, *, progress=None, now=None,
+                          max_requests=None):
+    """Answer "上次那几个项目更新了什么": verify baseline, recheck now, reuse unchanged."""
+    emit = progress or (lambda message: None)
+    run_dir = Path(run_dir)
+    depth = plan.get("depth") or "standard"
+    cfg = DISCOVERY_LIMITS.get(depth, DISCOVERY_LIMITS["standard"])
+    max_total = int(max_requests or cfg["max_requests"])
+    budget = _Budget(max_total, deadline_s=float((plan.get("limits") or {}).get("deadline_seconds") or 600.0))
+    now_dt = now or datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    now_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    parsed_terms = plan_discovery_terms(plan)
+    groups = _term_groups(parsed_terms["en_terms"] + parsed_terms["zh_verbs"],
+                          extra_pieces=parsed_terms["zh_pieces"])
+    snapshot = load_history_snapshot(history_dir)
+    items, by_eid, attempts, evaluations = [], {}, [], []
+    history_repos = []
+    round1_queries = []
+    gaps, needs, insufficient = [], [], []
+
+    if not snapshot["baseline_ok"]:
+        for reason in snapshot["reasons"]:
+            gaps.append({"platform": "history", "kind": "baseline_insufficient",
+                         "error_class": "BASELINE_INSUFFICIENT", "detail": reason})
+        history = {"schema": "air.research.history_diff.v1", "mode": "followup",
+                   "baseline_ok": False, "reasons": snapshot["reasons"],
+                   "history_dir": snapshot.get("history_dir"), "previous_time": snapshot.get("previous_time"),
+                   "repos": [], "summary": {"unchanged": 0, "changed": 0, "missing": 0,
+                                            "check_failed": 0, "important_changes": 0},
+                   "reuse": {"reused_unchanged": 0, "reused_components": 0}}
+    else:
+        for prev in snapshot["repos"]:
+            display = prev["repo"]
+            key = prev["repo_key"]
+            entry = {"repo": display, "url": prev["url"], "previous_time": snapshot["previous_time"],
+                     "status": "unchanged", "reused_unchanged": False, "reused_components": [],
+                     "changed_fields": [], "added_sentences": [], "removed_sentences": [],
+                     "important_changes": [], "conclusion_changed": False}
+            attempt = {"round": 1, "platform": "github", "query": f"recheck:{display}",
+                       "purpose": "history_current_check", "status": "ok", "error_class": None,
+                       "detail": None, "results": 1, "new_repos": [], "new_independent_projects": 0}
+            details = None
+            check_error = None
+            if budget.exhausted():
+                check_error = ("BUDGET_EXHAUSTED", "预算在核对当前状态前用尽")
+            elif hasattr(backend, "repo_details"):
+                try:
+                    budget.charge("read", "github", f"github:details:{display}")
+                    details = backend.repo_details(display)
+                except Exception as exc:  # noqa: BLE001
+                    cls, detail = _classify_error(exc)
+                    if isinstance(exc, (FileNotFoundError, KeyError)) or "404" in detail or "not found" in detail.lower():
+                        check_error = ("DELETED", f"当前核对时仓库不存在或不可访问：{detail}")
+                    else:
+                        check_error = (cls, detail)
+            if check_error and check_error[0] == "DELETED":
+                attempt["status"] = "missing"
+                attempt["detail"] = check_error[1]
+                entry.update({"status": "missing", "deleted": True, "check_detail": check_error[1]})
+                history_repos.append(entry)
+                attempts.append(attempt); round1_queries.append(attempt)
+                insufficient.append({"repo": display, "repo_key": key, "status": "insufficient",
+                                     "reason": "repo_missing_at_current_check", "score": 0.0,
+                                     "stars": prev.get("evaluation", {}).get("stars"),
+                                     "evidence_quotes": [], "missing_constraints": []})
+                gaps.append({"platform": "history", "kind": "project_missing", "error_class": "DELETED",
+                             "detail": f"{display} 在上次推荐里，但当前核对时已不存在"})
+                emit(f"[research] 历史对照 {display} -> 已不存在")
+                continue
+            if check_error:
+                attempt["status"] = "error"
+                attempt["error_class"], attempt["detail"] = check_error
+                entry.update({"status": "check_failed", "check_detail": check_error[1]})
+                history_repos.append(entry)
+                attempts.append(attempt); round1_queries.append(attempt)
+                needs.append({"repo": display, "repo_key": key, "status": "needs_verification",
+                              "reason": "current_state_unverified:" + check_error[0], "score": 0.0,
+                              "evidence_quotes": [], "missing_constraints": []})
+                gaps.append({"platform": "history", "kind": _gap_kind(check_error[0]),
+                             "error_class": check_error[0], "detail": check_error[1]})
+                emit(f"[research] 历史对照 {display} -> 核对失败 {check_error[0]}")
+                continue
+            details = details or {}
+            branch = details.get("default_branch") or "main"
+            cur = {"full_name": details.get("full_name") or display,
+                   "url": details.get("url") or prev["url"],
+                   "description": details.get("description") or "",
+                   "stars": details.get("stars"), "forks": details.get("forks"),
+                   "pushed_at": details.get("pushed_at"), "topics": details.get("topics") or [],
+                   "archived": bool(details.get("archived")), "owner": details.get("owner") or display.split("/")[0],
+                   "default_branch": branch, "license": details.get("license"), "language": details.get("language"),
+                   "readme": "", "tree": None, "releases": [], "releases_text": "",
+                   "social_posts": [], "discovered_via": [{"type": "history", "query": display,
+                                                           "reason": f"上次推荐项目的当前状态核对（基线 {snapshot['previous_time']}）"}]}
+            try:
+                if not budget.exhausted():
+                    budget.charge("read", "github", f"github:readme:{display}")
+                    readme = backend.repo_readme(display, branch) or {}
+                    cur["readme"] = str(readme.get("text") or "")
+                    cur["readme_url"] = readme.get("url") or cur["url"]
+                    cur["readme_path"] = readme.get("path")
+                if not budget.exhausted() and hasattr(backend, "repo_tree"):
+                    budget.charge("read", "github", f"github:tree:{display}")
+                    cur["tree"] = backend.repo_tree(display, branch)
+                    cur["tree_url"] = f"{cur['url']}/tree/{branch}"
+                if not budget.exhausted() and hasattr(backend, "repo_releases"):
+                    budget.charge("read", "github", f"github:releases:{display}")
+                    cur["releases"] = backend.repo_releases(display, limit=5) or []
+                    cur["releases_text"] = "\n".join(
+                        f"{r.get('tag', '')} {r.get('name', '')}\n{r.get('body', '')}" for r in cur["releases"])
+            except Exception as exc:  # noqa: BLE001
+                cls, detail = _classify_error(exc)
+                attempt["status"] = "error"; attempt["error_class"] = cls; attempt["detail"] = detail
+                entry.update({"status": "check_failed", "check_detail": detail})
+                history_repos.append(entry); attempts.append(attempt); round1_queries.append(attempt)
+                gaps.append({"platform": "history", "kind": _gap_kind(cls), "error_class": cls, "detail": detail})
+                needs.append({"repo": display, "repo_key": key, "status": "needs_verification",
+                              "reason": "current_state_unverified:" + cls, "score": 0.0,
+                              "evidence_quotes": [], "missing_constraints": []})
+                continue
+
+            cur_tree_text = "\n".join(cur.get("tree") or [])
+            cur_hashes = {"readme": _sha256_text(cur.get("readme") or ""),
+                          "tree": _sha256_text(cur_tree_text),
+                          "releases": _sha256_text(cur.get("releases_text") or "")}
+            changed = [field for field in ("readme", "tree", "releases") if cur_hashes[field] != prev["hashes"][field]]
+            metadata_changes = []
+            prev_eval = prev.get("evaluation") or {}
+            for field in ("description", "archived", "pushed_at"):
+                old_value = prev_eval.get(field)
+                new_value = cur.get(field)
+                if old_value is not None and old_value != new_value:
+                    metadata_changes.append(field)
+            if cur.get("stars") != prev_eval.get("stars") and prev_eval.get("stars") is not None:
+                metadata_changes.append("stars")
+            important, added, removed = _important_changes(prev["readme"], cur.get("readme") or "")
+            rel_important, rel_added, rel_removed = _important_changes(prev["releases_text"], cur.get("releases_text") or "")
+            important.extend({"source": "releases", **item} for item in rel_important)
+            entry["changed_fields"] = changed + metadata_changes
+            entry["added_sentences"] = (added + rel_added)[:20]
+            entry["removed_sentences"] = (removed + rel_removed)[:20]
+            entry["important_changes"] = important
+            entry["previous"] = {"stars": prev_eval.get("stars"), "pushed_at": prev_eval.get("pushed_at"),
+                                 "status": prev_eval.get("status"), "score": prev_eval.get("score"),
+                                 "readme_hash": prev["hashes"]["readme"], "tree_hash": prev["hashes"]["tree"],
+                                 "releases_hash": prev["hashes"]["releases"]}
+            entry["current"] = {"stars": cur.get("stars"), "pushed_at": cur.get("pushed_at"),
+                                "readme_hash": cur_hashes["readme"], "tree_hash": cur_hashes["tree"],
+                                "releases_hash": cur_hashes["releases"],
+                                "latest_release": (cur.get("releases") or [{}])[0].get("tag") if cur.get("releases") else None}
+
+            # Add current evidence items for this repo.
+            meta_body = "\n".join(filter(None, [
+                cur.get("description") or "",
+                "Topics: " + ", ".join(cur.get("topics") or []) if cur.get("topics") else "",
+                f"Stars: {cur.get('stars')}; Forks: {cur.get('forks')}; Pushed: {cur.get('pushed_at')}; Archived: {cur.get('archived')}",
+            ]))
+            def add_cur_item(record):
+                if record["evidence_id"] not in by_eid:
+                    by_eid[record["evidence_id"]] = record
+                    items.append(record)
+            add_cur_item(_item(f"repo:{display}", "repo_metadata", "github", cur["url"], display, meta_body,
+                               discovered_via=cur["discovered_via"], meta={"repo": display, "stars": cur.get("stars")}))
+            if cur.get("readme"):
+                add_cur_item(_item(f"readme:{display}", "repo_readme", "github", cur.get("readme_url") or cur["url"],
+                                   f"{display} README", cur["readme"], discovered_via=cur["discovered_via"],
+                                   meta={"repo": display, "path": cur.get("readme_path")}))
+            if cur.get("tree") is not None:
+                add_cur_item(_item(f"tree:{display}", "repo_tree", "github", cur.get("tree_url") or cur["url"],
+                                   f"{display} file tree", cur_tree_text, discovered_via=cur["discovered_via"],
+                                   meta={"repo": display}))
+            for idx, release in enumerate(cur.get("releases") or []):
+                body = f"{release.get('name') or ''}\n{release.get('body') or ''}".strip()
+                if body:
+                    add_cur_item(_item(f"release:{display}:{release.get('tag') or idx}", "repo_release", "github",
+                                       release.get("url") or cur["url"], f"{display} release {release.get('tag') or ''}",
+                                       body, created_at=release.get("published_at"), discovered_via=cur["discovered_via"],
+                                       meta={"repo": display, "tag": release.get("tag")}))
+
+            # Stars/pushed_at can be refreshed in place. Archived, description
+            # or any material change alters the recommendation basis, so those
+            # candidates are re-evaluated instead of reusing stale conclusions.
+            substantive_meta = [m for m in metadata_changes if m not in ("stars", "pushed_at")]
+            unchanged_core = not ({"readme", "tree", "releases"} & set(changed))
+            if unchanged_core and prev_eval and not substantive_meta:
+                # Reuse the previous evaluation and marks for unchanged material.
+                evaluation = dict(prev_eval)
+                evaluation["repo_key"] = key
+                evaluation["evaluation_reused_from_history"] = True
+                for field in ("stars", "forks", "pushed_at", "archived"):
+                    if cur.get(field) is not None:
+                        evaluation[field] = cur.get(field)
+                entry["reused_unchanged"] = True
+                entry["reused_components"] = ["readme", "tree", "releases"]
+                entry["status"] = "unchanged" if not metadata_changes else "changed"
+            else:
+                evaluation = _evaluate_candidate(cur, groups, "projects", now_iso=now_iso,
+                                                 constraints=[], direct=True)
+                evaluation["repo_key"] = key
+                evaluation["discovered_via"] = cur["discovered_via"]
+                evaluation["evaluation_reused_from_history"] = False
+                entry["status"] = "changed"
+            evaluation["history"] = {k: entry[k] for k in ("status", "reused_unchanged", "reused_components",
+                                                            "changed_fields", "important_changes",
+                                                            "conclusion_changed")}
+            evaluation["name"] = prev.get("name") or display
+            evaluation["url"] = prev["url"]
+            prev_status, prev_score = prev_eval.get("status"), prev_eval.get("score")
+            if prev_status is not None and (evaluation.get("status") != prev_status
+                                            or (prev_score is not None and abs(float(evaluation.get("score") or 0) - float(prev_score)) > _EPS)):
+                entry["conclusion_changed"] = True
+                evaluation["history"]["conclusion_changed"] = True
+            if important or "archived" in metadata_changes:
+                evaluation["needs_context_review"] = True
+                gaps.append({"platform": "history", "kind": "context_review_required",
+                             "error_class": "NEEDS_CONTEXT_REVIEW",
+                             "detail": f"{display} 有重要变化（删除/行为/依赖等），已保留上下文，需结合上下文核对影响"})
+            evaluations.append(evaluation)
+            history_repos.append(entry)
+            attempts.append(attempt); round1_queries.append(attempt)
+            emit(f"[research] 历史对照 {display} -> {entry['status']}"
+                 + ("（复用未变化部分）" if entry["reused_unchanged"] else f"（变化：{','.join(entry['changed_fields']) or '无'}）"))
+        evaluations.sort(key=lambda e: (-float(e.get("score") or 0.0), e["repo_key"]))
+        recommended = [e for e in evaluations if e.get("status") == "recommended"]
+        history = {"schema": "air.research.history_diff.v1", "mode": "followup",
+                   "baseline_ok": True, "history_dir": snapshot["history_dir"],
+                   "previous_time": snapshot["previous_time"], "repos": history_repos,
+                   "summary": {"unchanged": sum(1 for r in history_repos if r["status"] == "unchanged"),
+                               "changed": sum(1 for r in history_repos if r["status"] == "changed"),
+                               "missing": sum(1 for r in history_repos if r["status"] == "missing"),
+                               "check_failed": sum(1 for r in history_repos if r["status"] == "check_failed"),
+                               "important_changes": sum(len(r["important_changes"]) for r in history_repos)},
+                   "reuse": {"reused_unchanged": sum(1 for r in history_repos if r["reused_unchanged"]),
+                             "reused_components": sum(len(r["reused_components"]) for r in history_repos)}}
+        history["diff_path"] = str(run_dir / "history_diff.json")
+        # write history_diff.json next to other artifacts
+        try:
+            (run_dir / "history_diff.json").write_text(json.dumps(history, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            pass
+
+    if not snapshot["baseline_ok"]:
+        recommended = []
+    else:
+        recommended = [e for e in evaluations if e.get("status") == "recommended"]
+    needs_verification = needs
+    insufficient_list = insufficient + [e for e in evaluations if e.get("status") not in ("recommended",)]
+
+    platform_summary = {"github": {"requested": True, "attempted": len(attempts),
+                                   "ok": sum(1 for a in attempts if a["status"] == "ok"),
+                                   "empty": 0, "errors": sum(1 for a in attempts if a["status"] == "error"),
+                                   "error_classes": {}, "results": len(evaluations),
+                                   "status": "ok" if snapshot["baseline_ok"] and any(a["status"] == "ok" for a in attempts) else "error"}}
+    complete = bool(snapshot["baseline_ok"] and recommended and not gaps)
+    if not snapshot["baseline_ok"]:
+        status = "证据不足"
+    elif complete:
+        status = "完整通过"
+    else:
+        status = "部分完成"
+    coverage = {
+        "schema": "air.research.coverage.v1", "research_type": "projects", "history": history,
+        "direct_repo": None, "query_terms": {"english": parsed_terms["en_terms"],
+                                              "chinese_pieces": parsed_terms["zh_pieces"],
+                                              "chinese_verbs": parsed_terms["zh_verbs"]},
+        "hard_constraints": [], "relaxed_queries_executed": [], "target_platforms": ["github"],
+        "required_platforms": ["github"], "platforms": platform_summary,
+        "rounds": [{"round": 1, "queries": round1_queries,
+                    "sources_attempted": ["github"] if attempts else [],
+                    "new_independent_projects": [], "new_independent_count": 0,
+                    "counterexamples_and_rejections": [{"repo": e.get("repo"), "reason": e.get("reason")}
+                                                       for e in insufficient_list],
+                    "open_questions": [r["repo"] for r in history_repos if r["status"] == "check_failed"],
+                    "next_steps": ([f"核对变化：{r['repo']}" for r in history_repos if r["important_changes"]]
+                                   + [f"补查不可访问：{r['repo']}" for r in history_repos if r["status"] == "check_failed"])},
+                   {"round": 2, "queries": [], "sources_attempted": [], "new_independent_projects": [],
+                    "new_independent_count": 0, "counterexamples_and_rejections": [], "open_questions": [],
+                    "next_steps": []}],
+        "gaps": gaps,
+        "needs_verification": [{"name": n.get("repo"), "reason": n.get("reason")} for n in needs],
+        "completion": {"status": status, "complete": complete,
+                       "required_sources_ok": bool(snapshot["baseline_ok"]),
+                       "all_sources_ok": bool(snapshot["baseline_ok"]),
+                       "has_recommendation": bool(recommended),
+                       "untracked_high_value_leads": [],
+                       "criteria": ["历史基线与同一项目已确认且材料完整", "当前状态已核实",
+                                    "未变化部分复用、变化项重新评估并保留上下文", "缺失/失败项如实列出"]},
+    }
+    recall = {"candidate_pool": len(evaluations), "recommended_count": len(recommended),
+              "needs_verification_count": len(needs_verification),
+              "insufficient_count": len(insufficient_list),
+              "discovery_paths": {"history": len(evaluations)} if evaluations else {},
+              "recommended_low_star": [], "recommended_by_social": [],
+              "rejected_high_star_mismatch": [], "concept_only": [], "social_posts_parsed": 0,
+              "social_reposts_deduplicated": 0, "cycles_stopped": 0, "pruned_branches": 0,
+              "alias_leads": [], "hard_constraints": [], "missing_constraint_rejections": [],
+              "relaxed_queries_executed": [], "missed_reasons": [g.get("detail") for g in gaps]}
+    evidence_pack = {"schema": "air.research.evidence.v2", "run_id": plan.get("run_id"),
+                     "query": plan.get("query_raw"), "research_type": "projects",
+                     "window": plan.get("window"), "plan": plan, "items": items,
+                     "uncertain": [], "undated": [], "excluded": [], "coverage": coverage}
+    budget_payload = {"used_total": budget.used, "remaining_total": max(0, budget.total - budget.used),
+                      "ledger": budget.ledger, "by_kind": budget.by_kind(), "by_platform": budget.by_platform(),
+                      "elapsed_s": round(time.monotonic() - budget.started, 3),
+                      "limits": {"max_requests": budget.total, "depth": depth}}
+    return {"evidence_pack": evidence_pack, "evaluations": evaluations,
+            "recommended": recommended, "needs_verification": needs_verification,
+            "insufficient": insufficient_list, "recall": recall, "coverage": coverage,
+            "budget": budget_payload, "rounds": [coverage["rounds"][0], coverage["rounds"][1]],
+            "budget_exhausted": budget.exhausted(), "history": history}
+
+
 def write_discovery_outputs(plan, run_dir, result):
     """Write evidence/coverage/rounds/budget/synthesis_request/plan/state/manifest."""
     run_dir = Path(run_dir)
@@ -1354,7 +2149,10 @@ def write_discovery_outputs(plan, run_dir, result):
     write_json(run_dir / "budget.json", result["budget"])
     write_json(run_dir / "evaluation.json", {"schema": "air.research.discovery_evaluation.v1",
                                               "evaluations": result["evaluations"],
-                                              "recall": result["recall"]})
+                                              "recall": result["recall"],
+                                              "history": result.get("history")})
+    if result.get("history") and result["history"].get("diff_path"):
+        write_json(Path(result["history"]["diff_path"]), result["history"])
     write_json(run_dir / "state.json", {"run_id": plan.get("run_id"), "plan": plan,
                                         "budget": result["budget"], "status": "needs_host_synthesis"})
     from .digest import digest_evidence, digest_pointer
@@ -1543,6 +2341,7 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
     for rank, entry in enumerate(recommendations, 1):
         entry["rank"] = rank
     gaps = list(coverage.get("gaps") or [])
+    history = (evaluation or {}).get("history") or coverage.get("history")
     status_counts = {"recommended": len(recommendations), "needs_verification": len(needs_verification),
                      "insufficient": len(insufficient), "rejected": len(rejected)}
     completion = dict(coverage.get("completion") or {})
@@ -1571,6 +2370,7 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
         "coverage": coverage,
         "gaps": gaps,
         "completion": completion,
+        "history": history,
         "verification": {
             "program_checks": [
                 "每条推荐的 repo 能对应本轮证据条目",
@@ -1640,6 +2440,17 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
         lines.append(f"- **待核实**：{'；'.join(_esc((n.get('name') or n.get('repo') or '') + '：' + str(n.get('reason'))) for n in needs[:4])}。")
     if gaps:
         lines.append("- **缺口**：" + "；".join(_esc(f"{g.get('platform')}（{g.get('kind')}）") for g in gaps[:6]) + "。")
+    history = validation.get("history") or {}
+    if history.get("mode") == "followup":
+        if history.get("baseline_ok"):
+            summary = history.get("summary") or {}
+            reuse = history.get("reuse") or {}
+            lines.append(f"- **历史对照**：基线 {_esc(history.get('previous_time'))}；未变化 {summary.get('unchanged', 0)} 个、"
+                         f"有变化 {summary.get('changed', 0)} 个、已缺失 {summary.get('missing', 0)} 个、核对失败 {summary.get('check_failed', 0)} 个；"
+                         f"复用 {reuse.get('reused_unchanged', 0)} 个未变化项目（{reuse.get('reused_components', 0)} 项材料），"
+                         f"重要变化 {summary.get('important_changes', 0)} 处。")
+        else:
+            lines.append("- **历史对照**：比较基线不足，不能把旧结论当作已核实的更新结果：" + "；".join(_esc(r) for r in history.get("reasons") or []) + "。")
     lines.append("")
 
     lines.append("## 一、来源尝试与状态")
@@ -1745,6 +2556,22 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
             lines.append("- 剪枝：" + "；".join(f"{x.get('repo')}（{x.get('reason')}）" for x in rnd["pruned_branches"]))
         if rnd.get("next_steps"):
             lines.append("- 下一步：" + "；".join(_esc(s) for s in rnd["next_steps"]))
+        lines.append("")
+
+    if history.get("mode") == "followup" and history.get("baseline_ok"):
+        lines.append("## 历史项目更新核对")
+        lines.append("")
+        lines.append("先确认同一批项目、历史时间与材料完整性，再逐一核对当前状态。未变化材料复用旧评估，有变化项目重新评估；重要变化保留上下文，不把删除、行为变化或依赖变化压成一句摘要。")
+        lines.append("")
+        for item in history.get("repos") or []:
+            lines.append(f"- **{_esc(item.get('repo'))}**：{_esc(item.get('status'))}；变化字段：{_esc('、'.join(item.get('changed_fields') or []) or '无')}；"
+                         f"复用：{_esc('、'.join(item.get('reused_components') or []) or '无')}"
+                         + ("；结论变化" if item.get("conclusion_changed") else "；结论未变") + "。")
+            for change in (item.get("important_changes") or [])[:5]:
+                lines.append(f"  - {_esc(change.get('change'))}（{_esc(change.get('source') or 'readme')}）：{_esc(change.get('sentence'))}｜上下文：{_esc(change.get('context'))}")
+                lines.append("    - 需要结合上下文核对影响，不能只看改动句。")
+            if item.get("check_detail"):
+                lines.append(f"  - 核对说明：{_esc(item.get('check_detail'))}")
         lines.append("")
 
     lines.append("## 五、验收边界与方法说明")

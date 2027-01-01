@@ -219,6 +219,8 @@ def build_parser():
                                  help="只拆题并输出可检查的初始计划与 intent，不发起检索")
     research_parser.add_argument("--replan", metavar="RUN_DIR",
                                  help="修订已有运行目录的拆题/上下文并保留修订记录")
+    research_parser.add_argument("--history", metavar="PREV_RUN_DIR",
+                                 help="项目追问“上次那几个更新了什么”时的历史运行目录（只读核对，无可靠基线会标明不足）")
     return parser
 
 
@@ -405,7 +407,7 @@ def main():
                                   validate=args.validate, limits=overrides or None,
                                   background=args.background, language=args.language,
                                   exclusions=exclusions or None, plan_only=args.plan_only,
-                                  replan=args.replan)
+                                  replan=args.replan, history_dir=args.history)
             if args.json:
                 print(redact_text(json.dumps(report, ensure_ascii=False, indent=2)))
             else:

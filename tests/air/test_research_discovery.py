@@ -387,3 +387,413 @@ def test_b1_live_backend_injection_and_offline_end_to_end(tmp_path):
     # Resume without synthesis stays pending, not a crash.
     pending = run_research(resume=str(tmp_path / "run"))
     assert pending["status"] == "needs_host_synthesis"
+
+
+# ---------------------------------------------------------------- retrieval precision
+
+class ChineseWorldBackend(FakeBackend):
+    """Annotated candidates for three unfamiliar Chinese questions plus a
+    fourth unseen topic; each world has a fitting low-star project and a
+    high-star project missing a required capability."""
+
+    def __init__(self, world):
+        super().__init__()
+        self.world = world
+        self.queries_seen = []
+        self.repos = {}
+        self._load_world()
+
+    def _load_world(self):
+        if self.world == "meeting":
+            self.repos = {
+                "local/meet-scribe": self._repo("local/meet-scribe", "离线会议录音转写与说话人分离，输出文字稿",
+                                                "MIT", ["离线", "转写"], [
+                    "# meet-scribe\n\n完全离线运行，无需联网。把会议录音转写成文字稿，并区分说话人、输出带发言人的文字记录。",
+                    "speaker_diarization.py", "transcribe.py", "README.md"], 4),
+                "big/cloud-transcribe": self._repo("big/cloud-transcribe", "在线会议录音转写平台，准确率高",
+                                                   "Apache-2.0", ["转录"], [
+                    "# cloud-transcribe\n\n上传会议录音到云端，快速转写成文字。需要联网，不支持说话人分离。",
+                    "cloud_api.py", "README.md"], 8000),
+                "big/voice-diarize": self._repo("big/voice-diarize", "说话人识别与音频分析 API",
+                                                "MIT", ["speaker"], [
+                    "# voice-diarize\n\n云端 API 提供说话人分离与音频分析，按调用计费。",
+                    "api_client.py", "README.md"], 3000),
+            }
+        elif self.world == "contract":
+            self.repos = {
+                "lowlab/contract-table-ocr": self._repo("lowlab/contract-table-ocr", "扫描合同表格提取，导出Excel",
+                                                        "MIT", ["ocr", "table"], [
+                    "# contract-table-ocr\n\n面向扫描合同的 OCR 工具：识别扫描件，提取表格并导出 Excel。",
+                    "ocr_pipeline.py", "table_extract.py", "README.md"], 6),
+                "big/contract-review": self._repo("big/contract-review", "AI 合同审查与风险条款识别",
+                                                  "Proprietary", ["contract"], [
+                    "# contract-review\n\n在线审查合同条款，标出风险点并给出修改建议；不做 OCR 表格提取。",
+                    "reviewer.py", "README.md"], 5000),
+            }
+        elif self.world == "plant":
+            self.repos = {
+                "greenlab/leaf-snap": self._repo("greenlab/leaf-snap", "离线从照片识别植物，本地模型",
+                                                 "MIT", ["plant", "offline"], [
+                    "# leaf-snap\n\n拍照后从照片识别植物种类，离线本地模型运行，照片不出设备。",
+                    "identify.py", "camera.py", "README.md"], 3),
+                "big/plant-wiki": self._repo("big/plant-wiki", "植物百科数据库与养护指南",
+                                             "CC-BY", ["wiki"], [
+                    "# plant-wiki\n\n收录植物词条、养护说明和分类信息，不包含照片识别功能。",
+                    "wiki.py", "README.md"], 9000),
+            }
+        elif self.world == "face":
+            self.repos = {
+                "pi/face-gate": self._repo("pi/face-gate", "树莓派人脸门禁，离线本地运行",
+                                           "MIT", ["raspberry-pi"], [
+                    "# face-gate\n\n在树莓派上本地运行的人脸门禁程序，支持离线识别与开门记录。",
+                    "gate.py", "face.py", "README.md"], 2),
+                "big/face-cloud": self._repo("big/face-cloud", "云端人脸识别 SDK",
+                                             "Proprietary", ["face"], [
+                    "# face-cloud\n\n云端人脸识别接口，需要联网调用。",
+                    "sdk.py", "README.md"], 6000),
+            }
+
+    def _repo(self, full_name, description, license_, topics, content, stars):
+        tree = [path for path in content if path != content[0]] + ["README.md"]
+        return {"full_name": full_name, "description": description, "stars": stars, "forks": 1,
+                "pushed_at": "2026-12-20T00:00:00Z", "topics": topics, "owner": full_name.split("/")[0],
+                "default_branch": "main", "archived": False, "license": license_,
+                "readme": content[0], "tree": sorted(set(tree)), "releases": []}
+
+    def search_repos(self, query, limit=8):
+        self.calls.append(("search_repos", query))
+        self.queries_seen.append(query)
+        return [self._row(name) for name in self.repos][:limit]
+
+    def owner_repos(self, owner, limit=8):
+        return []
+
+    def forks(self, full_name, limit=5):
+        return []
+
+    def search_social(self, platform, query, limit=5):
+        if platform == "github":
+            return []
+        raise RuntimeError("NEED_CONFIG: isolated test environment has no social bridge")
+
+
+def _discover_offline(question, backend, tmp_path):
+    plan = decompose(question, depth="standard")
+    plan.update({"run_id": "zh-regression", "window": {"days": None, "start_utc": "1970-01-01T00:00:00Z",
+                                                       "end_utc": "2027-01-01T12:00:00Z", "open_ended": True},
+                 "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+    return run_project_discovery(plan, backend, tmp_path, now=NOW)
+
+
+def test_three_unfamiliar_chinese_questions_keep_themes_and_reject_high_star_partial_repos(tmp_path):
+    cases = [
+        ("帮我找能离线把会议录音转写成文字并区分说话人的开源项目", "meeting", "local/meet-scribe",
+         ["会议录音", "说话人", "转写"], ["离线", "说话人", "会议录音", "文字"]),
+        ("找能处理扫描合同并提取表格的开源项目", "contract", "lowlab/contract-table-ocr",
+         ["扫描合同", "表格", "提取"], ["扫描合同", "表格"]),
+        ("有没有从照片识别植物的开源工具", "plant", "greenlab/leaf-snap",
+         ["照片", "植物", "识别"], ["照片", "植物"]),
+    ]
+    for question, world, good_repo, must_contain_query, must_be_constraints in cases:
+        backend = ChineseWorldBackend(world)
+        result = _discover_offline(question, backend, tmp_path / world)
+        rec = {e["repo"] for e in result["recommended"]}
+        insuff = {e["repo"]: e for e in result["insufficient"]}
+        assert good_repo in rec, (world, rec, [(e["repo"], e["reason"]) for e in result["evaluations"]])
+        # High-star partial repos are never recommended and state what is missing.
+        for repo in backend.repos:
+            if repo != good_repo:
+                assert repo not in rec, (world, repo)
+                assert insuff[repo]["missing_constraints"], (world, repo, insuff[repo])
+        # Real GitHub queries sent to the backend retain the user's theme words
+        # rather than degenerating into only "开源项目" / "tools".
+        gh_queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
+        assert gh_queries, world
+        assert any(all(term in q for term in must_contain_query[:2]) for q in gh_queries), (world, gh_queries)
+        for q in gh_queries:
+            assert q.strip() not in ("开源项目 in:name,description,readme", "tools in:name,description,readme")
+        coverage = result["coverage"]
+        assert set(must_be_constraints) <= set(coverage["hard_constraints"]), (world, coverage["hard_constraints"])
+        assert result["recall"]["missing_constraint_rejections"]
+
+
+def test_synonym_rewrite_and_removed_hard_condition_change_constraints_not_theme(tmp_path):
+    # Synonym rewrite keeps the same task theme with different wording.
+    original = "帮我找能离线把会议录音转写成文字并区分说话人的开源项目"
+    rewritten = "帮我找能把会议音频转成文字并标注发言人的开源工具"
+    p1, p2 = decompose(original), decompose(rewritten)
+    q1 = [q["query"] for q in build_discovery_queries(p1)["github"]]
+    q2 = [q["query"] for q in build_discovery_queries(p2)["github"]]
+    assert any("会议录音" in q and "说话人" in q for q in q1)
+    assert any("会议音频" in q and "发言人" in q for q in q2)
+    for q in q1 + q2:
+        assert "开源项目" not in q and q.strip() != "tools in:name,description,readme"
+    # Removing the offline/diarization requirements drops them from hard constraints.
+    relaxed = decompose("帮我找能把会议录音转写成文字的开源项目")
+    plan = _plan("帮我找能把会议录音转写成文字的开源项目")
+    backend = ChineseWorldBackend("meeting")
+    plain = run_project_discovery(plan, backend, tmp_path / "relaxed", now=NOW)
+    assert "离线" not in plain["coverage"]["hard_constraints"]
+    assert "说话人" not in plain["coverage"]["hard_constraints"]
+    queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
+    assert any("会议录音" in q for q in queries)
+    # A cloud-only transcription repo is now acceptable because those hard
+    # conditions were removed; missing capability is no longer the blocker.
+    big = next(e for e in plain["evaluations"] if e["repo"] == "big/cloud-transcribe")
+    assert not big.get("missing_constraints")
+
+
+def test_direct_repo_lookup_does_not_expand_into_industry_search(tmp_path):
+    backend = ChineseWorldBackend("meeting")
+    question = "帮我查一下 https://github.com/local/meet-scribe 这个仓库"
+    plan = decompose(question, depth="standard")
+    plan.update({"run_id": "direct", "window": {"days": None, "start_utc": "1970-01-01T00:00:00Z",
+                                                "end_utc": "2027-01-01T12:00:00Z", "open_ended": True},
+                 "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+    assert plan["intent"]["direct_repo"] == "local/meet-scribe"
+    result = run_project_discovery(plan, backend, tmp_path, now=NOW)
+    assert [e["repo"] for e in result["evaluations"]] == ["local/meet-scribe"]
+    assert result["recommended"][0]["repo"] == "local/meet-scribe"
+    kinds = {c[0] for c in backend.calls}
+    assert "search_repos" not in kinds and "search_social" not in kinds
+    assert "owner_repos" not in kinds and "forks" not in kinds
+    assert result["coverage"]["direct_repo"] == "local/meet-scribe"
+    assert result["coverage"]["rounds"][0]["queries"][0]["purpose"] == "direct_repo_lookup"
+
+
+def test_generic_only_question_does_not_send_empty_github_probe(tmp_path):
+    backend = ChineseWorldBackend("meeting")
+    plan = decompose("帮我找开源项目")
+    plan.update({"run_id": "generic", "window": {"days": None, "start_utc": "1970-01-01T00:00:00Z",
+                                                 "end_utc": "2027-01-01T12:00:00Z", "open_ended": True},
+                 "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+    result = run_project_discovery(plan, backend, tmp_path, now=NOW)
+    gh_queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
+    assert gh_queries == []
+    assert any(g["kind"] == "insufficient_query_terms" for g in result["coverage"]["gaps"])
+    assert result["recommended"] == []
+
+
+def test_fourth_unseen_topic_uses_generic_chinese_fragment_planner(tmp_path):
+    question = "帮我找能在树莓派上离线运行的人脸门禁开源项目"
+    backend = ChineseWorldBackend("face")
+    result = _discover_offline(question, backend, tmp_path)
+    queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
+    assert any("树莓派" in q or "人脸" in q for q in queries), queries
+    assert result["recommended"] and result["recommended"][0]["repo"] == "pi/face-gate"
+    assert "big/face-cloud" not in {e["repo"] for e in result["recommended"]}
+    assert any(e["repo"] == "big/face-cloud" for e in result["insufficient"])
+
+
+# ---------------------------------------------------------------- history reuse
+
+class HistoryBackend:
+    """Mutable current world for three history conditions."""
+
+    def __init__(self):
+        self.calls = []
+        self.repos = {
+            "demo/alpha": {
+                "full_name": "demo/alpha", "description": "Local meeting transcription",
+                "owner": "demo", "default_branch": "main", "archived": False,
+                "stars": 8, "forks": 1, "pushed_at": "2026-12-20T00:00:00Z", "topics": ["meeting"],
+                "readme": "# Alpha\n\nOffline meeting transcription with speaker labels.\nRun locally without uploading recordings.",
+                "tree": ["alpha/transcribe.py", "alpha/speakers.py", "README.md"],
+                "releases": [{"tag": "v1.0", "name": "stable", "body": "Offline mode available.",
+                              "published_at": "2026-12-01T00:00:00Z", "url": "https://github.com/demo/alpha/releases/tag/v1.0"}],
+            },
+            "demo/beta": {
+                "full_name": "demo/beta", "description": "Prompt loop helper",
+                "owner": "demo", "default_branch": "main", "archived": False,
+                "stars": 3, "forks": 0, "pushed_at": "2026-12-10T00:00:00Z", "topics": ["prompt"],
+                "readme": "# Beta\n\nCollects prompt examples and output format tips.",
+                "tree": ["beta/prompt.py", "README.md"], "releases": [],
+            },
+        }
+
+    def search_repos(self, query, limit=8):
+        self.calls.append(("search_repos", query))
+        return [self._row(k) for k in self.repos][:limit]
+
+    def search_social(self, platform, query, limit=5):
+        self.calls.append(("search_social", platform, query))
+        return []
+
+    def repo_details(self, full_name):
+        self.calls.append(("repo_details", full_name))
+        if full_name not in self.repos:
+            raise FileNotFoundError("HTTP 404: repo missing")
+        return self._row(full_name)
+
+    def repo_readme(self, full_name, branch="main"):
+        self.calls.append(("repo_readme", full_name))
+        row = self.repos[full_name]
+        return {"path": "README.md", "text": row["readme"],
+                "url": f"https://github.com/{full_name}/blob/{branch}/README.md"}
+
+    def repo_tree(self, full_name, branch="main"):
+        return list(self.repos[full_name]["tree"])
+
+    def repo_releases(self, full_name, limit=3):
+        return list(self.repos[full_name]["releases"])
+
+    def _row(self, name):
+        row = dict(self.repos[name])
+        row["url"] = f"https://github.com/{name}"
+        return row
+
+
+def _write_history_baseline(path, backend, *, omit_tree=False):
+    path.mkdir(parents=True)
+    alpha = backend.repos["demo/alpha"]
+    items = [
+        {"evidence_id": "readme:demo/alpha", "kind": "repo_readme", "platform": "github",
+         "url": "https://github.com/demo/alpha/blob/main/README.md", "title": "demo/alpha README",
+         "body": alpha["readme"]},
+        {"evidence_id": "tree:demo/alpha", "kind": "repo_tree", "platform": "github",
+         "url": "https://github.com/demo/alpha", "title": "demo/alpha tree",
+         "body": "\n".join(alpha["tree"])},
+        {"evidence_id": "release:demo/alpha:v1.0", "kind": "repo_release", "platform": "github",
+         "url": "https://github.com/demo/alpha/releases/tag/v1.0", "title": "v1.0",
+         "body": "v1.0 stable\nOffline mode available."},
+    ]
+    if omit_tree:
+        items = [it for it in items if not it["evidence_id"].startswith("tree:")]
+    payloads = {
+        "manifest.json": {"finished_at": "2026-12-21T08:00:00Z", "status": "完整通过"},
+        "plan.json": {"research_type": "projects", "query_raw": "上次的项目", "run_id": "old-run"},
+        "evidence.json": {"research_type": "projects", "items": items},
+        "ranking.json": {"recommendations": [
+            {"repo": "demo/alpha", "name": "Alpha", "url": "https://github.com/demo/alpha"}]},
+        "evaluation.json": {"evaluations": [{
+            "repo": "demo/alpha", "url": "https://github.com/demo/alpha", "status": "recommended",
+            "score": 0.81, "stars": 8, "pushed_at": alpha["pushed_at"], "archived": False,
+            "description": alpha["description"], "reason": "verified_repo_and_implementation",
+        }]},
+    }
+    for name, data in payloads.items():
+        (path / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def test_history_followup_reuses_unchanged_and_rechecks_changed_with_context(tmp_path):
+    backend = HistoryBackend()
+    baseline = tmp_path / "baseline"
+    _write_history_baseline(baseline, backend)
+    question = "上次那几个项目更新了什么？"
+    follow_plan = decompose(question, depth="standard", sources=["github"])
+    follow_plan.update({"run_id": "hist", "window": {"days": None, "start_utc": "1970-01-01T00:00:00Z",
+                                                     "end_utc": "2027-01-01T12:00:00Z", "open_ended": True},
+                        "limits": {"max_total_requests": 30, "deadline_seconds": 600.0}})
+    assert follow_plan["intent"]["history_mode"] == "followup"
+    unchanged = run_project_discovery(follow_plan, backend, tmp_path / "u", history_dir=baseline, now=NOW)
+    hist = unchanged["history"]
+    assert hist["baseline_ok"] is True and hist["previous_time"] == "2026-12-21T08:00:00Z"
+    assert hist["summary"]["unchanged"] == 1
+    assert hist["reuse"]["reused_unchanged"] == 1
+    assert unchanged["recommended"][0]["evaluation_reused_from_history"] is True
+    assert unchanged["coverage"]["history"]["mode"] == "followup"
+    assert (tmp_path / "u" / "history_diff.json").is_file()
+
+    # Changed README with a deletion/behaviour change: no stale reuse, preserve
+    # surrounding context and do not claim full completion before host review.
+    backend.repos["demo/alpha"]["readme"] = (
+        "# Alpha\n\nOffline meeting transcription with speaker labels.\n"
+        "Removed the offline mode; transcription now requires a cloud account and uploads recordings. "
+        "The local cache remains only for account settings.")
+    backend.calls.clear()
+    changed = run_project_discovery(follow_plan, backend, tmp_path / "c", history_dir=baseline, now=NOW)
+    entry = changed["history"]["repos"][0]
+    assert entry["status"] == "changed" and entry["reused_unchanged"] is False
+    assert any("Removed" in c["sentence"] and c.get("context") for c in entry["important_changes"])
+    assert changed["evaluations"][0]["evaluation_reused_from_history"] is False
+    assert changed["evaluations"][0]["needs_context_review"] is True
+    assert any(g["kind"] == "context_review_required" for g in changed["coverage"]["gaps"])
+    assert changed["coverage"]["completion"]["status"] == "部分完成"
+
+    # Archived is a conclusion change and cannot be hidden by a README hash match.
+    backend.repos["demo/alpha"]["archived"] = True
+    archived = run_project_discovery(follow_plan, backend, tmp_path / "a", history_dir=baseline, now=NOW)
+    a_entry = archived["history"]["repos"][0]
+    assert a_entry["status"] == "changed" and a_entry["conclusion_changed"] is True
+    assert archived["evaluations"][0]["status"] == "reference_only"
+    assert "demo/alpha" not in {e["repo"] for e in archived["recommended"]}
+
+
+def test_history_followup_requires_reliable_baseline_and_fresh_full_ignores_old_candidates(tmp_path):
+    backend = HistoryBackend()
+    baseline = tmp_path / "baseline"
+    _write_history_baseline(baseline, backend, omit_tree=True)
+    question = "上次那几个项目更新了什么？"
+    plan = decompose(question, depth="standard", sources=["github"])
+    plan.update({"run_id": "hist", "window": {"days": None, "start_utc": "1970-01-01T00:00:00Z",
+                                              "end_utc": "2027-01-01T12:00:00Z", "open_ended": True},
+                 "limits": {"max_total_requests": 30, "deadline_seconds": 600.0}})
+    bad = run_project_discovery(plan, backend, tmp_path / "bad", history_dir=baseline, now=NOW)
+    assert bad["history"]["baseline_ok"] is False
+    assert any("材料不完整" in r for r in bad["history"]["reasons"])
+    assert bad["coverage"]["completion"]["status"] == "证据不足"
+    assert any(g["kind"] == "baseline_insufficient" for g in bad["coverage"]["gaps"])
+    assert bad["recommended"] == []
+
+    no_history = run_project_discovery(plan, backend, tmp_path / "none", now=NOW)
+    assert no_history["history"]["baseline_ok"] is False
+    assert any("没有提供历史运行目录" in r for r in no_history["history"]["reasons"])
+    # The answer and report state the missing baseline instead of inventing changes.
+    from air.research.projects import validate_discovery_synthesis, render_discovery_report
+    from air.research.answer import compose_chat_answer
+    validation = validate_discovery_synthesis({"projects": []}, no_history["evidence_pack"],
+                                              {"evaluations": [], "history": no_history["history"]})
+    report = render_discovery_report(plan=plan, evidence_pack=no_history["evidence_pack"],
+                                     validation=validation, evaluation={"history": no_history["history"]})
+    answer = compose_chat_answer(query=question, validation=validation,
+                                 acceptance=validation["completion"], evidence_pack=no_history["evidence_pack"])
+    assert "基线不足" in report or "比较基线不足" in report
+    assert "历史对照" in report
+    assert "比较基线不足" in answer or "基线不足" in answer
+
+    # "重新全面调研" opens discovery again and does not use old candidates as scope.
+    fresh_plan = decompose("重新全面调研 Agent 自我进化的开源项目", depth="standard", sources=["github"])
+    fresh_plan.update({"run_id": "fresh", "window": {"days": None, "start_utc": "1970-01-01T00:00:00Z",
+                                                     "end_utc": "2027-01-01T12:00:00Z", "open_ended": True},
+                       "limits": {"max_total_requests": 30, "deadline_seconds": 600.0}})
+    assert fresh_plan["intent"]["history_mode"] == "fresh_full"
+    backend.calls.clear()
+    fresh = run_project_discovery(fresh_plan, backend, tmp_path / "fresh", history_dir=baseline, now=NOW)
+    assert fresh["coverage"]["history"]["mode"] == "fresh_full"
+    assert fresh["coverage"]["history"]["previous_run_used_as_seed"] is False
+    assert any(c[0] == "search_repos" for c in backend.calls)
+    assert not any(c[0] == "repo_details" and c[1] == "demo/alpha" for c in backend.calls)
+
+
+def test_history_followup_distinguishes_missing_and_check_failure(tmp_path):
+    backend = HistoryBackend()
+    baseline = tmp_path / "baseline"
+    _write_history_baseline(baseline, backend)
+    del backend.repos["demo/alpha"]
+    plan = decompose("上次那几个项目更新了什么？", depth="standard", sources=["github"])
+    plan.update({"run_id": "hist", "window": {"days": None, "start_utc": "1970-01-01T00:00:00Z",
+                                              "end_utc": "2027-01-01T12:00:00Z", "open_ended": True},
+                 "limits": {"max_total_requests": 30, "deadline_seconds": 600.0}})
+    missing = run_project_discovery(plan, backend, tmp_path / "missing", history_dir=baseline, now=NOW)
+    assert missing["history"]["repos"][0]["status"] == "missing"
+    assert any(g["kind"] == "project_missing" for g in missing["coverage"]["gaps"])
+
+    class Broken(HistoryBackend):
+        def repo_details(self, full_name):
+            raise RuntimeError("RATE_LIMITED: HTTP 429")
+    failed = run_project_discovery(plan, Broken(), tmp_path / "failed", history_dir=baseline, now=NOW)
+    assert failed["history"]["repos"][0]["status"] == "check_failed"
+    assert failed["needs_verification"] and failed["needs_verification"][0]["repo"] == "demo/alpha"
+
+
+def test_run_research_wires_history_cli_and_writes_diff(tmp_path):
+    backend = HistoryBackend()
+    baseline = tmp_path / "baseline"
+    _write_history_baseline(baseline, backend)
+    out = run_research("上次那几个项目更新了什么？", sources=["github"], output_dir=str(tmp_path / "run"),
+                       run_id="hist-cli", discovery_backend=backend, now=NOW, history_dir=str(baseline))
+    assert out["status"] == "needs_host_synthesis"
+    assert out["history_diff_path"] and (tmp_path / "run" / "history_diff.json").is_file()
+    plan = json.loads((tmp_path / "run" / "plan.json").read_text(encoding="utf-8"))
+    assert plan["history_dir"] == str(baseline)
+    assert "--history" in plan["reproduce_commands"][0]

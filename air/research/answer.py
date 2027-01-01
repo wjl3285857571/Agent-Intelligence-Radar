@@ -57,6 +57,22 @@ def compose_chat_answer(*, query, validation, acceptance, evidence_pack=None, sy
             lines.append("待复核主张：" + _join_names([_short(c.get("name"), 40) for c in pending_claims]) + "。")
     elif research_type in ("projects", "methods"):
         lines.extend(_compose_project_or_method(plan, validation, single_clues))
+        history = validation.get("history") or {}
+        if history.get("mode") == "followup":
+            if history.get("baseline_ok"):
+                summary = history.get("summary") or {}
+                reuse = history.get("reuse") or {}
+                lines.append(f"历史对照基线 {history.get('previous_time')}：未变化 {summary.get('unchanged', 0)} 个、"
+                             f"有变化 {summary.get('changed', 0)} 个、缺失 {summary.get('missing', 0)} 个、"
+                             f"核对失败 {summary.get('check_failed', 0)} 个；复用 {reuse.get('reused_unchanged', 0)} 个项目未变化的材料。")
+                for item in history.get("repos") or []:
+                    if item.get("important_changes"):
+                        first = item["important_changes"][0]
+                        lines.append(f"- {_short(item.get('repo'), 50)} 有重要变化：{_short(first.get('sentence'), 120)}；需结合上下文核对影响。")
+                    elif item.get("status") in ("missing", "check_failed"):
+                        lines.append(f"- {_short(item.get('repo'), 50)}：{_short(item.get('check_detail') or item.get('status'), 120)}。")
+            else:
+                lines.append("比较基线不足：" + "；".join(_short(r, 120) for r in history.get("reasons") or []) + "。")
     elif not ranking:
         lines.append(f"在{('、'.join(sources) + ' ') if sources else ''}深读的 {total} 个窗内讨论串里，"
                      "没有达到入榜门槛（至少 2 个独立讨论串且结论为直接证据）的主张；样本证据不足，不凑数。")
