@@ -116,6 +116,7 @@ def validate_synthesis(synthesis, evidence_pack, claim_review=None):
     citation_issues = []
     orphan_reviews = []
     matched_review_ids = set()
+    reviewed_verdict_counts = {v: 0 for v in VERDICTS}
     for index, raw in enumerate(raw_points):
         if not isinstance(raw, dict):
             rejected_pain_points.append({"claim_id": f"c{index + 1}", "name": "", "reason": "pain_point_not_object"})
@@ -193,6 +194,7 @@ def validate_synthesis(synthesis, evidence_pack, claim_review=None):
                 "reviewer": claim_review.get("reviewer"), "reviewed_at": claim_review.get("reviewed_at"),
             }
             verdict = entry["verdict"]
+            reviewed_verdict_counts[verdict] = reviewed_verdict_counts.get(verdict, 0) + 1
             if verdict == "direct_support":
                 group = entry["discussion_group"]
                 if group in seen_groups:
@@ -301,6 +303,7 @@ def validate_synthesis(synthesis, evidence_pack, claim_review=None):
         "orphan_reviews": orphan_reviews,
         "semantic_judgment_source": "reviewer (host model or human) — not proven by program",
         "verdict_counts": verdict_counts,
+        "reviewed_verdict_counts": reviewed_verdict_counts,
         "ranking_recomputed_by_program": True,
         "quote_rule": "短引去空白归一后必须是对应证据原文（正文/已读评论；旧帖新回复必须落在窗内实质回复中）的连续子串",
         "review_binding_rule": "复核记录必须绑定确切主张（claim_hash）、证据 ID、引文（quote_hash）、来源内容（source_hash）与引用上下文（context_hash + location）；仅 direct_support 计票",
