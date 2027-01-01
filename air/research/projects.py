@@ -2369,6 +2369,31 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
         if entry["authored_example"]:
             entry["authored_example_note"] = "自拟示例：非来源引用，未做对比实验，不声称提升幅度"
         recommendations.append(entry)
+    verified_repos = {r["repo"] for r in recommendations}
+    verified_repos.update(
+        _canonical_repo(n.get("repo") or n.get("name") or "")
+        for n in insufficient
+        if _canonical_repo(n.get("repo") or n.get("name") or "")
+    )
+    pending_repos = {
+        _canonical_repo(n.get("repo") or n.get("name") or "") or str(n.get("repo") or n.get("name") or "").lower()
+        for n in needs_verification
+    }
+    for item in coverage.get("needs_verification") or []:
+        if not isinstance(item, dict):
+            continue
+        ident = str(item.get("repo") or item.get("name") or "").strip()
+        key = _canonical_repo(ident) or ident.lower()
+        if not key or key in verified_repos or key in pending_repos:
+            continue
+        needs_verification.append({
+            "name": item.get("name") or ident,
+            "repo": item.get("repo") or ident,
+            "reason": item.get("reason") or "needs_verification",
+            "status": "needs_verification",
+            "post": item.get("post"),
+        })
+        pending_repos.add(key)
     recommendations.sort(key=lambda e: (-len(e["independent_source_kinds"]), -len(e["evidence"]),
                                         -float(e.get("score") or 0.0), e["repo"]))
     for rank, entry in enumerate(recommendations, 1):
@@ -2470,7 +2495,8 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
     if not recs:
         lines.append("  - 没有条目同时通过主题相关性与实现/内容证据门槛，不硬凑推荐。")
     if needs:
-        lines.append(f"- **待核实**：{'；'.join(_esc((n.get('name') or n.get('repo') or '') + '：' + str(n.get('reason'))) for n in needs[:4])}。")
+        suffix = f" 等 {len(needs)} 条" if len(needs) > 4 else ""
+        lines.append(f"- **待核实 {len(needs)} 条**：{'；'.join(_esc((n.get('repo') or n.get('name') or '') + '：' + str(n.get('reason'))) for n in needs[:4])}{suffix}。")
     if gaps:
         lines.append("- **缺口**：" + "；".join(_esc(f"{g.get('platform')}（{g.get('kind')}）") for g in gaps[:6]) + "。")
     history = validation.get("history") or {}

@@ -825,3 +825,34 @@ def test_chat_answer_formats_structured_discovery_gaps_for_humans():
     )
     assert "Reddit：来源不可用（NEED_CONFIG）：未配置浏览器桥" in answer
     assert "{'platform'" not in answer
+
+
+def test_validation_surfaces_coverage_needs_verification_in_report_and_answer():
+    from air.research.answer import compose_chat_answer
+    from air.research.projects import render_discovery_report, validate_discovery_synthesis
+
+    plan = {"query_raw": "找相关项目", "run_id": "pending", "depth": "standard",
+            "research_type": "projects"}
+    coverage = {
+        "research_type": "projects",
+        "target_platforms": ["github"],
+        "platforms": {"github": {"status": "ok", "attempted": 1, "ok": 1,
+                                  "empty": 0, "errors": 0, "results": 1}},
+        "completion": {"status": "部分完成", "complete": False, "criteria": ["主来源可用"]},
+        "gaps": [], "needs_verification": [
+            {"name": "demo/unread", "reason": "search_hit_not_deep_read_due_to_budget_priority"},
+        ],
+    }
+    evidence_pack = {
+        "research_type": "projects", "plan": plan,
+        "window": {"end_utc": "2027-01-01T00:00:00Z", "open_ended": True},
+        "coverage": coverage, "items": [],
+    }
+    validation = validate_discovery_synthesis({"projects": []}, evidence_pack, {"evaluations": []})
+    assert validation["needs_verification"][0]["repo"] == "demo/unread"
+    report = render_discovery_report(plan=plan, evidence_pack=evidence_pack,
+                                     validation=validation, evaluation={"evaluations": []})
+    assert "demo/unread" in report and "待核实 1 条" in report
+    answer = compose_chat_answer(query=plan["query_raw"], validation=validation,
+                                 acceptance=validation["completion"], evidence_pack=evidence_pack)
+    assert "demo/unread" in answer and "待核实" in answer
