@@ -145,6 +145,100 @@ def test_only_direct_support_votes_and_review_explanations_required():
     assert bad2["pending_review"] is True
 
 
+def test_single_outcome_rule_is_written_into_synthesis_and_review_instructions():
+    from air.research.runner import _compact_synthesis_request
+
+    items = [
+        item("x:fixed", "x", "固定开销", "fixed tokens burn every turn before reading a file"),
+        item("x:drift", "x", "长会话漂移", "long sessions drift when context gets tight"),
+        item("rd:abandon", "reddit", "难开新会话", "hard to abandon a chat when things are flowing"),
+    ]
+    p = pack(items)
+    syn = {"pain_points": [{
+        "claim_id": "c1", "name": "固定开销上升并导致长会话漂移",
+        "blocked_at": "上下文增长", "impact": "成本上升与行为漂移",
+        "evidence": [{"evidence_id": "x:fixed", "quote": "fixed tokens burn every turn"},
+                     {"evidence_id": "x:drift", "quote": "long sessions drift when context gets tight"},
+                     {"evidence_id": "rd:abandon", "quote": "hard to abandon a chat when things are flowing"}],
+    }]}
+
+    request = build_review_request(syn, p)
+    instructions = request["instructions"]
+    verdicts = instructions["verdicts"]
+    requirements = "\n".join(instructions["requirements"])
+    assert "明确组成部分" not in verdicts["direct_support"]
+    assert "同一个明确结果" in verdicts["direct_support"]
+    assert "主题聚类" in verdicts["background_only"] and "另一后果" in verdicts["background_only"]
+    assert "只能有一个可验证结果" in requirements
+    assert "不得用“组成事实”“相关子结论”给不同结果累计票" in requirements
+
+    synthesis_request = _compact_synthesis_request(p["plan"], p)
+    synth_instructions = synthesis_request["instructions"]
+    assert "每条主张只写一个可验证结果" in synth_instructions["output"]
+    assert "不同后果必须拆成不同条目" in synth_instructions["output"]
+    assert "同一明确结果" in synth_instructions["counting_rule"]
+    assert "不得跨子结论累计" in synth_instructions["counting_rule"]
+
+
+def test_split_composite_claim_rejects_old_review_and_counts_only_same_outcome():
+    items = [
+        item("x:fixed", "x", "固定开销", "fixed tokens burn every turn before reading a file"),
+        item("x:drift", "x", "长会话漂移", "long sessions drift when context gets tight"),
+        item("rd:abandon", "reddit", "难开新会话",
+             "hard to abandon a chat when things are flowing"),
+    ]
+    p = pack(items)
+    composite = {"pain_points": [{
+        "claim_id": "c1", "name": "固定开销上升并导致长会话漂移",
+        "blocked_at": "上下文增长", "impact": "成本上升与行为漂移",
+        "evidence": [{"evidence_id": "x:fixed", "quote": "fixed tokens burn every turn"},
+                     {"evidence_id": "x:drift", "quote": "long sessions drift when context gets tight"},
+                     {"evidence_id": "rd:abandon", "quote": "hard to abandon a chat when things are flowing"}],
+    }]}
+    old_review = make_review(composite, p)
+
+    split = {"pain_points": [
+        {"claim_id": "c1a", "name": "固定上下文让每轮 token 开销上升",
+         "blocked_at": "每轮读取固定上下文", "impact": "每轮 token 成本上升",
+         "evidence": [{"evidence_id": "x:fixed", "quote": "fixed tokens burn every turn"},
+                      {"evidence_id": "x:drift", "quote": "long sessions drift when context gets tight"},
+                      {"evidence_id": "rd:abandon",
+                       "quote": "hard to abandon a chat when things are flowing"}]},
+        {"claim_id": "c1b", "name": "长会话在上下文紧张时漂移",
+         "blocked_at": "长会话上下文吃紧", "impact": "行为漂移或出错",
+         "evidence": [{"evidence_id": "x:drift", "quote": "long sessions drift when context gets tight"},
+                      {"evidence_id": "rd:abandon",
+                       "quote": "hard to abandon a chat when things are flowing"}]},
+    ]}
+
+    # Old composite review records cannot bind to the split claims.
+    reused = validate_synthesis(split, p, old_review)
+    assert reused["pending_review"] is True
+    assert reused["ranking"] == [] and reused["single_clues"] == []
+    assert all(row["evidence_count"] == 0 for row in reused["all_claims"])
+    assert {row["claim_id"] for row in reused["orphan_reviews"]} == {"c1"}
+    assert len(reused["orphan_reviews"]) == 3
+
+    # A fresh review counts each quote only for the one outcome it directly supports.
+    new_review = make_review(split, p, verdicts={
+        (0, "x:drift"): "background_only",
+        (0, "rd:abandon"): "background_only",
+        (1, "rd:abandon"): "background_only",
+    })
+    result = validate_synthesis(split, p, new_review)
+    assert result["pending_review"] is False
+    assert result["ranking"] == []
+    by_id = {row["claim_id"]: row for row in result["single_clues"]}
+    assert by_id["c1a"]["independent_discussions"] == 1
+    assert [e["evidence_id"] for e in by_id["c1a"]["evidence"]] == ["x:fixed"]
+    assert by_id["c1b"]["independent_discussions"] == 1
+    assert [e["evidence_id"] for e in by_id["c1b"]["evidence"]] == ["x:drift"]
+    assert result["verification"]["reviewed_verdict_counts"] == {
+        "direct_support": 2, "counterexample": 0,
+        "background_only": 3, "insufficient_evidence": 0,
+    }
+
+
 @pytest.mark.parametrize("tamper,expected", [
     ("quote", "stale_review_quote_changed"),
     ("source", "stale_review_source_changed"),

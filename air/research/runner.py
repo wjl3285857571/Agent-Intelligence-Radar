@@ -400,10 +400,10 @@ def _compact_synthesis_request(plan, evidence_pack, run_dir=None):
         "query": plan.get("query_raw"), "window": evidence_pack.get("window"),
         "instructions": {
             "role": "宿主模型根据已深读证据提出候选主张与候选引用，不联网补料、不编造证据；候选不是最终结论，须经独立主张级复核。",
-            "output": "写入 synthesis.json（schema=air.research.synthesis.v2）：{pain_points:[{claim_id, name, summary, blocked_at, impact, evidence:[{evidence_id, quote}], counterexamples:[{evidence_id, quote}], limitations, uncertain}], unclustered:[{evidence_id, quote, reason}], method_notes, coverage_gaps}。每条主张只拆一个可验证主张；evidence/counterexamples 都只是候选引用，最终角色由复核判定。",
+            "output": "写入 synthesis.json（schema=air.research.synthesis.v2）：{pain_points:[{claim_id, name, summary, blocked_at, impact, evidence:[{evidence_id, quote}], counterexamples:[{evidence_id, quote}], limitations, uncertain}], unclustered:[{evidence_id, quote, reason}], method_notes, coverage_gaps}。每条主张只写一个可验证结果；主题、原因、不同后果必须拆成不同条目，不能把多个结果拼进同一条的 name、summary 或 impact。evidence/counterexamples 都只是候选引用，最终角色由复核判定。",
             "quote_rule": "quote 必须是该 evidence_id 对应原文（body 或已读 comments；basis=new_reply 时必须是 cited_comments 里的窗内实质回复）的连续短引，不得改写。",
             "review_flow": "写 synthesis.json 后运行 air research --resume <run_dir> --synthesis <synthesis.json>，程序生成盲审输入 claim_review_request.json（仅主张、来源、原文、引文与上下文，不含排名/票数）；独立复核者写 claim_review.json（逐条 verdict + what_it_proves + what_it_cannot_prove，以及每条主张的 conclusion/impact 强度与依据）；再运行 air research --resume <run_dir> --claim-review <claim_review.json>。缺复核、复核过期或不可定位均不计票、不显示完整通过。",
-            "counting_rule": "只有复核判定 direct_support 的引用计票；counterexample/background_only/insufficient_evidence 不投票。程序按 discussion_group 去重，同一讨论串在同一主张只计一次；平台覆盖只统计有直接支持材料的平台。仅 1 个独立讨论串为单一线索，不入主排行；结论或影响标为推断的降级标注。",
+            "counting_rule": "只有复核判定 direct_support、且原句直接支持该条同一明确结果的引用计票；counterexample/background_only/insufficient_evidence 不投票。只支持主题聚类、原因、另一后果或某项组成事实的引用，不得跨子结论累计为该主张的票。程序按 discussion_group 去重，同一讨论串在同一主张只计一次；平台覆盖只统计有直接支持材料的平台。仅 1 个独立讨论串为单一线索，不入主排行；结论或影响标为推断的降级标注。",
             "semantic_boundary": "程序不判断观点真伪、否定、同词异义、转述或无关真引；这些由复核者判断，可能有误，需保留理由供独立重审。",
             "threshold": "主排行需 ≥2 个独立讨论串或 ≥2 个不同平台证据；单一帖子/单一平台线索会被单列，不凑数。",
         },

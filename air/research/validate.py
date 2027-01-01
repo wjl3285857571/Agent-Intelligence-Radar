@@ -565,7 +565,7 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
         validation=validation, acceptance=acceptance))
     lines.append("## 一、本次样本中讨论最集中的工作流痛点（主排行）")
     lines.append("")
-    lines.append("排序规则：只统计复核判定为 `direct_support` 的引用，按独立讨论串数降序；平手看平台覆盖；仍相同则并列。反例、仅背景、证据不足不投票；同一讨论串在同一主张只计一次；平台覆盖只统计有直接支持材料的平台，不把仅转载或无支持材料的平台算入。结论或影响被复核标为推断的，降级标注、不进入主排行。")
+    lines.append("排序规则：只统计复核判定为 `direct_support`、且原句直接支持该主张同一个明确结果的引用，按独立讨论串数降序；平手看平台覆盖；仍相同则并列。主题聚类、原因、另一后果或只支持某项组成事实均不代表直接支持该结果；反例、仅背景、证据不足不投票；同一讨论串在同一主张只计一次；平台覆盖只统计有直接支持材料的平台，不把仅转载或无支持材料的平台算入。结论或影响被复核标为推断的，降级标注、不进入主排行。")
     lines.append("")
     if not ranking:
         if validation.get("pending_review"):
@@ -671,7 +671,7 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
     else:
         lines.append(f"- **时间窗**：固定运行开始时刻 T 为 `{window.get('end_utc')}`，向前 {window.get('days')}×24 小时到 `{window.get('start_utc')}`，按 UTC 含两端。新帖按创建时间；评论引用另行校验其自身创建时间是否在窗内（含两端），缺时间或窗外评论不计票；旧帖只有在窗内有实质性新回复时才计入，并引用该回复；编辑、机器人维护、被索引、采集时间不算新讨论；缺日期单列。")
     lines.append("- **去重口径**：GitHub 按仓库+Issue 编号，Reddit 按根帖，X 按可证实的会话根归并；回复、转发、重复命中不重复计票；明显跨平台转载按链接引用或长文本近似合并并保留出处；根帖无法确认的 X 回复单列为不确定，不参与排名。平台覆盖只统计有直接支持材料的平台。")
-    lines.append("- **主张级复核**：宿主先写候选主张与候选引用（`synthesis.json`）；程序生成盲审输入 `claim_review_request.json`（只含主张、来源、原文、引文与上下文，不含排名、票数或宿主角色标注）；独立复核者逐条给出 `direct_support` / `counterexample` / `background_only` / `insufficient_evidence`，并写明原句能证明什么、不能证明什么；同时对每条主张的结论与影响强度给出 `direct` / `inferred` / `insufficient` 判断。只有 `direct_support` 计票；结论或影响为推断的降级标注、不进入主排行。")
+    lines.append("- **主张级复核**：宿主提出候选主张时，每条只写一个可验证结果，主题、原因和不同后果分别成条；程序生成盲审输入 `claim_review_request.json`（只含主张、来源、原文、引文与上下文，不含排名、票数或宿主角色标注）；独立复核者逐条给出 `direct_support` / `counterexample` / `background_only` / `insufficient_evidence`，并写明原句能证明什么、不能证明什么；同时对每条主张的结论与影响强度给出 `direct` / `inferred` / `insufficient` 判断。只有原句直接支持该条同一明确结果时才判 `direct_support` 并计票，主题相同或另一子结论只算背景；结论或影响为推断的降级标注、不进入主排行。")
     lines.append("- **绑定校验**：复核记录绑定确切主张（`claim_hash`）、证据 ID、引文（`quote_hash`）、来源内容（`source_hash`）与引用上下文（`context_hash` + `location`）；改标题、关键论断、引文或源内容后原复核自动失效、不计票且不显示完整通过。同一候选出现支持与反例等互相冲突的有效复核、或同一主张出现冲突的结论/影响强度时，冲突票不计并显式标待复核；完全相同记录只计一次。缺失、过期或不可定位均不计票。")
     lines.append("- **语义边界**：复核判定由宿主模型或人工给出，可能有误；程序只验证绑定、原文定位、时间窗、去重与计数，不判断观点真伪，也不能自动识别否定、同词异义、转述或无关真引。复核输入与判定留档，可供其他宿主或人工独立重审。")
     lines.append("- **预算**：查询、读帖、评论、总请求和超时均有上限；每次桥调用计 1 次受控调用，桥内部页面自发流量不可见，未假报为 0。详见 `budget.json`。")
