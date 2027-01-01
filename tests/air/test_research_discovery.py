@@ -602,7 +602,7 @@ class WebMonitorBackend:
                 "full_name": "selfhost/watchtower", "owner": "selfhost",
                 "description": "Self-hosted website change monitor with email alerts",
                 "stars": 7, "forks": 1, "pushed_at": "2026-12-20T00:00:00Z",
-                "topics": ["monitoring"], "owner": "selfhost", "default_branch": "main",
+                "topics": ["monitoring"], "default_branch": "main",
                 "archived": False, "license": "MIT",
                 "readme": "# watchtower\n\nSelf-hosted monitoring for website content changes. "
                           "Watches pages and sends email notifications when content changes.",

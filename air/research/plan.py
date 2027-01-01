@@ -101,7 +101,7 @@ ZH_GLOSSARY = {
     "发邮件提醒": "send email alerts", "邮件通知": "email notifications",
     "邮件告警": "email alerts", "提醒": "alerts", "通知": "notifications",
     "告警": "alerts", "邮件": "email", "定时": "scheduled", "周期": "periodic",
-    "商品": "product", "价格": "price", "商品价格变化": "product price changes",
+    "商品": "product", "商品价格变化": "product price changes",
     "预测": "prediction", "手环": "wearable", "睡眠": "sleep", "数据": "data",
     "自我进化": "self-evolving", "自我改进": "self-improving", "自我提升": "self-improving",
     "开源项目": "open source project", "项目": "project",
@@ -110,7 +110,7 @@ ZH_GLOSSARY = {
     "扫描合同": "scanned contract", "合同": "contract", "表格": "table", "提取": "extraction",
     "照片": "photos", "植物": "plants", "识别": "recognition",
     "树莓派": "raspberry pi", "人脸": "face", "门禁": "access control",
-    "日程": "schedule", "追踪": "tracking", "发送": "send", "扫描": "scanned",
+    "日程": "schedule", "发送": "send", "扫描": "scanned",
     "运行": "running", "处理": "processing",
 }
 
