@@ -372,6 +372,9 @@ def _run(url, params, mode, channel_id):
         raise RedditError(f"unsupported_url:{channel_id}", ErrorClass.INPUT_ERROR)
     params = dict(params or {})
     params.setdefault("command_env", "AIR_BROWSER_CMD_REDDIT")
+    # Match the registry contract: a platform-specific bridge variable wins,
+    # while the shared AIR_BROWSER_CMD remains the documented fallback.
+    params.setdefault("fallback_command_env", "AIR_BROWSER_CMD")
     try:
         command = _command(params)
     except Exception as exc:  # BrowserFetchError：没配桥是 NEED_CONFIG，不是上游坏
