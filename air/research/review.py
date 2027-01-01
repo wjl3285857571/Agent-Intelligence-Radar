@@ -173,7 +173,7 @@ def claim_candidates(claim):
     return result
 
 
-def _source_for_review(item):
+def _review_source_view(item):
     snapshot = source_snapshot(item)
     return {
         "platform": snapshot["platform"],
@@ -217,7 +217,7 @@ def build_review_request(synthesis, evidence_pack):
                 record.update({"problem": "unknown_evidence_id", "source": None, "context": None})
                 candidates.append(record)
                 continue
-            record["source"] = _source_for_review(item)
+            record["source"] = _review_source_view(item)
             if not item.get("deep_read"):
                 record.update({"problem": "not_deep_read", "context": None})
                 candidates.append(record)
