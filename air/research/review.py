@@ -284,8 +284,9 @@ def match_review_record(reviews, *, claim_id, claim_hash_value, evidence_id,
                         quote_hash_value, source_hash_value, context_hash_value, location):
     """Find the review record bound to this exact claim/evidence/quote/context.
 
-    Returns ``(record, issue)`` where ``issue`` is ``None`` or a stable reason
-    string.  A record with a mismatching binding is never counted.
+    Returns ``(record, issue, detail)``.  Identical duplicate records count
+    once; valid records bound to the same candidate with different verdicts
+    are a conflict and never vote.  The result does not depend on record order.
     """
     related = [r for r in (reviews or []) if isinstance(r, dict)
                and str(r.get("claim_id") or "") == claim_id
@@ -293,8 +294,9 @@ def match_review_record(reviews, *, claim_id, claim_hash_value, evidence_id,
     if not related:
         # Missing record for this exact candidate: never count it.  Records
         # left for other evidence ids are reported separately as orphans.
-        return None, "unreviewed"
+        return None, "unreviewed", {}
     mismatches = []
+    bound = []
     for record in related:
         if str(record.get("claim_hash") or "") != claim_hash_value:
             mismatches.append("stale_review_claim_changed")
@@ -309,31 +311,72 @@ def match_review_record(reviews, *, claim_id, claim_hash_value, evidence_id,
                 or str(record.get("location") or "") != str(location)):
             mismatches.append("stale_review_context_changed")
             continue
-        return record, None
-    priority = ("stale_review_claim_changed", "stale_review_quote_changed",
-                "stale_review_source_changed", "stale_review_context_changed")
-    for reason in priority:
-        if reason in mismatches:
-            return None, reason
-    return None, "stale_review_binding_mismatch"
+        bound.append(record)
+    if not bound:
+        priority = ("stale_review_claim_changed", "stale_review_quote_changed",
+                    "stale_review_source_changed", "stale_review_context_changed")
+        for reason in priority:
+            if reason in mismatches:
+                return None, reason, {"mismatches": sorted(set(mismatches))}
+        return None, "stale_review_binding_mismatch", {"mismatches": sorted(set(mismatches))}
+    invalid, valid = [], []
+    for record in bound:
+        record_issue = validate_review_record(record)
+        if record_issue:
+            invalid.append(record_issue)
+        else:
+            valid.append(record)
+    if invalid:
+        return None, sorted(set(invalid))[0], {
+            "invalid_review_issues": sorted(set(invalid)), "record_count": len(bound)}
+    verdicts = sorted({str(record.get("verdict")) for record in valid})
+    if len(verdicts) > 1:
+        return None, "conflicting_review_verdicts", {
+            "verdicts": verdicts, "record_count": len(bound)}
+    unique = {}
+    for record in sorted(valid, key=lambda item: _canonical(item)):
+        unique.setdefault(_canonical(record), record)
+    chosen = next(iter(unique.values()))
+    return chosen, None, {
+        "record_count": len(bound), "unique_record_count": len(unique),
+        "verdict": verdicts[0]}
 
 
 def match_claim_assessment(assessments, *, claim_id, claim_hash_value):
     related = [a for a in (assessments or []) if isinstance(a, dict)
                and str(a.get("claim_id") or "") == claim_id]
     if not related:
-        return None, "unreviewed_claim_assessment"
+        return None, "unreviewed_claim_assessment", {}
+    bound, invalid = [], []
     for record in related:
         if str(record.get("claim_hash") or "") != claim_hash_value:
             continue
         if record.get("conclusion") not in CONCLUSION_STRENGTHS:
-            return None, "invalid_claim_assessment_conclusion"
+            invalid.append("invalid_claim_assessment_conclusion")
+            continue
         if record.get("impact") not in IMPACT_STRENGTHS:
-            return None, "invalid_claim_assessment_impact"
+            invalid.append("invalid_claim_assessment_impact")
+            continue
         if not _clean(record.get("conclusion_basis")) or not _clean(record.get("impact_basis")):
-            return None, "missing_claim_assessment_basis"
-        return record, None
-    return None, "stale_claim_assessment_changed"
+            invalid.append("missing_claim_assessment_basis")
+            continue
+        bound.append(record)
+    if invalid:
+        return None, sorted(set(invalid))[0], {
+            "invalid_assessment_issues": sorted(set(invalid)), "record_count": len(related)}
+    if not bound:
+        return None, "stale_claim_assessment_changed", {}
+    judgments = sorted({(str(a.get("conclusion")), str(a.get("impact"))) for a in bound})
+    if len(judgments) > 1:
+        return None, "conflicting_claim_assessments", {
+            "judgments": [f"{conclusion}/{impact}" for conclusion, impact in judgments],
+            "record_count": len(bound)}
+    unique = {}
+    for record in sorted(bound, key=lambda item: _canonical(item)):
+        unique.setdefault(_canonical(record), record)
+    chosen = next(iter(unique.values()))
+    return chosen, None, {
+        "record_count": len(bound), "unique_record_count": len(unique)}
 
 
 def validate_review_record(record):

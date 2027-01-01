@@ -72,7 +72,7 @@ def _pending_validation(synthesis, evidence_pack, review_request, unclustered):
         "semantic_judgment_source": None,
         "ranking_recomputed_by_program": False,
         "quote_rule": "短引去空白归一后必须是对应证据原文（正文/已读评论；旧帖新回复必须落在窗内实质回复中）的连续子串",
-        "review_binding_rule": "复核记录必须绑定确切主张（claim_hash）、证据 ID、引文（quote_hash）、来源内容（source_hash）与引用上下文（context_hash + location）；仅 direct_support 计票",
+        "review_binding_rule": "复核记录必须绑定确切主张（claim_hash）、证据 ID、引文（quote_hash）、来源内容（source_hash）与引用上下文（context_hash + location）；同一候选出现互相冲突的有效复核、或同一主张出现冲突的结论/影响强度时，冲突票不计且该主张标待复核；完全相同记录只计一次；仅 direct_support 计票",
     }
     return {
         "schema": "air.research.validation.v2", "ranking": [], "single_clues": [],
@@ -127,9 +127,12 @@ def validate_synthesis(synthesis, evidence_pack, claim_review=None):
             rejected_pain_points.append({"claim_id": cid, "name": "", "reason": "missing_name"})
             continue
         ch = claim_hash(raw)
-        assessment, assessment_issue = match_claim_assessment(assessments, claim_id=cid, claim_hash_value=ch)
+        assessment, assessment_issue, assessment_detail = match_claim_assessment(
+            assessments, claim_id=cid, claim_hash_value=ch)
         if assessment_issue:
-            review_issues.append({"type": assessment_issue, "claim_id": cid, "claim": name})
+            issue_entry = {"type": assessment_issue, "claim_id": cid, "claim": name}
+            issue_entry.update(assessment_detail)
+            review_issues.append(issue_entry)
         candidates = claim_candidates(raw)
         direct_entries, counter_entries, background_entries, insufficient_entries = [], [], [], []
         rejected_evidence, duplicate_removed = [], []
@@ -165,12 +168,14 @@ def validate_synthesis(synthesis, evidence_pack, claim_review=None):
                 claim_pending = True
                 continue
             qh, sh, ctxh = quote_hash(quote_text), source_hash(item), context_hash(context)
-            record, issue = match_review_record(
+            record, issue, issue_detail = match_review_record(
                 reviews, claim_id=cid, claim_hash_value=ch, evidence_id=eid,
                 quote_hash_value=qh, source_hash_value=sh, context_hash_value=ctxh, location=location)
             if record is None:
                 rejected_evidence.append({"evidence_id": eid, "reason": issue})
-                review_issues.append({"type": issue, "claim_id": cid, "evidence_id": eid, "claim": name})
+                issue_entry = {"type": issue, "claim_id": cid, "evidence_id": eid, "claim": name}
+                issue_entry.update(issue_detail)
+                review_issues.append(issue_entry)
                 claim_pending = True
                 continue
             record_issue = validate_review_record(record)
@@ -306,7 +311,7 @@ def validate_synthesis(synthesis, evidence_pack, claim_review=None):
         "reviewed_verdict_counts": reviewed_verdict_counts,
         "ranking_recomputed_by_program": True,
         "quote_rule": "短引去空白归一后必须是对应证据原文（正文/已读评论；旧帖新回复必须落在窗内实质回复中）的连续子串",
-        "review_binding_rule": "复核记录必须绑定确切主张（claim_hash）、证据 ID、引文（quote_hash）、来源内容（source_hash）与引用上下文（context_hash + location）；仅 direct_support 计票",
+        "review_binding_rule": "复核记录必须绑定确切主张（claim_hash）、证据 ID、引文（quote_hash）、来源内容（source_hash）与引用上下文（context_hash + location）；同一候选出现互相冲突的有效复核、或同一主张出现冲突的结论/影响强度时，冲突票不计且该主张标待复核；完全相同记录只计一次；仅 direct_support 计票",
         "program_cannot_judge": "程序不判断语义：否定、同词异义、转述、无关真引、观点真伪均依赖复核者判断；程序只校验绑定、原文定位、时间窗、去重与计数。",
     }
     return {
@@ -560,7 +565,7 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
     lines.append(f"- **时间窗**：固定运行开始时刻 T 为 `{window.get('end_utc')}`，向前 {window.get('days')}×24 小时到 `{window.get('start_utc')}`，按 UTC 含两端。新帖按创建时间；旧帖只有在窗内有实质性新回复时才计入，并引用该回复；编辑、机器人维护、被索引、采集时间不算新讨论；缺日期单列。")
     lines.append("- **去重口径**：GitHub 按仓库+Issue 编号，Reddit 按根帖，X 按可证实的会话根归并；回复、转发、重复命中不重复计票；明显跨平台转载按链接引用或长文本近似合并并保留出处；根帖无法确认的 X 回复单列为不确定，不参与排名。平台覆盖只统计有直接支持材料的平台。")
     lines.append("- **主张级复核**：宿主先写候选主张与候选引用（`synthesis.json`）；程序生成盲审输入 `claim_review_request.json`（只含主张、来源、原文、引文与上下文，不含排名、票数或宿主角色标注）；独立复核者逐条给出 `direct_support` / `counterexample` / `background_only` / `insufficient_evidence`，并写明原句能证明什么、不能证明什么；同时对每条主张的结论与影响强度给出 `direct` / `inferred` / `insufficient` 判断。只有 `direct_support` 计票；结论或影响为推断的降级标注、不进入主排行。")
-    lines.append("- **绑定校验**：复核记录绑定确切主张（`claim_hash`）、证据 ID、引文（`quote_hash`）、来源内容（`source_hash`）与引用上下文（`context_hash` + `location`）；改标题、关键论断、引文或源内容后原复核自动失效、不计票且不显示完整通过。缺失、过期或不可定位均不计票。")
+    lines.append("- **绑定校验**：复核记录绑定确切主张（`claim_hash`）、证据 ID、引文（`quote_hash`）、来源内容（`source_hash`）与引用上下文（`context_hash` + `location`）；改标题、关键论断、引文或源内容后原复核自动失效、不计票且不显示完整通过。同一候选出现支持与反例等互相冲突的有效复核、或同一主张出现冲突的结论/影响强度时，冲突票不计并显式标待复核；完全相同记录只计一次。缺失、过期或不可定位均不计票。")
     lines.append("- **语义边界**：复核判定由宿主模型或人工给出，可能有误；程序只验证绑定、原文定位、时间窗、去重与计数，不判断观点真伪，也不能自动识别否定、同词异义、转述或无关真引。复核输入与判定留档，可供其他宿主或人工独立重审。")
     lines.append("- **预算**：查询、读帖、评论、总请求和超时均有上限；每次桥调用计 1 次受控调用，桥内部页面自发流量不可见，未假报为 0。详见 `budget.json`。")
     if synthesis.get("method_notes"):

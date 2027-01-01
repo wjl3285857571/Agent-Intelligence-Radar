@@ -340,3 +340,94 @@ def test_review_record_with_wrong_context_or_location_is_stale():
     result = validate_synthesis(syn, p, review)
     assert result["pending_review"] is True and result["ranking"] == []
     assert any(i["type"] == "stale_review_context_changed" for i in result["review_issues"])
+
+
+def _three_discussion_fixture():
+    items = [
+        item("gh:a/b#1", "github", "A", "quota ran out before reset on github"),
+        item("x:1", "x", "B", "quota ran out before reset on x"),
+        item("rd:p1", "reddit", "C", "quota ran out before reset on reddit"),
+    ]
+    p = pack(items)
+    syn = {"pain_points": [{"claim_id": "c1", "name": "额度提前耗尽", "blocked_at": "长会话",
+        "impact": "工作中断", "summary": "三条独立讨论均报告额度提前耗尽。",
+        "evidence": [
+            {"evidence_id": "gh:a/b#1", "quote": "quota ran out before reset on github"},
+            {"evidence_id": "x:1", "quote": "quota ran out before reset on x"},
+            {"evidence_id": "rd:p1", "quote": "quota ran out before reset on reddit"},
+        ]}]}
+    return syn, p, make_review(syn, p)
+
+
+@pytest.mark.parametrize("conflicting_verdict", ["counterexample", "background_only"])
+def test_conflicting_review_verdicts_are_order_independent_and_never_vote(conflicting_verdict):
+    syn, p, review = _three_discussion_fixture()
+    first = next(r for r in review["reviews"] if r["evidence_id"] == "gh:a/b#1")
+    conflict = dict(first, verdict=conflicting_verdict)
+    outcomes = []
+    for records in ([conflict] + review["reviews"], review["reviews"] + [conflict]):
+        result = validate_synthesis(syn, p, dict(review, reviews=records))
+        assert result["pending_review"] is True
+        assert result["ranking"] == [] and result["single_clues"] == []
+        pending = result["pending_claims"][0]
+        assert pending["pending"] is True and pending["tier"] == "pending_review"
+        assert pending["independent_discussions"] == 2
+        assert pending["evidence_count"] == 2
+        assert "gh:a/b#1" not in {e["evidence_id"] for e in pending["evidence"]}
+        issue = next(i for i in result["review_issues"]
+                     if i["type"] == "conflicting_review_verdicts")
+        assert issue["verdicts"] == sorted(["direct_support", conflicting_verdict])
+        assert issue["record_count"] == 2
+        acceptance = acceptance_status(p, rounds_ok(), result)
+        assert acceptance["status"] == "待复核" and acceptance["status"] != "完整通过"
+        outcomes.append((result["ranking"], result["single_clues"], result["pending_claims"],
+                         result["review_issues"]))
+    assert outcomes[0] == outcomes[1]
+
+
+def test_identical_duplicate_review_records_count_once():
+    syn, p, review = _three_discussion_fixture()
+    duplicated = dict(review, reviews=review["reviews"] + [copy.deepcopy(review["reviews"][0])])
+    result = validate_synthesis(syn, p, duplicated)
+    assert result["pending_review"] is False and result["review_issues"] == []
+    assert result["ranking"][0]["independent_discussions"] == 3
+    assert result["verification"]["reviewed_verdict_counts"]["direct_support"] == 3
+    # Same verdict with different explanation is still one vote for one candidate.
+    variant = copy.deepcopy(review["reviews"][0])
+    variant["rationale"] = "another explanation for the same verdict"
+    result2 = validate_synthesis(syn, p, dict(review, reviews=review["reviews"] + [variant]))
+    assert result2["pending_review"] is False
+    assert result2["ranking"][0]["independent_discussions"] == 3
+    assert result2["verification"]["reviewed_verdict_counts"]["direct_support"] == 3
+
+
+@pytest.mark.parametrize("field,value", [("conclusion", "inferred"), ("impact", "inferred")])
+def test_conflicting_claim_assessments_are_order_independent_and_pending(field, value):
+    syn, p, review = _three_discussion_fixture()
+    alternative = copy.deepcopy(review["claim_assessments"][0])
+    alternative[field] = value
+    alternative[f"{field}_basis"] = "另一份有效复核给出不同强度"
+    outcomes = []
+    for assessments in ([alternative] + review["claim_assessments"],
+                        review["claim_assessments"] + [alternative]):
+        result = validate_synthesis(syn, p, dict(review, claim_assessments=assessments))
+        assert result["pending_review"] is True
+        assert result["ranking"] == [] and result["single_clues"] == []
+        issue = next(i for i in result["review_issues"]
+                     if i["type"] == "conflicting_claim_assessments")
+        assert issue["record_count"] == 2
+        assert len(issue["judgments"]) == 2
+        acceptance = acceptance_status(p, rounds_ok(), result)
+        assert acceptance["status"] == "待复核"
+        outcomes.append((result["ranking"], result["single_clues"], result["pending_claims"],
+                         result["review_issues"]))
+    assert outcomes[0] == outcomes[1]
+
+
+def test_identical_duplicate_claim_assessment_counts_once():
+    syn, p, review = _three_discussion_fixture()
+    duplicated = dict(review, claim_assessments=review["claim_assessments"]
+                      + [copy.deepcopy(review["claim_assessments"][0])])
+    result = validate_synthesis(syn, p, duplicated)
+    assert result["pending_review"] is False and result["review_issues"] == []
+    assert result["ranking"][0]["independent_discussions"] == 3
