@@ -34,6 +34,7 @@ from pathlib import Path
 
 from ..errors import classify
 from .budget import BudgetExhausted, limits_for_depth
+from .plan import DISCOVERY_SOURCE_DEFAULTS
 from .review import normalize_quote_text
 
 
@@ -434,10 +435,8 @@ def target_platforms(plan):
     research_type = plan.get("research_type") or "projects"
     if explicit:
         candidates = list(explicit)
-    elif research_type == "projects":
-        candidates = ["github", "x", "reddit", "douyin", "hackernews", "arxiv"]
-    elif research_type == "methods":
-        candidates = ["github", "x", "reddit", "hackernews"]
+    elif research_type in DISCOVERY_SOURCE_DEFAULTS:
+        candidates = list(DISCOVERY_SOURCE_DEFAULTS[research_type])
     else:
         candidates = ["github", "x", "reddit"]
     filtered = []

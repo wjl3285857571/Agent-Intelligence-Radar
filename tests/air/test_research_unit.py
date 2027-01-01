@@ -517,10 +517,13 @@ def test_a1_project_and_pain_questions_get_type_specific_evidence_standards():
     from air.research.plan import decompose
     project = decompose("帮我找关于 Agent 自我进化的开源项目")
     assert project["research_type"] == "projects" and project["days"] is None
+    assert project["sources"] == ["github", "x", "reddit", "douyin", "hackernews", "arxiv"]
     assert project["intent"]["necessary_sources"]["primary"] == ["github"]
     assert "实现依据" in project["intent"]["evidence_standard"]
     assert "星标" in project["intent"]["evidence_standard"]
     assert any("机制" in d["question"] for d in project["intent"]["dimensions"])
+    method = decompose("怎么更好地写 Prompt？")
+    assert method["sources"] == ["github", "x", "reddit", "hackernews"]
 
     pain = decompose("近七天 GitHub、X 和 Reddit 上 AI 编程工作流痛点")
     assert pain["research_type"] == "pain_points" and pain["days"] == 7

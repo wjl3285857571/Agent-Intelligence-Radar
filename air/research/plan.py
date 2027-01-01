@@ -132,6 +132,10 @@ ASPECT_TERM_HINTS = {
 CATEGORY_GENERIC_TOKENS = {"ai", "coding", "programming", "code", "tool", "tools", "developer", "developers"}
 
 PLATFORM_ORDER = ("github", "x", "reddit")
+DISCOVERY_SOURCE_DEFAULTS = {
+    "projects": ("github", "x", "reddit", "douyin", "hackernews", "arxiv"),
+    "methods": ("github", "x", "reddit", "hackernews"),
+}
 
 _PLATFORM_PATTERNS = {
     "github": re.compile(r"github|github\s*issues?|开源仓库", re.IGNORECASE),
@@ -288,10 +292,11 @@ def decompose(query, *, sources=None, days=None, depth=None, background=None,
         raise ValueError("research query must be non-empty")
     intent = decompose_intent(raw, background=background, sources=sources, days=days,
                               language=language, exclusions=exclusions, depth=depth)
-    if intent["research_type"] in ("projects", "methods"):
-        # Discovery runs may name extended sources (douyin/hackernews/arxiv);
-        # preserve the caller's order so scheduling is inspectable.
-        resolved_sources = list(intent["explicit"]["sources"]) or list(PLATFORM_ORDER)
+    if intent["research_type"] in DISCOVERY_SOURCE_DEFAULTS:
+        # Preserve caller order when explicit sources are given; otherwise
+        # record the same default discovery set that retrieval will attempt.
+        resolved_sources = (list(intent["explicit"]["sources"])
+                            or list(DISCOVERY_SOURCE_DEFAULTS[intent["research_type"]]))
     elif sources:
         resolved_sources = _detect_sources(raw, sources)
     else:
