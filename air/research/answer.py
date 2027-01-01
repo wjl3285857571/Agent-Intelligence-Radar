@@ -45,7 +45,7 @@ def _join_names(names, limit=4):
     return "、".join(names[:limit]) + f" 等 {len(names)} 条"
 
 
-def _gap_text(gap, limit=180):
+def _gap_text(gap, limit=220):
     """Render a string or structured coverage gap for a human reader."""
     if not isinstance(gap, dict):
         return _short(gap, limit)
@@ -59,7 +59,7 @@ def _gap_text(gap, limit=180):
         head += f"（{error_class}）"
     detail = _short(gap.get("detail") or "", limit)
     text = f"{head}：{detail}" if detail else head
-    return _short(text, limit)
+    return _short(text, limit).rstrip("。；;，, ")
 
 
 def compose_chat_answer(*, query, validation, acceptance, evidence_pack=None, synthesis=None,
