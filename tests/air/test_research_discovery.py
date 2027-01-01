@@ -9,6 +9,7 @@ import pytest
 from air.research.plan import decompose
 from air.research.projects import (
     LiveProjectBackend,
+    _classify_error,
     _canonical_repo,
     _extract_repo_refs,
     build_discovery_queries,
@@ -1109,3 +1110,109 @@ def test_validation_keeps_pre_synthesis_exclusions_visible_in_brief():
     validation_dup = validate_discovery_synthesis(synth_dup, evidence_pack, evaluation)
     off_rows = [r for r in validation_dup["insufficient"] if r["repo"] == "demo/off"]
     assert len(off_rows) == 1 and validation_dup["status_counts"]["insufficient"] == 2
+
+
+def test_live_backend_douyin_uses_site_search_and_maps_candidate_fields(monkeypatch, tmp_path):
+    from air.discover import site_search
+    from air.models import Candidate
+
+    calls = []
+    candidate = Candidate(
+        platform="douyin", title="智能体自我进化项目拆解",
+        url="https://www.douyin.com/video/1",
+        canonical_url="https://www.douyin.com/video/1", author="作者甲",
+        published_at="2026-12-30T08:00:00Z", metrics={"likes": 12},
+        fetchability="bridge", source_channel="douyin_ego",
+        discovered_at="2026-12-31T08:00:00Z", query="智能体 自我进化",
+    )
+
+    def fake_discover_douyin(query, limit=5, **kwargs):
+        calls.append((query, limit, kwargs))
+        return [candidate], [{"reason": "ignored"}], "douyin_ego"
+
+    monkeypatch.setattr(site_search, "discover_douyin", fake_discover_douyin)
+    posts = LiveProjectBackend(tmp_path).search_social("douyin", "智能体 自我进化", limit=3)
+
+    assert calls == [("智能体 自我进化", 3, {})]
+    assert posts == [{
+        "platform": "douyin", "url": "https://www.douyin.com/video/1",
+        "title": "智能体自我进化项目拆解", "text": "", "author": "作者甲",
+        "created_at": "2026-12-30T08:00:00Z", "metrics": {"likes": 12},
+        "channel": "douyin_ego", "read_fields": ["title"],
+    }]
+
+
+def test_live_backend_douyin_missing_bridge_is_need_config_in_isolated_env(monkeypatch, tmp_path):
+    from air.registry import AllChannelsFailed
+
+    for env_name in ("AIR_BROWSER_CMD", "AIR_BROWSER_CMD_DOUYIN",
+                     "AIR_BROWSER_CMD_DOUYIN_BROWSER"):
+        monkeypatch.delenv(env_name, raising=False)
+    monkeypatch.setenv("AIR_KEENABLE_SEARCH", "0")
+
+    with pytest.raises(AllChannelsFailed) as caught:
+        LiveProjectBackend(tmp_path).search_social("douyin", "智能体")
+    assert caught.value.error_class == "NEED_CONFIG"
+    error_class, detail = _classify_error(caught.value)
+    assert error_class == "NEED_CONFIG"
+    assert "AIR_BROWSER_CMD" in detail
+    assert "NEED_CREDENTIAL" not in detail and "INPUT_ERROR" not in detail
+
+
+def test_live_backend_douyin_input_error_is_not_missing_login(monkeypatch, tmp_path):
+    monkeypatch.setenv("AIR_KEENABLE_SEARCH", "0")
+    with pytest.raises(ValueError) as caught:
+        LiveProjectBackend(tmp_path).search_social("douyin", "")
+    error_class, detail = _classify_error(caught.value)
+    assert error_class == "INPUT_ERROR"
+    assert "query must be non-empty" in detail
+    assert "login" not in detail.lower() and "登录" not in detail
+
+
+@pytest.mark.parametrize("declared", [
+    "NEED_CONFIG", "NEED_CREDENTIAL", "RATE_LIMITED", "PLATFORM_BLOCKED", "EMPTY_RESULT",
+])
+def test_live_backend_douyin_propagates_and_classifies_site_search_errors(
+        monkeypatch, tmp_path, declared):
+    from air.discover import site_search
+    from air.errors import ErrorClass
+    from air.models import ChannelAttempt
+    from air.registry import AllChannelsFailed
+
+    detail = "未配置抖音浏览器桥" if declared == "NEED_CONFIG" else f"fixture {declared.lower()}"
+    original = site_search.SiteSearchError(ErrorClass(declared), detail)
+    failure = AllChannelsFailed(
+        "search_douyin",
+        [ChannelAttempt("douyin_ego", False, declared, detail),
+         ChannelAttempt("douyin_browser", False, declared, detail)],
+        [original, original],
+    )
+
+    def fail_discover_douyin(query, limit=5, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(site_search, "discover_douyin", fail_discover_douyin)
+    with pytest.raises(AllChannelsFailed) as caught:
+        LiveProjectBackend(tmp_path).search_social("douyin", "智能体")
+    assert caught.value is failure
+    error_class, classified_detail = _classify_error(caught.value)
+    assert error_class == declared
+    assert detail in classified_detail
+
+
+def test_error_classifier_prefers_declared_last_failure_over_earlier_attempt_text(tmp_path):
+    from air.discover.site_search import SiteSearchError
+    from air.errors import ErrorClass
+    from air.models import ChannelAttempt
+    from air.registry import AllChannelsFailed
+
+    first = SiteSearchError(ErrorClass.PLATFORM_BLOCKED, "platform_challenge")
+    last = SiteSearchError(ErrorClass.NEED_CONFIG, "未配置浏览器桥")
+    failure = AllChannelsFailed(
+        "search_douyin",
+        [ChannelAttempt("douyin_ego", False, "PLATFORM_BLOCKED", str(first)),
+         ChannelAttempt("douyin_browser", False, "NEED_CONFIG", str(last))],
+        [first, last],
+    )
+    assert "PLATFORM_BLOCKED" in str(failure)
+    assert _classify_error(failure)[0] == "NEED_CONFIG"

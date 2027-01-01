@@ -956,11 +956,18 @@ class LiveProjectBackend:
                      "author": r.get("author") or r.get("handle") or "", "created_at": r.get("created_at"),
                      "read_fields": ["title", "text"] if r.get("text") else ["title"],
                      "diagnostics": diagnostics} for r in rows]
-        if platform in ("reddit", "douyin"):
+        if platform == "reddit":
             from ..discover.account_search import discover_account_search
-            extra = {"sort": "relevance", "time_range": "all"} if platform == "reddit" else None
+            extra = {"sort": "relevance", "time_range": "all"}
             candidates, _dropped, channel = discover_account_search(
                 platform, query, limit=limit, extra_params=extra)
+            return [{"platform": platform, "url": c.url, "title": c.title, "text": "",
+                     "author": c.author, "created_at": c.published_at,
+                     "metrics": c.metrics or {}, "channel": channel, "read_fields": ["title"]}
+                    for c in candidates]
+        if platform == "douyin":
+            from ..discover.site_search import discover_douyin
+            candidates, _dropped, channel = discover_douyin(query, limit=limit)
             return [{"platform": platform, "url": c.url, "title": c.title, "text": "",
                      "author": c.author, "created_at": c.published_at,
                      "metrics": c.metrics or {}, "channel": channel, "read_fields": ["title"]}
@@ -994,6 +1001,12 @@ def _classify_error(exc):
         return "NEED_DEPENDENCY", str(exc)[:300]
     if isinstance(exc, FileNotFoundError):
         return "EMPTY_RESULT", str(exc)
+    declared = getattr(exc, "error_class", None)
+    if declared is not None:
+        tag = str(getattr(declared, "value", declared))
+        if tag in ("RATE_LIMITED", "NEED_CONFIG", "NEED_CREDENTIAL", "PLATFORM_BLOCKED",
+                   "EMPTY_RESULT", "INPUT_ERROR", "UPSTREAM_BROKEN", "BUDGET_EXHAUSTED"):
+            return tag, str(exc)[:300]
     text = str(exc)
     if "HTTP 403" in text or "403 Forbidden" in text or "PLATFORM_BLOCKED" in text:
         return "PLATFORM_BLOCKED", "HTTP 403：本次访问被拒（只说明这一次请求，不推断为机房 IP 被封）"
