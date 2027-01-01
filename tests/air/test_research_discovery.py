@@ -856,3 +856,54 @@ def test_validation_surfaces_coverage_needs_verification_in_report_and_answer():
     answer = compose_chat_answer(query=plan["query_raw"], validation=validation,
                                  acceptance=validation["completion"], evidence_pack=evidence_pack)
     assert "demo/unread" in answer and "待核实" in answer
+
+
+def test_validation_keeps_pre_synthesis_exclusions_visible_in_brief():
+    from air.research.projects import render_discovery_report, validate_discovery_synthesis
+
+    plan = {"query_raw": "找自我进化开源项目", "run_id": "excl", "depth": "standard",
+            "research_type": "projects"}
+    coverage = {
+        "research_type": "projects", "target_platforms": ["github"],
+        "platforms": {"github": {"status": "ok", "attempted": 1, "ok": 1,
+                                  "empty": 0, "errors": 0, "results": 3}},
+        "completion": {"status": "完整通过", "complete": True, "criteria": ["主来源可用"]},
+        "gaps": [], "needs_verification": [],
+    }
+    evidence_pack = {
+        "research_type": "projects", "plan": plan,
+        "window": {"end_utc": "2027-01-01T00:00:00Z", "open_ended": True},
+        "coverage": coverage,
+        "items": [{"evidence_id": "readme:demo/ok", "kind": "repo_readme", "url": "https://github.com/demo/ok",
+                   "title": "demo/ok", "body": "Self-evolving agents learn from their own traces."}],
+    }
+    synthesis = {"projects": [{
+        "name": "Demo OK", "repo": "demo/ok", "url": "https://github.com/demo/ok",
+        "mechanism": "从自身轨迹学习", "why": "README 有实现说明",
+        "evidence": [{"evidence_id": "readme:demo/ok",
+                      "quote": "Self-evolving agents learn from their own traces."}],
+    }]}
+    evaluation = {"evaluations": [
+        {"repo": "demo/ok", "repo_key": "demo/ok", "status": "recommended", "reason": "verified"},
+        {"repo": "demo/off", "repo_key": "demo/off", "status": "off_topic",
+         "reason": "off_topic_branch_pruned"},
+        {"repo": "demo/concept", "repo_key": "demo/concept", "status": "concept_only",
+         "reason": "no_code_files_in_repo"},
+    ]}
+    validation = validate_discovery_synthesis(synthesis, evidence_pack, evaluation)
+    insuff = {row["repo"]: row["reason"] for row in validation["insufficient"]}
+    assert insuff == {"demo/off": "evaluation_off_topic:off_topic_branch_pruned",
+                      "demo/concept": "evaluation_concept_only:no_code_files_in_repo"}
+    assert validation["status_counts"]["insufficient"] == 2
+    report = render_discovery_report(plan=plan, evidence_pack=evidence_pack,
+                                     validation=validation, evaluation=evaluation)
+    assert "推荐 1 条" in report and "0 条待核实" in report and "2 条证据不足/未推荐" in report
+    assert r"demo/off：evaluation\_off\_topic:off\_topic\_branch\_pruned" in report
+    assert r"demo/concept：evaluation\_concept\_only:no\_code\_files\_in\_repo" in report
+
+    # A repo already rejected by host validation is not counted twice.
+    synth_dup = json.loads(json.dumps(synthesis))
+    synth_dup["projects"].append({"name": "Off", "repo": "demo/off", "evidence": []})
+    validation_dup = validate_discovery_synthesis(synth_dup, evidence_pack, evaluation)
+    off_rows = [r for r in validation_dup["insufficient"] if r["repo"] == "demo/off"]
+    assert len(off_rows) == 1 and validation_dup["status_counts"]["insufficient"] == 2

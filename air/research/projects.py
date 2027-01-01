@@ -2394,6 +2394,31 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
             "post": item.get("post"),
         })
         pending_repos.add(key)
+    # Repos excluded before host synthesis (off-topic branches, concept-only
+    # lists, insufficient content) stay visible in the validated brief instead
+    # of being reported as zero "insufficient".
+    known_insufficient = set()
+    for row in insufficient:
+        ident = str(row.get("repo") or row.get("name") or "").strip()
+        key = _canonical_repo(ident) or ident.lower()
+        if key:
+            known_insufficient.add(key)
+    for ev in (evaluation or {}).get("evaluations") or []:
+        ev_status = str(ev.get("status") or "")
+        if ev_status not in ("concept_only", "insufficient_content", "off_topic", "reference_only"):
+            continue
+        ident = str(ev.get("repo") or ev.get("repo_key") or ev.get("name") or "").strip()
+        key = _canonical_repo(ident) or ident.lower()
+        if not key or key in known_insufficient:
+            continue
+        ev_reason = str(ev.get("reason") or "").strip()
+        insufficient.append({
+            "name": ev.get("name") or ident,
+            "repo": ident,
+            "reason": f"evaluation_{ev_status}" + (f":{ev_reason}" if ev_reason else ""),
+            "status": "insufficient",
+        })
+        known_insufficient.add(key)
     recommendations.sort(key=lambda e: (-len(e["independent_source_kinds"]), -len(e["evidence"]),
                                         -float(e.get("score") or 0.0), e["repo"]))
     for rank, entry in enumerate(recommendations, 1):
