@@ -88,7 +88,7 @@ air research "最近 7 天 GitHub、X 和 Reddit 上开发者讨论最多的 AI 
 | 命令 | 干什么 |
 |---|---|
 | `air search <话题>` | 多平台发现 → 去重 → 排序 → 归纳（`--no-summary` 直接把清单交给宿主模型归纳）。写 `search.md` + `search.json` |
-| `air research <问题>` | 一句话多源调研：拆题路由 → 首搜 → 证据触发补搜 → 深读正文与评论 → 证据校验与可复算排名 → 中文简报。`--sources`、`--days`、`--depth quick\|standard\|deep`、`--output-dir`、`--json`；宿主归类后用 `--resume <run_dir> --synthesis <file>` 校验成稿，`--validate <run_dir>` 复算复核。写 `report.md`、`evidence.json`、`rounds/`、`coverage.json`、`budget.json`、`ranking.json`、`verification.json` |
+| `air research <问题>` | 一句话多源调研：拆题路由 → 首搜 → 证据触发补搜 → 深读正文与评论 → 宿主提出候选主张 → 独立主张级复核（逐条 `direct_support` / `counterexample` / `background_only` / `insufficient_evidence`，并说明能证明/不能证明什么）→ 绑定校验与可复算排名 → 中文简报。`--sources`、`--days`、`--depth quick\|standard\|deep`、`--output-dir`、`--json`；`--resume <run_dir> --synthesis <file>` 生成盲审输入 `claim_review_request.json` 并进入 `待复核`，`--resume <run_dir> --claim-review <claim_review.json>` 校验成稿，`--validate <run_dir>` 复算复核。只有 `direct_support` 计票；改主张/引文/源内容后旧复核失效；缺失、过期或不可定位不显示完整通过；单条证据降为线索、同平台多条标单平台、无有效主排行标证据不足。写 `report.md`、`evidence.json`、`rounds/`、`coverage.json`、`budget.json`、`synthesis.json`、`claim_review_request.json`、`claim_review.json`、`ranking.json`、`verification.json` |
 | `air distill <链接\|文件>` | 抓取/读取 → 蒸馏 → 归档。宿主模式加 `--prepare`（零模型配置）；不加则走独立 CLI 模式。仅在需要喂给 AI 深度分析时加 `--insights` 额外启动洞察蒸馏 |
 | `air login <平台>` | 一次性浏览器设置：给 A.I.R 一个专属 profile，或接管你已登录的浏览器 |
 | `air doctor` | 通道健康、凭据状态、熔断状态（注：`air cred` 钥匙串管理仅限 macOS，浏览器桥全平台通用） |
