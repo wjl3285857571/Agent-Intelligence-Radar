@@ -1505,7 +1505,7 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         evaluation["readme_url"] = cand.get("readme_url") or cand["url"]
         evaluation["tree_url"] = cand.get("tree_url") or cand["url"]
         evaluation["social_evidence_ids"] = [p["evidence_id"] for p in cand.get("social_posts") or []]
-        if cand.get("tree_error") and evaluation["status"] == "recommended":
+        if research_type == "projects" and cand.get("tree_error") and evaluation["status"] == "recommended":
             evaluation["status"], evaluation["reason"] = "needs_verification", "implementation_tree_unavailable"
         if cand.get("limit_interrupted"):
             evaluation["limit_interrupted"] = True
