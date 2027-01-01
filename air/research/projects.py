@@ -655,9 +655,17 @@ def _now_iso():
 def _classify_error(exc):
     if isinstance(exc, BudgetExhausted):
         return "BUDGET_EXHAUSTED", str(exc)
+    if isinstance(exc, (ModuleNotFoundError, ImportError)):
+        return "NEED_DEPENDENCY", str(exc)[:300]
     if isinstance(exc, FileNotFoundError):
         return "EMPTY_RESULT", str(exc)
     text = str(exc)
+    if "HTTP 403" in text or "403 Forbidden" in text or "PLATFORM_BLOCKED" in text:
+        return "PLATFORM_BLOCKED", "HTTP 403：本次访问被拒（只说明这一次请求，不推断为机房 IP 被封）"
+    if "HTTP 429" in text or "RATE_LIMITED" in text:
+        return "RATE_LIMITED", "HTTP 429：本次请求限流，可退避后重试：" + text[:180]
+    if "login required" in text.lower() or "请先登录" in text or "未登录" in text:
+        return "NEED_CREDENTIAL", text[:300]
     for tag in ("RATE_LIMITED", "NEED_CONFIG", "NEED_CREDENTIAL", "PLATFORM_BLOCKED",
                 "EMPTY_RESULT", "INPUT_ERROR", "UPSTREAM_BROKEN", "BUDGET_EXHAUSTED"):
         if tag in text:
@@ -672,6 +680,12 @@ def _classify_error(exc):
 def _gap_kind(error_class):
     if error_class == "EMPTY_RESULT":
         return "no_results"
+    if error_class == "NEED_DEPENDENCY":
+        return "missing_dependency"
+    if error_class == "NEED_CREDENTIAL":
+        return "login_required"
+    if error_class == "PLATFORM_BLOCKED":
+        return "access_denied"
     if error_class in ("RATE_LIMITED", "BUDGET_EXHAUSTED"):
         return "limit_interrupted"
     if error_class in ("NEED_CONFIG", "NEED_CREDENTIAL", "PLATFORM_BLOCKED"):

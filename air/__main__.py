@@ -221,6 +221,8 @@ def build_parser():
                                  help="修订已有运行目录的拆题/上下文并保留修订记录")
     research_parser.add_argument("--history", metavar="PREV_RUN_DIR",
                                  help="项目追问“上次那几个更新了什么”时的历史运行目录（只读核对，无可靠基线会标明不足）")
+    research_parser.add_argument("--env-probe", action="store_true",
+                                 help="离线探测本机/Muse 环境、依赖、个人桥与各平台搜索/正文/评论/字幕能力（不联网、不打印密钥）")
     return parser
 
 
@@ -369,6 +371,11 @@ def main():
             raise SystemExit(1) from exc
     elif args.command == "research":
         try:
+            if args.env_probe:
+                from .research.environment import probe_environment, render_environment
+                report = probe_environment()
+                print(redact_text(render_environment(report, as_json=args.json)))
+                return
             if args.expand:
                 if not args.evidence:
                     raise ValueError("--expand 需要同时给出 --evidence <EVIDENCE_ID>")
