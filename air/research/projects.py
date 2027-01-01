@@ -129,7 +129,9 @@ _METHOD_HINTS = (
 _SOCIAL_PLATFORMS = ("x", "reddit", "douyin", "hackernews", "arxiv")
 _GITHUB_URL_RE = re.compile(r"https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")
 _BACKTICK_REPO_RE = re.compile(r"`([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)`")
-_REPO_CLAUSE_RE = re.compile(r"(?:repo|repository|github)\s*[:：]?\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.IGNORECASE)
+_REPO_CLAUSE_RE = re.compile(
+    r"(?<![A-Za-z])(?:repo|repository|github(?:\.com/)?)\s*[:：]?\s*"
+    r"([A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)", re.IGNORECASE)
 _ALIAS_RES = (
     re.compile(r"(?:called|named|try|project|tool|library|framework)\s+[\"“'「]?([A-Z][A-Za-z0-9_.-]{2,30})", re.IGNORECASE),
     re.compile(r"(?:名为|叫做|叫|试试|项目|工具|框架)\s*[\"“'「]?([A-Za-z][A-Za-z0-9_.-]{2,30}|[\u4e00-\u9fff]{2,8})"),
@@ -695,10 +697,12 @@ def _gap_kind(error_class):
 
 def _canonical_repo(value):
     text = str(value or "").strip().strip("/")
-    match = re.match(r"^(?:https?://github\.com/)?([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/#?].*)?$", text)
+    match = re.match(r"^(?:(?:https?://)?github\.com/)?([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/#?].*)?$", text)
     if not match:
         return None
     owner, name = match.group(1), match.group(2)
+    if owner.startswith(".") or name.startswith(".") or len(owner) < 1 or len(name) < 1:
+        return None
     if owner.lower() in ("search", "topics", "orgs", "users", "login", "marketplace", "sponsors", "apps"):
         return None
     return f"{owner}/{name}".lower()

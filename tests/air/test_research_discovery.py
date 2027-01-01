@@ -9,6 +9,8 @@ import pytest
 from air.research.plan import decompose
 from air.research.projects import (
     LiveProjectBackend,
+    _canonical_repo,
+    _extract_repo_refs,
     build_discovery_queries,
     derive_search_terms,
     run_project_discovery,
@@ -797,3 +799,12 @@ def test_run_research_wires_history_cli_and_writes_diff(tmp_path):
     plan = json.loads((tmp_path / "run" / "plan.json").read_text(encoding="utf-8"))
     assert plan["history_dir"] == str(baseline)
     assert "--history" in plan["reproduce_commands"][0]
+
+
+def test_repo_reference_parser_does_not_treat_truncated_links_as_dot_com_owners():
+    text = ("try [github.com/togg53192-cmd/…](https://t.co/x) and "
+            "github.com/ai-boost/awesome-prompts; repo: anthropics/prompt-eng-interactive-tutorial")
+    refs = _extract_repo_refs(text)
+    assert refs == ["ai-boost/awesome-prompts", "anthropics/prompt-eng-interactive-tutorial"]
+    assert _canonical_repo(".com/evolinkai") is None
+    assert _canonical_repo("github.com/f/prompts.chat") == "f/prompts.chat"
