@@ -1314,7 +1314,16 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         return (-(len(meta_hits) * 2 + social), cand["repo_key"])
 
     initial_keys = sorted(candidates.keys(), key=lambda k: preliminary(candidates[k]))
-    for key in initial_keys:
+    # Reading every search hit (four requests each) starves the deep reads and
+    # leaves zero recommendations on a 30-request budget.  Rank by preliminary
+    # signal first and reserve budget for the most relevant candidates plus
+    # relationship expansion.  Deferred hits stay visible as unverified leads.
+    reserve_for_expansion = max(8, 4 * len(platforms))
+    initial_cap = max(3, min(12, (budget.total - reserve_for_expansion) // 4))
+    for index, key in enumerate(initial_keys):
+        if index >= initial_cap:
+            candidates[key]["budget_deferred"] = True
+            continue
         if budget.exhausted():
             candidates[key]["limit_interrupted"] = True
             continue
@@ -1472,6 +1481,13 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
             if cand.get("pruned"):
                 evaluations.append({"repo": cand["full_name"], "repo_key": key, "url": cand["url"],
                                     "status": "off_topic", "reason": "off_topic_branch_pruned",
+                                    "score": 0.0, "discovered_via": cand["discovered_via"],
+                                    "evidence_quotes": [], "social_evidence_ids": []})
+                continue
+            if cand.get("budget_deferred"):
+                evaluations.append({"repo": cand["full_name"], "repo_key": key, "url": cand["url"],
+                                    "status": "needs_verification",
+                                    "reason": "search_hit_not_deep_read_due_to_budget_priority",
                                     "score": 0.0, "discovered_via": cand["discovered_via"],
                                     "evidence_quotes": [], "social_evidence_ids": []})
                 continue
