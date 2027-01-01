@@ -554,6 +554,9 @@ def test_partial_sources_failure_delivers_partial_brief(tmp_path, install_world)
     assert ranking["ranking"] and ranking["ranking"][0]["name"] == "规则与上下文在长任务中丢失或被截断"
     assert ranking["ranking"][0]["independent_discussions"] == 2
     assert ranking["ranking"][0]["single_source"] is True
+    answer = (run_dir / "answer.md").read_text()
+    assert "范围与缺口：" in answer
+    assert "{'platform'" not in answer
 
 
 def test_prepare_review_then_claim_review_completes(tmp_path, install_world):

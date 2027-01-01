@@ -808,3 +808,20 @@ def test_repo_reference_parser_does_not_treat_truncated_links_as_dot_com_owners(
     assert refs == ["ai-boost/awesome-prompts", "anthropics/prompt-eng-interactive-tutorial"]
     assert _canonical_repo(".com/evolinkai") is None
     assert _canonical_repo("github.com/f/prompts.chat") == "f/prompts.chat"
+
+
+def test_chat_answer_formats_structured_discovery_gaps_for_humans():
+    from air.research.answer import compose_chat_answer
+
+    answer = compose_chat_answer(
+        query="帮我找开源项目",
+        validation={"recommendations": [], "needs_verification": [], "insufficient": []},
+        acceptance={"status": "部分完成", "gaps": [{
+            "platform": "reddit", "kind": "source_unavailable",
+            "error_class": "NEED_CONFIG", "detail": "未配置浏览器桥",
+        }]},
+        evidence_pack={"plan": {"research_type": "projects", "sources": ["github", "reddit"]},
+                       "coverage": {"gaps": []}},
+    )
+    assert "Reddit：来源不可用（NEED_CONFIG）：未配置浏览器桥" in answer
+    assert "{'platform'" not in answer

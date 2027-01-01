@@ -10,6 +10,21 @@ passes the exact validation object that rendered ``report.md`` and
 PLATFORM_NAMES = {"github": "GitHub", "x": "X", "reddit": "Reddit", "douyin": "抖音",
                   "hackernews": "Hacker News", "bilibili": "B站", "arxiv": "arXiv"}
 
+GAP_KIND_NAMES = {
+    "source_unavailable": "来源不可用",
+    "missing_dependency": "缺少依赖",
+    "access_denied": "访问被拒",
+    "login_required": "需要登录",
+    "no_results": "没有结果",
+    "insufficient_query_terms": "检索词不足",
+    "baseline_insufficient": "历史基线不足",
+    "context_review_required": "需要结合上下文核对",
+    "project_missing": "项目缺失",
+    "check_failed": "核对失败",
+    "limit_interrupted": "预算或时限中断",
+    "unverified": "未验证",
+}
+
 
 def _platform_label(platforms):
     names = [PLATFORM_NAMES.get(str(p).lower(), str(p)) for p in platforms or [] if p]
@@ -28,6 +43,23 @@ def _join_names(names, limit=4):
     if len(names) <= limit:
         return "、".join(names)
     return "、".join(names[:limit]) + f" 等 {len(names)} 条"
+
+
+def _gap_text(gap, limit=180):
+    """Render a string or structured coverage gap for a human reader."""
+    if not isinstance(gap, dict):
+        return _short(gap, limit)
+    platform = str(gap.get("platform") or "").strip()
+    platform = PLATFORM_NAMES.get(platform.lower(), platform)
+    kind = str(gap.get("kind") or "").strip()
+    kind_label = GAP_KIND_NAMES.get(kind, kind)
+    error_class = str(gap.get("error_class") or "").strip()
+    head = "：".join(part for part in (platform, kind_label) if part)
+    if error_class:
+        head += f"（{error_class}）"
+    detail = _short(gap.get("detail") or "", limit)
+    text = f"{head}：{detail}" if detail else head
+    return _short(text, limit)
 
 
 def compose_chat_answer(*, query, validation, acceptance, evidence_pack=None, synthesis=None,
@@ -116,7 +148,7 @@ def compose_chat_answer(*, query, validation, acceptance, evidence_pack=None, sy
 
     gaps = acceptance.get("gaps") or []
     if gaps:
-        lines.append("范围与缺口：" + "；".join(_short(g, 120) for g in gaps[:4]) + "。")
+        lines.append("范围与缺口：" + "；".join(_gap_text(g) for g in gaps[:4]) + "。")
     status = acceptance.get("status") or ""
     if status:
         lines.append(f"本次样本验收状态：**{status}**（只代表本次样本，不代表全网普遍情况）。")
