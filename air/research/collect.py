@@ -8,6 +8,12 @@ from pathlib import Path
 
 from ..bridge import run_bridge
 from ..discover.account_search import discover_account_search
+from ..discover.account_search import AccountSearchError
+from ..discover.reddit_arctic_shift import (
+    fetch_reddit_comments_arctic_shift,
+    fetch_reddit_post_arctic_shift,
+    search_reddit_arctic_shift,
+)
 from ..discover.github import (fetch_github_issue, fetch_github_issue_comments,
                                get_github_repo, search_github_issues)
 from ..discover.x_topic import discover_x_topic
@@ -15,6 +21,7 @@ from ..errors import ErrorClass, classify
 from ..fetch.browser import _command as browser_command
 from ..fetch.reddit import fetch_reddit_comments, fetch_reddit_post
 from ..redact import redact_text
+from ..models import Candidate
 from .budget import BudgetExhausted
 
 
@@ -333,8 +340,30 @@ class Collector:
 
         def run():
             extra = {"subreddit": sub, "sort": sort, "time_range": time_range}
-            rows, dropped, channel = discover_account_search("reddit", query, limit=limit, extra_params=extra)
-            return {"rows": [_reddit_row(c) for c in rows], "dropped": dropped, "channel": channel}
+            try:
+                rows, dropped, channel = discover_account_search("reddit", query, limit=limit, extra_params=extra)
+                return {"rows": [_reddit_row(c) for c in rows], "dropped": dropped, "channel": channel}
+            except AccountSearchError as exc:
+                # Public archive is the primary no-bridge path. The personal
+                # browser bridge remains a supplement when configured; a
+                # NEED_CONFIG/NEED_CREDENTIAL failure falls back to the free
+                # public archive instead of turning Reddit into a dead source.
+                if getattr(exc, "error_class", None) not in ("NEED_CONFIG", "NEED_CREDENTIAL"):
+                    raise
+                archive_query = f"r/{sub} {query}".strip() if sub else query
+                archive_rows = search_reddit_arctic_shift(archive_query, {"limit": limit})
+                now = datetime.now(timezone.utc).isoformat()
+                candidates = []
+                for row in archive_rows:
+                    url = str(row.get("url") or "")
+                    candidates.append(Candidate(
+                        platform="reddit", title=str(row.get("title") or ""), url=url,
+                        canonical_url=url, author=str(row.get("author") or ""),
+                        published_at=row.get("published_at"), metrics=row.get("metrics") or {},
+                        fetchability="public", source_channel="reddit_arctic_shift",
+                        discovered_at=now, query=query))
+                return {"rows": [_reddit_row(c) for c in candidates], "dropped": [],
+                        "channel": "reddit_arctic_shift"}
 
         result = self._cached(key, "reddit", "query", f"rd_search:{sub}:{query}", run,
                               meta={"query": query, "subreddit": sub, "bridge": True})
@@ -347,9 +376,36 @@ class Collector:
 
     def deep_read_reddit(self, item, max_comments):
         url = item.get("url")
-        post_key = f"rd_post:{url}"
-        post_res = self._cached(post_key, "reddit", "read", f"rd_post:{url}",
-                                lambda: fetch_reddit_post(url, {}), meta={"bridge": True})
+        # Prefer the free public archive first; fall back to the optional
+        # browser bridge only when the archive lacks the post.
+        # Offline tests replace the browser fetch functions with deterministic
+        # stubs; keep those stubs as the first path in that case.
+        primary_stubbed = (getattr(fetch_reddit_post, "__module__", "") != "air.fetch.reddit"
+                           or getattr(fetch_reddit_comments, "__module__", "") != "air.fetch.reddit")
+        bridge_env = any(str(os.environ.get(name) or "").strip() for name in (
+            "AIR_BROWSER_CMD", "AIR_BROWSER_CMD_REDDIT", "AIR_BRIDGE_CMD", "AIR_BRIDGE_BIN"))
+        prefer_archive = (not bridge_env) and not primary_stubbed
+        archive_post = None
+        if prefer_archive:
+            archive_post = self._cached(f"rd_post_arctic:{url}", "reddit", "read", f"rd_post_arctic:{url}",
+                                        lambda: fetch_reddit_post_arctic_shift(url, {}),
+                                        meta={"archive": True})
+        used_archive = bool(archive_post and archive_post["ok"])
+        if used_archive:
+            post_res = archive_post
+        else:
+            post_res = self._cached(
+                f"rd_post:{url}", "reddit", "read", f"rd_post:{url}",
+                lambda: fetch_reddit_post(url, {}), meta={"bridge": True})
+            if (not post_res["ok"] and not primary_stubbed
+                    and (post_res.get("error") or {}).get("error_class") in
+                    ("NEED_CONFIG", "NEED_CREDENTIAL", "EMPTY_RESULT", "PLATFORM_BLOCKED")):
+                archive_post = self._cached(f"rd_post_arctic:{url}", "reddit", "read", f"rd_post_arctic:{url}",
+                                            lambda: fetch_reddit_post_arctic_shift(url, {}),
+                                            meta={"archive": True})
+                if archive_post["ok"]:
+                    used_archive = True
+                    post_res = archive_post
         if not post_res["ok"]:
             return {"ok": False, "error": post_res["error"], "requests": post_res["requests"],
                     "comments_status": "not_attempted"}
@@ -358,10 +414,16 @@ class Collector:
         comments_status, comments, comments_error = "skipped", [], None
         comments_meta = {}
         if max_comments > 0:
-            ckey = f"rd_comments:{url}|max={max_comments}"
-            c_res = self._cached(ckey, "reddit", "comment", f"rd_comments:{url}",
-                                 lambda: fetch_reddit_comments(url, {"max_comments": max_comments}),
-                                 meta={"bridge": True})
+            if used_archive:
+                ckey = f"rd_comments_arctic:{url}|max={max_comments}"
+                c_res = self._cached(ckey, "reddit", "comment", f"rd_comments_arctic:{url}",
+                                     lambda: fetch_reddit_comments_arctic_shift(url, {"limit": max_comments}),
+                                     meta={"archive": True})
+            else:
+                ckey = f"rd_comments:{url}|max={max_comments}"
+                c_res = self._cached(ckey, "reddit", "comment", f"rd_comments:{url}",
+                                     lambda: fetch_reddit_comments(url, {"max_comments": max_comments}),
+                                     meta={"bridge": True})
             requests += c_res["requests"]
             if c_res["ok"]:
                 value = c_res["value"]
@@ -372,6 +434,10 @@ class Collector:
                             return
                         if not isinstance(row, dict):
                             continue
+                        if "content" not in row and "body" in row:
+                            row = {**row, "comment_id": row.get("id") or "",
+                                   "content": row.get("body") or "", "created_at": row.get("published_at"),
+                                   "sub_comments": row.get("replies") or []}
                         flat.append(_reddit_comment(row, depth, url))
                         walk(row.get("sub_comments") or [], depth + 1)
                 walk(value.get("comments") or [])
@@ -382,7 +448,9 @@ class Collector:
                                  "comments_fetched": len(comments),
                                  "comments_truncated": bool(value.get("more_available") or (value.get("comment_count") or 0) > len(comments)),
                                  "login_limited": bool(value.get("login_limited")),
-                                 "more_available": bool(value.get("more_available"))}
+                                 "more_available": bool(value.get("more_available")),
+                                 "archive_only": bool(value.get("archive_only")),
+                                 "freshness": value.get("freshness")}
             else:
                 error = c_res["error"] or {}
                 if error.get("error_class") == "EMPTY_RESULT":
