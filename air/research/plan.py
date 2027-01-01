@@ -92,6 +92,26 @@ ZH_GLOSSARY = {
     "编写": "writing", "生成": "generation", "审查": "review", "代码审查": "code review",
     "重构": "refactoring", "补全": "autocomplete", "幻觉": "hallucination",
     "准确率": "accuracy", "质量": "quality", "效率": "efficiency",
+    "自己部署": "self hosted deployment", "自行部署": "self hosted deployment",
+    "自建部署": "self hosted deployment", "网页内容变化": "website changes",
+    "网页变化": "website changes", "网站页面更新": "website updates",
+    "网页": "website", "页面": "page", "网站": "website", "内容": "content",
+    "变化": "changes", "更新": "updates", "监控": "monitoring", "监测": "monitoring",
+    "追踪": "tracking", "检测": "detection", "邮件提醒": "email alerts",
+    "发邮件提醒": "send email alerts", "邮件通知": "email notifications",
+    "邮件告警": "email alerts", "提醒": "alerts", "通知": "notifications",
+    "告警": "alerts", "邮件": "email", "定时": "scheduled", "周期": "periodic",
+    "商品": "product", "价格": "price", "商品价格变化": "product price changes",
+    "预测": "prediction", "手环": "wearable", "睡眠": "sleep", "数据": "data",
+    "自我进化": "self-evolving", "自我改进": "self-improving", "自我提升": "self-improving",
+    "开源项目": "open source project", "项目": "project",
+    "离线": "offline", "会议录音": "meeting recording", "会议音频": "meeting audio",
+    "文字": "transcript", "说话人": "speaker", "转写": "transcription", "区分": "diarization",
+    "扫描合同": "scanned contract", "合同": "contract", "表格": "table", "提取": "extraction",
+    "照片": "photos", "植物": "plants", "识别": "recognition",
+    "树莓派": "raspberry pi", "人脸": "face", "门禁": "access control",
+    "日程": "schedule", "追踪": "tracking", "发送": "send", "扫描": "scanned",
+    "运行": "running", "处理": "processing",
 }
 
 STOPWORDS = {
@@ -159,6 +179,12 @@ _STRIP_PATTERNS = (
     r"相关的讨论|相关讨论|的讨论|讨论|开发者|从业者|的?(?:简明)?洞察|的?(?:简明)?简报|的?(?:简明)?报告|总结|汇总|关于",
 )
 
+_PLATFORM_WITH_LOCATION_RE = re.compile(
+    r"(?:在\s*)?(?:github(?:\s*issues?)?|reddit|twitter|推特|抖音|小红书|"
+    r"hacker\s*news|hackernews|arxiv|b站|哔哩哔哩)(?:\s*上)?",
+    re.IGNORECASE,
+)
+
 
 def _has_cjk(text):
     return bool(re.search(r"[\u4e00-\u9fff]", text or ""))
@@ -168,15 +194,32 @@ def _clean_topic(query):
     text = str(query or "").strip()
     text = re.sub(r"[，,。.!?！？；;、：:\(\)（）\[\]【】\"'“”‘’]+", " ", text)
     # Platform words are routing signals, not topic content.
-    text = re.sub(r"github(?:\s*issues?)?", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"reddit", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"twitter|推特", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"(?<![A-Za-z0-9])X(?![A-Za-z0-9])", " ", text)
+    text = _PLATFORM_WITH_LOCATION_RE.sub(" ", text)
+    text = re.sub(r"(?<![A-Za-z0-9])[Xx](?![A-Za-z0-9])", " ", text)
+    # "并" before an action is a conjunction, not the "并发" (concurrency) term.
+    text = re.sub(
+        r"并(?=(?:发(?:邮件|送|提醒|通知|告警|消息|布)|通知|提醒|推送|提供|支持|实现|可|能|自动|定时))",
+        " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
     for pattern in _STRIP_PATTERNS:
         text = re.sub(pattern, " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s+", " ", text).strip()
+    for _ in range(3):
+        before = text
+        text = re.sub(r"^(?:请|麻烦|帮我|帮忙|给我|替我|我想|我要|想|要|需要)\s*", "", text)
+        text = re.sub(r"^(?:在\s*)?(?:上\s*)?(?:找|查|搜索|搜|推荐|看看|整理|调研)(?:一下|找|看看)?\s*", "", text)
+        if text == before:
+            break
+    text = re.sub(r"^(?:有没有|有哪些|哪些|什么|一款|一个|一些)\s*", "", text)
+    text = re.sub(r"^(?:从|用|对|把|将|在)\s*", "", text)
+    text = re.sub(r"^(?:能|能够|可以|可|支持|需要|要)+", "", text)
+    text = re.sub(r"\s*的?\s*(?:开源项目|开源工具|开源软件|开源方案|开源库|开源仓库|项目|工具|软件)\s*$", "", text)
     text = re.sub(r"\s+", " ", text).strip(" 的与和及、，。上中里")
     text = re.sub(r"^(?:的|和|与|及|上|中|里|on|in|about|of)\s+|\s+(?:的|和|与|及|上|中|里|on|in|about|of)$", "", text, flags=re.IGNORECASE)
     return re.sub(r"\s+", " ", text).strip()
+
+
+_ZH_FUNCTION_CHARS = set("的得地了着过把被在上下中里并和与及或从到对用将能可会要请帮我你他她它这那一个款种些成")
 
 
 def _translate_zh(topic):
@@ -206,9 +249,14 @@ def _translate_zh(topic):
                 break
         if not matched:
             start = index
+            index += 1
             while index < len(remaining) and _has_cjk(remaining[index]):
+                if any(remaining.startswith(key, index) for key in keys):
+                    break
                 index += 1
             term = remaining[start:index]
+            if all(ch in _ZH_FUNCTION_CHARS for ch in term):
+                continue
             untranslated.append(term)
             words.append(term)
     return " ".join(w for w in words if w).strip(), untranslated

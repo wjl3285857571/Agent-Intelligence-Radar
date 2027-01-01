@@ -587,6 +587,208 @@ def test_fourth_unseen_topic_uses_generic_chinese_fragment_planner(tmp_path):
     assert any(e["repo"] == "big/face-cloud" for e in result["insufficient"])
 
 
+class WebMonitorBackend:
+    """Stub for a novel Chinese request: self-hosted web change alerts.
+
+    Contains one repo satisfying all core capabilities, one that only matches
+    the monitoring/email part (cloud-only), and an unrelated deployment demo.
+    """
+
+    def __init__(self):
+        self.calls = []
+        self.repos = {
+            "selfhost/watchtower": {
+                "full_name": "selfhost/watchtower", "owner": "selfhost",
+                "description": "Self-hosted website change monitor with email alerts",
+                "stars": 7, "forks": 1, "pushed_at": "2026-12-20T00:00:00Z",
+                "topics": ["monitoring"], "owner": "selfhost", "default_branch": "main",
+                "archived": False, "license": "MIT",
+                "readme": "# watchtower\n\nSelf-hosted monitoring for website content changes. "
+                          "Watches pages and sends email notifications when content changes.",
+                "tree": ["watchtower/monitor.py", "watchtower/mailer.py", "README.md"],
+                "releases": [],
+            },
+            "cloud-only/pagewatch": {
+                "full_name": "cloud-only/pagewatch", "owner": "cloud-only",
+                "description": "Cloud hosted page change detection and email alerts",
+                "stars": 900, "forks": 10, "pushed_at": "2026-12-21T00:00:00Z",
+                "topics": ["monitoring"], "default_branch": "main",
+                "archived": False, "license": "Proprietary",
+                "readme": "# pagewatch\n\nCloud hosted page change detection. Monitors website changes "
+                          "and sends email alerts, but runs only as a cloud service.",
+                "tree": ["pagewatch/monitor.py", "README.md"],
+                "releases": [],
+            },
+            "deployonly/hello-docker": {
+                "full_name": "deployonly/hello-docker", "owner": "deployonly",
+                "description": "Minimal docker deployment example",
+                "stars": 3000, "forks": 50, "pushed_at": "2026-12-22T00:00:00Z",
+                "topics": ["docker"], "default_branch": "main",
+                "archived": False, "license": "MIT",
+                "readme": "# hello-docker\n\nA minimal docker deployment example for a static site. "
+                          "No monitoring or change detection here.",
+                "tree": ["app.py", "Dockerfile", "README.md"],
+                "releases": [],
+            },
+            "roadmap/delayed-alerts": {
+                "full_name": "roadmap/delayed-alerts", "owner": "roadmap",
+                "description": "Self-hosted website change monitor, notification alerts planned",
+                "stars": 40, "forks": 2, "pushed_at": "2026-12-19T00:00:00Z",
+                "topics": ["monitoring"], "default_branch": "main",
+                "archived": False, "license": "MIT",
+                "readme": "# delayed-alerts\n\nSelf-hosted monitoring for website changes.\n\n"
+                          "## Limitations\n\n- The starter app does not provide email alerts.\n\n"
+                          "## Future enhancements\n\n- Email notifications for confirmed changes\n",
+                "tree": ["monitor.py", "README.md"],
+                "releases": [],
+            },
+        }
+
+    def search_repos(self, query, limit=8):
+        self.calls.append(("search_repos", query))
+        if "火星" in query or "mars" in query.lower():
+            return []
+        return [self._row(name) for name in self.repos][:limit]
+
+    def repo_details(self, full_name):
+        self.calls.append(("repo_details", full_name))
+        return self._row(full_name)
+
+    def repo_readme(self, full_name, branch="main"):
+        return {"path": "README.md", "text": self.repos[full_name]["readme"],
+                "url": f"https://github.com/{full_name}/blob/{branch}/README.md"}
+
+    def repo_tree(self, full_name, branch="main"):
+        return list(self.repos[full_name]["tree"])
+
+    def repo_releases(self, full_name, limit=3):
+        return list(self.repos[full_name]["releases"])
+
+    def owner_repos(self, owner, limit=8):
+        self.calls.append(("owner_repos", owner))
+        return []
+
+    def forks(self, full_name, limit=5):
+        self.calls.append(("forks", full_name))
+        return []
+
+    def search_social(self, platform, query, limit=5):
+        self.calls.append(("search_social", platform, query))
+        raise RuntimeError("NEED_CONFIG: isolated test has no social bridge")
+
+    def _row(self, name):
+        row = dict(self.repos[name])
+        row["url"] = f"https://github.com/{name}"
+        for key in ("readme", "tree", "releases"):
+            row.pop(key, None)
+        return row
+
+
+def _run_with_background(question, backend, tmp_path, *, background=None):
+    plan = decompose(question, sources=["github"], depth="standard", background=background)
+    plan.update({"run_id": "web-monitor", "window": {"days": None, "start_utc": "1970-01-01T00:00:00Z",
+                                                     "end_utc": "2027-01-01T12:00:00Z", "open_ended": True},
+                 "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+    return plan, run_project_discovery(plan, backend, tmp_path, now=NOW)
+
+
+def test_novel_chinese_request_keeps_core_functions_and_rejects_single_capability(tmp_path):
+    question = "帮我在 GitHub 上找能自己部署、监控网页内容变化并发邮件提醒的开源项目"
+    backend = WebMonitorBackend()
+    plan, result = _run_with_background(question, backend, tmp_path)
+
+    queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
+    assert queries and all(q.strip() != "deployment open source in:name,description,readme" for q in queries)
+    assert any(("website change" in q or "网页内容变化" in q) for q in queries), queries
+    assert any(("email" in q or "邮件" in q) for q in queries), queries
+    assert any("monitor" in q or "监控" in q for q in queries), queries
+    assert not any(q.lower().startswith("deployment") for q in queries), queries
+
+    constraints = result["coverage"]["hard_constraints"]
+    assert set(constraints) == {"网页内容变化", "发邮件提醒", "自己部署", "监控"}
+    assert "GitHub" not in constraints and "找能自己" not in constraints
+    assert "GitHub" not in result["coverage"]["query_terms"]["chinese_verbs"]
+    assert result["coverage"]["query_expansion"]["mode"] == "glossary_covered"
+
+    recs = {e["repo"]: e for e in result["recommended"]}
+    assert set(recs) == {"selfhost/watchtower"}
+    good_checks = {c["constraint"]: c for c in recs["selfhost/watchtower"]["constraint_checks"]}
+    assert all(item["matched"] for item in good_checks.values())
+    assert good_checks["网页内容变化"]["matched_variant"]
+    assert good_checks["发邮件提醒"]["matched_variant"]
+    assert good_checks["自己部署"]["matched_variant"]
+    assert good_checks["监控"]["matched_variant"]
+
+    insuff = {e["repo"]: e for e in result["insufficient"]}
+    assert set(insuff) == {"cloud-only/pagewatch", "deployonly/hello-docker", "roadmap/delayed-alerts"}
+    assert insuff["cloud-only/pagewatch"]["missing_constraints"] == ["自己部署"]
+    assert set(insuff["deployonly/hello-docker"]["missing_constraints"]) == {
+        "网页内容变化", "发邮件提醒", "监控"}
+    assert insuff["roadmap/delayed-alerts"]["missing_constraints"] == ["发邮件提醒"]
+
+    # The unrelated deployment demo is not core-function related, so owner /
+    # fork expansion must not start from it.
+    assert "deployonly" not in {c[1] for c in backend.calls if c[0] == "owner_repos"}
+    assert "deployonly" not in {c[1].split("/")[0] for c in backend.calls if c[0] == "forks"}
+    skipped = result["rounds"][1]["expansion_skipped"]
+    assert any(item["repo"] == "deployonly/hello-docker" for item in skipped)
+    assert result["recall"]["expansion_skipped"] == skipped
+
+
+def test_novel_request_host_terms_enter_real_queries_but_not_hard_constraints(tmp_path):
+    question = "帮我在 GitHub 上找能自己部署、监控网页内容变化并发邮件提醒的开源项目"
+    backend = WebMonitorBackend()
+    plan, result = _run_with_background(
+        question, backend, tmp_path,
+        background="检索词：changedetection, website watcher, email alerts")
+    queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
+    assert any("changedetection" in q.lower() for q in queries), queries
+    expansion = result["coverage"]["query_expansion"]
+    assert expansion["mode"] == "host_background_terms"
+    assert "changedetection" in expansion["host_terms_used"]
+    assert not any(term in result["coverage"]["hard_constraints"]
+                   for term in expansion["host_terms_used"])
+
+
+def test_no_host_keeps_original_phrase_and_records_missing_host_expansion(tmp_path):
+    question = "帮我找能监控火星土壤变化的开源项目"
+    backend = WebMonitorBackend()
+    plan, result = _run_with_background(question, backend, tmp_path)
+    assert plan["untranslated_terms"]
+    queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
+    assert queries and any("火星土壤" in q for q in queries), queries
+    expansion = result["coverage"]["query_expansion"]
+    assert expansion["mode"] == "original_phrase_only"
+    assert expansion["untranslated_terms"] == plan["untranslated_terms"]
+    assert "宿主补词" in expansion["note"]
+
+
+def test_query_rewrites_different_domains_without_deployment_fallback(tmp_path):
+    backend = WebMonitorBackend()
+    question = "帮我找能监控商品价格变化并发邮件提醒的开源项目"
+    plan, result = _run_with_background(question, backend, tmp_path)
+    queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
+    assert any(("price" in q or "商品价格变化" in q) for q in queries), queries
+    assert any("email" in q or "邮件" in q for q in queries), queries
+    assert not any("deployment" in q.lower() and "price" not in q.lower() for q in queries)
+    assert "监控" in result["coverage"]["hard_constraints"]
+    assert "商品价格变化" in result["coverage"]["hard_constraints"]
+
+    # A different unseen domain with a host-supplied term: the host words are
+    # consumed by retrieval while the original requirements remain in force.
+    flight_backend = WebMonitorBackend()
+    flight_plan, flight_result = _run_with_background(
+        "帮我找能追踪特价机票变化并发邮件提醒的开源项目", flight_backend,
+        tmp_path / "flight",
+        background="检索词：flight fare tracker, price alert")
+    flight_queries = [c[1] for c in flight_backend.calls if c[0] == "search_repos"]
+    assert any("flight" in q.lower() and "fare" in q.lower() for q in flight_queries), flight_queries
+    assert any("email" in q or "邮件" in q for q in flight_queries), flight_queries
+    used = flight_result["coverage"]["query_expansion"]["host_terms_used"]
+    assert "flight fare tracker" in used
+    assert not any(term in flight_result["coverage"]["hard_constraints"] for term in used)
+
+
 # ---------------------------------------------------------------- history reuse
 
 class HistoryBackend:

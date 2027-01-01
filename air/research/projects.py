@@ -97,6 +97,59 @@ _ZH_TO_EN = {
     "代码审查": ["code review"],
     "测试": ["testing"],
     "调试": ["debugging"],
+    "自己部署": ["self-hosted", "self hosted"],
+    "自行部署": ["self-hosted", "self hosted"],
+    "自建部署": ["self-hosted", "self hosted"],
+    "网页内容变化": ["website change", "website content change"],
+    "网页变化": ["website change"],
+    "网站页面更新": ["website page update", "website update"],
+    "网页更新": ["website update", "page update"],
+    "商品价格变化": ["product price change", "price change"],
+    "价格变化": ["price change"],
+    "邮件提醒": ["email alerts", "email alert", "email notification"],
+    "发邮件提醒": ["email notification", "email notifications", "email alerts", "email alert"],
+    "邮件通知": ["email notifications", "email notification"],
+    "邮件告警": ["email alerts", "email alert"],
+    "监控": ["monitoring", "monitor"],
+    "监测": ["monitoring", "monitor"],
+    "追踪": ["tracking", "track"],
+    "检测": ["detection", "detect"],
+    "网页": ["website", "web page"],
+    "页面": ["page"],
+    "网站": ["website"],
+    "内容": ["content"],
+    "变化": ["changes", "change"],
+    "更新": ["updates", "update"],
+    "提醒": ["alerts", "alert"],
+    "通知": ["notifications", "notification"],
+    "告警": ["alerts", "alert"],
+    "邮件": ["email"],
+    "发送": ["send"],
+    "商品": ["product"],
+    "价格": ["price"],
+    "库存": ["inventory"],
+    "离线": ["offline", "local"],
+    "会议录音": ["meeting recording"],
+    "文字": ["text", "transcript"],
+    "说话人": ["speaker", "diarization"],
+    "转写": ["transcription", "transcribe"],
+    "区分": ["diarization", "distinguish"],
+    "扫描合同": ["scanned contract"],
+    "表格": ["table", "spreadsheet"],
+    "提取": ["extract", "extraction"],
+    "照片": ["photos", "images"],
+    "植物": ["plants"],
+    "识别": ["recognition", "identify"],
+    "树莓派": ["raspberry pi"],
+    "人脸门禁": ["face access control"],
+    "运行": ["run"],
+    "预测": ["prediction", "predict"],
+    "手环": ["wearable"],
+    "睡眠": ["sleep"],
+    "周期": ["cycle"],
+    "数据": ["data"],
+    "定时": ["scheduled"],
+    "日程": ["schedule", "calendar"],
 }
 
 _TERM_VARIANTS = {
@@ -138,12 +191,21 @@ _ALIAS_RES = (
     re.compile(r"(?:名为|叫做|叫|试试|项目|工具|框架)\s*[\"“'「]?([A-Za-z][A-Za-z0-9_.-]{2,30}|[\u4e00-\u9fff]{2,8})"),
     re.compile(r"[「“\"']([A-Z][A-Za-z0-9_.-]{2,30})[」”\"']"),
 )
+_PLATFORM_MENTION_RE = re.compile(
+    r"(?:在\s*)?(?:github(?:\s*issues?)?|reddit|twitter|推特|抖音|小红书|"
+    r"hacker\s*news|hackernews|arxiv|b站|哔哩哔哩)(?:\s*上)?",
+    re.IGNORECASE,
+)
 
 
 # ------------------------------------------------------------------ terms/queries
 
 def _cjk_runs(text):
     return re.findall(r"[\u4e00-\u9fff]+", str(text or ""))
+
+
+def _has_cjk(text):
+    return bool(re.search(r"[\u4e00-\u9fff]", str(text or "")))
 
 
 _GENERIC_EN_TERMS = {"tools", "tool", "project", "projects", "open source", "open", "source",
@@ -171,12 +233,19 @@ _ZH_SOFT_VERBS = (
     "标注", "分析", "生成", "汇总", "总结", "摘要", "搜索", "检索", "管理", "编辑", "检测",
     "分类", "匹配", "导出", "同步", "备份", "下载", "播放", "录制", "转码", "压缩", "加密",
     "解密", "处理", "整理", "读取", "解析", "校对", "审核", "审查", "比较", "对比", "监控",
-    "追踪", "发现", "部署", "安装", "运行", "调用", "创建", "构建",
+    "追踪", "发现", "部署", "安装", "运行", "调用", "创建", "构建", "搭建", "托管",
 )
 _ZH_VERB_PRIORITY = (
     "转写", "转录", "识别", "提取", "抽取", "区分", "分离", "翻译", "标注", "解析", "解析",
     "汇总", "总结", "生成", "检测", "分类", "匹配", "扫描", "转换",
 )
+_ZH_SELF_PREFIXES = ("自己", "自行", "自建")
+_GENERIC_QUERY_VERBS = {"部署", "自己部署", "自行部署", "自建部署", "自己搭建", "自行搭建",
+                        "自己托管", "安装"}
+_GENERIC_CORE_CONSTRAINTS = {"部署", "自己部署", "自行部署", "自建部署", "自己搭建", "自行搭建",
+                             "自己托管", "安装", "下载", "运行"}
+_LOW_SIGNAL_VERBS = {"处理", "使用", "运行", "调用", "读取", "整理", "发现", "创建", "构建",
+                     "管理", "编辑", "搜索", "检索", "分析", "比较", "对比"}
 # Bilingual synonyms used only to match hard constraints against candidate
 # text (README/tree/description).  Unknown phrases simply fall back to literal
 # matching, so unseen topics still work without adding entries here.
@@ -203,6 +272,54 @@ _CONSTRAINT_SYNONYMS = {
     "扫描": ("scan", "scanned", "scanner", "扫描件"),
     "表格": ("表单", "table", "tables", "spreadsheet", "excel", "表格提取", "table extraction"),
     "转写": ("转录", "transcribe", "transcription", "speech to text", "speech-to-text", "asr", "文字转录"),
+    "自己部署": ("self-hosted", "self hosted", "self-host", "self host", "deploy", "deployment",
+                 "docker", "docker compose", "本地部署"),
+    "自行部署": ("self-hosted", "self hosted", "self-host", "self host", "deploy", "deployment", "docker"),
+    "自建部署": ("self-hosted", "self hosted", "self-host", "self host", "deploy", "deployment", "docker"),
+    "部署": ("self-hosted", "self hosted", "self-host", "self host", "deploy", "deployment", "docker"),
+    "网页内容变化": ("website change", "website changes", "website content change",
+                     "website content changes", "web page change", "web page changes",
+                     "webpage change", "webpage changes", "page update", "page updates",
+                     "website update", "website updates"),
+    "网页变化": ("website change", "website changes", "web page change", "webpage change",
+                 "page update", "page updates", "website update", "website updates"),
+    "网站页面更新": ("website page update", "website update", "page update", "page change",
+                     "website change", "content change"),
+    "网页更新": ("website update", "website updates", "page update", "page updates"),
+    "商品价格变化": ("price change", "price changes", "price drop", "price drops",
+                     "product price change", "price tracking"),
+    "价格变化": ("price change", "price changes", "price drop", "price drops"),
+    "邮件提醒": ("email alert", "email alerts", "email notification", "email notifications",
+                 "email notify", "notify by email", "send email", "mail alert", "邮件通知", "邮件提醒"),
+    "发邮件提醒": ("email alert", "email alerts", "email notification", "email notifications",
+                   "send email", "send email alerts", "notify by email", "mail alert", "email"),
+    "邮件通知": ("email notification", "email notifications", "email alert", "email alerts",
+                 "notify by email", "send email"),
+    "邮件告警": ("email alert", "email alerts", "email notification", "email notifications",
+                 "notify by email"),
+    "监控": ("monitor", "monitoring", "watch", "watching", "detect changes", "track changes", "检测"),
+    "监测": ("monitor", "monitoring", "watch", "watching", "track changes"),
+    "检测": ("detect", "detection", "monitor", "monitoring"),
+    "通知": ("notification", "notifications", "notify", "alert", "alerts"),
+    "提醒": ("alert", "alerts", "notification", "notifications", "notify"),
+    "告警": ("alert", "alerts", "notification", "notifications"),
+    "发送": ("send",),
+    "邮件": ("email", "e-mail", "mail"),
+    "网页": ("website", "web page", "webpage", "web"),
+    "页面": ("page", "pages"),
+    "网站": ("website", "site"),
+    "内容": ("content",),
+    "变化": ("change", "changes", "update", "updates"),
+    "更新": ("update", "updates", "change", "changes"),
+    "定时": ("scheduled", "schedule", "cron", "periodic", "interval"),
+    "商品": ("product", "products", "item", "items"),
+    "价格": ("price", "prices", "cost"),
+    "区分": ("diarization", "diarisation", "separate", "distinguish"),
+    "提取": ("extract", "extraction"),
+    "树莓派": ("raspberry pi", "raspberry-pi"),
+    "人脸门禁": ("face access control", "face gate", "face access"),
+    "运行": ("run", "running", "runs"),
+    "日程": ("schedule", "calendar", "appointment"),
 }
 
 
@@ -214,13 +331,29 @@ def chinese_query_parts(text):
       -> pieces ["离线", "会议录音", "文字", "说话人"], verbs ["转写", "区分"]
     """
     raw_text = str(text or "")
+    raw_text = _PLATFORM_MENTION_RE.sub(" ", raw_text)
+    raw_text = re.sub(r"\s+", " ", raw_text).strip()
     # Drop the request prefix, then replace boilerplate/generic nouns and
     # connectors with a separator so topic pieces can be recovered in order.
-    raw_text = re.sub(r"^(?:帮我|请|麻烦|我想|想|求|找|查|搜索|搜|推荐)+", "", raw_text.strip())
-    raw_text = re.sub(r"^(?:能不能|能否|能|可|可以|支持|需要|要|想要)+", "", raw_text)
+    for _ in range(3):
+        before = raw_text
+        raw_text = re.sub(r"^(?:请|麻烦|帮我|帮忙|给我|替我|我想|我要|想|求|要|需要)+", "", raw_text.strip())
+        raw_text = re.sub(r"^(?:在|从|于)\s*(?:上|里|中)?\s*", "", raw_text)
+        raw_text = re.sub(r"^(?:找|查|搜索|搜|推荐|看看|调研)(?:一下|找|看看)?\s*", "", raw_text)
+        if raw_text == before:
+            break
+    raw_text = re.sub(r"^(?:有没有|有哪些|哪些|什么|一款|一个|一些)\s*", "", raw_text)
+    raw_text = re.sub(r"^(?:能不能|能否|能|可|可以|能够|支持|需要|要|想要|会)+", "", raw_text)
     cleaned = raw_text
     for phrase in sorted(_ZH_BOILERPLATE, key=len, reverse=True):
         cleaned = cleaned.replace(phrase, "|")
+    # "并" is a conjunction only before an action verb; keep words such as
+    # "并发编程" or "并发控制" intact instead of splitting them into "发编程".
+    verb_alt = "|".join(sorted((re.escape(v) for v in _ZH_SOFT_VERBS), key=len, reverse=True))
+    cleaned = re.sub(
+        r"并(?=(?:" + verb_alt + r")|发(?:邮件|送|提醒|通知|告警|消息|布)|通知|提醒|发送|推送|"
+        r"提供|支持|实现|可|能|自动|定时)",
+        "|", cleaned)
     # Separate generic action verbs first (so e.g. 上传/下载 stay whole), then
     # split on structural connectors.
     marked = ""
@@ -234,7 +367,7 @@ def chinese_query_parts(text):
             marked += cleaned[index]
             index += 1
     cleaned = marked
-    for mark in _ZH_CONNECTORS + ("上", "中"):
+    for mark in tuple(m for m in _ZH_CONNECTORS if m != "并") + ("上", "中"):
         cleaned = cleaned.replace(mark, "|")
     # Handle common result/degree complements that stay attached to a phrase.
     cleaned = re.sub(r"(?<=[\u4e00-\u9fff])成(?=[\u4e00-\u9fff])", "成|", cleaned)
@@ -259,14 +392,29 @@ def chinese_query_parts(text):
                     index += 1
             if buffer:
                 raw_pieces.append(buffer)
+    merged = []
+    index = 0
+    while index < len(raw_pieces):
+        piece = raw_pieces[index]
+        if (piece in _ZH_SELF_PREFIXES and index + 1 < len(raw_pieces)
+                and raw_pieces[index + 1] in _ZH_SOFT_VERBS):
+            merged.append(piece + raw_pieces[index + 1])
+            index += 2
+            continue
+        if piece in _ZH_SELF_PREFIXES:
+            index += 1
+            continue
+        merged.append(piece)
+        index += 1
     pieces, verbs = [], []
-    for piece in raw_pieces:
-        piece = piece.strip("的与和及把并从在")
+    for piece in merged:
+        piece = piece.strip("的与和及把从在")
         if piece.startswith("成") and len(piece) > 2:
             piece = piece[1:]
         if len(piece) < 2 or piece in _GENERIC_EN_TERMS:
             continue
-        if piece in _ZH_SOFT_VERBS:
+        if piece in _ZH_SOFT_VERBS or any(piece == prefix + verb for prefix in _ZH_SELF_PREFIXES
+                                           for verb in _ZH_SOFT_VERBS):
             if piece not in verbs:
                 verbs.append(piece)
         elif piece not in pieces:
@@ -277,7 +425,9 @@ def chinese_query_parts(text):
 def _select_zh_query_parts(pieces, verbs):
     ranked = sorted(enumerate(pieces), key=lambda pair: (-len(pair[1]), pair[0]))
     top = [piece for _, piece in ranked[:2]]
-    verb = next((v for v in _ZH_VERB_PRIORITY if v in verbs), verbs[0] if verbs else None)
+    preferred = [v for v in verbs if v not in _GENERIC_QUERY_VERBS]
+    verb = (next((v for v in _ZH_VERB_PRIORITY if v in preferred), None)
+            or (preferred[0] if preferred else (verbs[0] if verbs else None)))
     primary = top + ([verb] if verb and verb not in top else [])
     broad = top[:1] if len(top) == 2 and not verb else top
     return primary, broad
@@ -302,10 +452,67 @@ def derive_search_terms(plan):
         if zh in cjk_text:
             for en in _ZH_TO_EN[zh]:
                 add(en)
+    for hint in _host_search_hints(plan):
+        add(hint)
     for junk in ("how", "better", "write", "writing", "best", "about", "find"):
         if junk in terms and len(terms) > 1:
             terms.remove(junk)
     return terms
+
+
+_HOST_HINT_MARKER_RE = re.compile(
+    r"(?:补充)?(?:检索词|搜索词|关键词|同义词|功能表达|query\s*terms?|search\s*terms?|synonyms?)"
+    r"\s*[:：]\s*(.+)", re.IGNORECASE,
+)
+_HOST_HINT_STOP = _GENERIC_EN_TERMS | {
+    "the", "and", "for", "with", "from", "that", "this", "into", "about", "open",
+    "source", "github", "keyword", "keywords", "term", "terms", "query", "search",
+}
+
+
+def _host_search_hints(plan):
+    """Optional retrieval words supplied by the host context.
+
+    The host may pass professional names, English synonyms or mechanism phrases
+    through the existing ``--background`` field (preferably marked with
+    ``检索词：`` / ``query terms:``).  Hints only widen retrieval when the
+    question itself still has untranslated wording or the host marks them
+    explicitly.  They never become hard constraints.
+    """
+    intent = plan.get("intent") if isinstance(plan.get("intent"), dict) else {}
+    background = str(intent.get("background") or plan.get("background") or "").strip()
+    if not background:
+        return []
+    marker = _HOST_HINT_MARKER_RE.search(background)
+    unresolved = plan.get("untranslated_terms") or []
+    if not marker and not unresolved:
+        return []
+    source = marker.group(1) if marker else background
+    hints = []
+
+    def add(value):
+        value = " ".join(str(value or "").split()).strip(".,;:()[]{}\"'“”‘’").lower()
+        if (value and value not in hints and value not in _HOST_HINT_STOP
+                and not _has_cjk(value) and len(value) >= 2):
+            hints.append(value)
+
+    for match in re.finditer(r'"([^"]+)"|“([^”]+)”|「([^」]+)」', source):
+        add(match.group(1) or match.group(2) or match.group(3))
+    for segment in re.split(r"[，,；;\n]+", source):
+        segment = segment.strip()
+        if not segment or _has_cjk(segment):
+            continue
+        if " " in segment:
+            add(segment)
+        for token in re.findall(r"[A-Za-z][A-Za-z0-9+#_.-]{1,}", segment.lower()):
+            add(token)
+    # If the host described the missing concept in Chinese, use only glossary
+    # translations that actually exist; raw narrative wording is not appended.
+    for zh in sorted(_ZH_TO_EN, key=len, reverse=True):
+        if zh in source:
+            for en in _ZH_TO_EN[zh]:
+                add(en)
+    return hints[:8]
 
 
 def _term_groups(terms, *, extra_pieces=None):
@@ -337,6 +544,7 @@ def _phrase_list(terms):
 def plan_discovery_terms(plan):
     """Shared query/evaluation vocabulary for one plan (English + Chinese)."""
     terms = derive_search_terms(plan)
+    host_terms = _host_search_hints(plan)
     pieces, verbs = [], []
     for source_text in (plan.get("topic_raw") or "", plan.get("query_raw") or ""):
         p2, v2 = chinese_query_parts(source_text)
@@ -346,7 +554,129 @@ def plan_discovery_terms(plan):
         for item in v2:
             if item not in verbs:
                 verbs.append(item)
-    return {"en_terms": terms, "zh_pieces": pieces, "zh_verbs": verbs}
+    return {"en_terms": terms, "zh_pieces": pieces, "zh_verbs": verbs,
+            "host_terms": host_terms}
+
+
+def _unit_english_variants(unit, host_terms=None):
+    """Return ASCII query variants for one Chinese/English functional phrase."""
+    unit = str(unit or "").strip().lower()
+    if not unit:
+        return []
+    variants = []
+
+    def add(value):
+        value = " ".join(str(value or "").split()).lower()
+        if (value and value not in variants and not _has_cjk(value)
+                and value not in _GENERIC_EN_TERMS and value not in ("github", "open source")):
+            variants.append(value)
+
+    if not _has_cjk(unit):
+        add(unit)
+        return variants
+    if unit in _ZH_TO_EN:
+        for value in _ZH_TO_EN[unit]:
+            add(value)
+    else:
+        matched = []
+        for zh in sorted(_ZH_TO_EN, key=len, reverse=True):
+            if zh in unit:
+                for value in _ZH_TO_EN[zh]:
+                    if value not in matched:
+                        matched.append(value)
+        ascii_tokens = re.findall(r"[a-z0-9][a-z0-9+#_.-]*", unit)
+        if ascii_tokens and matched:
+            for value in matched:
+                add(" ".join(ascii_tokens + value.split()))
+        elif matched:
+            add(" ".join(matched[:3]))
+            for value in matched[:3]:
+                add(value)
+        elif host_terms:
+            for value in host_terms:
+                add(value)
+    for value in _CONSTRAINT_SYNONYMS.get(unit, ()):
+        if not _has_cjk(value):
+            add(value)
+    if not variants and host_terms:
+        for value in host_terms:
+            add(value)
+    return variants
+
+
+def _query_phrase(value):
+    value = " ".join(str(value or "").split())
+    if not value:
+        return ""
+    return f'"{value}"' if " " in value else value
+
+
+def _join_query_terms(units, *, variant_index=0):
+    terms = []
+    for index, unit in enumerate(units):
+        variants = unit
+        if not variants:
+            continue
+        value = variants[min(variant_index, len(variants) - 1)]
+        if index == 0:
+            terms.append(_query_phrase(value))
+        else:
+            for token in value.split():
+                if token not in terms:
+                    terms.append(token)
+    return " ".join(term for term in terms if term)
+
+
+def _functional_github_queries(pieces, verbs, host_terms=None):
+    """Build query strings that keep every core functional unit in play."""
+    host_terms = [str(term).strip().lower() for term in (host_terms or []) if str(term).strip()]
+    piece_variants = [(piece, _unit_english_variants(piece, host_terms)) for piece in pieces]
+    verb_variants = [(verb, _unit_english_variants(verb, host_terms)) for verb in verbs]
+    usable = [(unit, vals) for unit, vals in piece_variants + verb_variants if vals]
+    queries = []
+
+    def add(query):
+        query = " ".join(str(query or "").split())
+        if query and query not in queries and not re.fullmatch(r"[\u4e00-\u9fff\s]+", query):
+            queries.append(query)
+
+    # Chinese primary query retains the user's meaningful original wording.
+    primary_units, _broad = _select_zh_query_parts(pieces, verbs)
+    if primary_units and any(_has_cjk(unit) for unit in primary_units):
+        add(" ".join(primary_units) + " in:name,description,readme")
+
+    # Core query: selected object phrases plus the non-generic action verb.
+    by_name = dict(usable)
+    selected_names = [name for name in primary_units if name in by_name]
+    if not selected_names:
+        selected_names = [unit for unit, _ in usable[:2]]
+    core_units = [by_name[name] for name in selected_names if name in by_name]
+    if core_units:
+        add(_join_query_terms(core_units, variant_index=0) + " in:name,description,readme")
+        # One alternate wording per functional unit, avoiding a single fixed
+        # synonym list as the only chance of recall.
+        if any(len(vals) > 1 for vals in core_units):
+            alternate = _join_query_terms(core_units, variant_index=1)
+            add(alternate + " in:name,description,readme")
+    elif host_terms:
+        add(" ".join(host_terms[:4]) + " in:name,description,readme")
+
+    # Full functional query, including deployment/setup requirements and any
+    # host-provided terms actually consumed by retrieval.
+    full_tokens = []
+    for _unit, vals in usable:
+        for token in vals[0].split():
+            if token not in full_tokens:
+                full_tokens.append(token)
+    for hint in host_terms[:4]:
+        for token in hint.split():
+            if token not in full_tokens:
+                full_tokens.append(token)
+    if full_tokens:
+        first = _query_phrase(" ".join(full_tokens[:2]))
+        rest = " ".join(full_tokens[2:8])
+        add((first + (" " + rest if rest else "")).strip() + " in:name,description,readme")
+    return queries
 
 
 def build_discovery_queries(plan, *, depth="standard"):
@@ -355,27 +685,31 @@ def build_discovery_queries(plan, *, depth="standard"):
     terms = parsed["en_terms"]
     pieces = parsed["zh_pieces"]
     verbs = parsed["zh_verbs"]
+    host_terms = parsed.get("host_terms") or []
     research_type = plan.get("research_type") or "projects"
     queries = {}
     gh = []
     relaxed_queries = set()
     if research_type == "projects":
-        zh_only = [p for p in pieces if _cjk_runs(p) and p not in _GENERIC_EN_TERMS]
-        if zh_only:
-            primary, broad = _select_zh_query_parts(zh_only, verbs)
-            if primary:
-                gh.append(" ".join(primary) + " in:name,description,readme")
-            if broad and broad != primary:
-                gh.append(" ".join(broad) + " in:name,description,readme")
-                relaxed_queries.add(" ".join(broad) + " in:name,description,readme")
-        if len(terms) >= 2:
-            main = terms[0]
-            for modifier in terms[1:4]:
-                gh.append(f'"{modifier} {main}" in:name,description,readme')
-            gh.append(" ".join(terms[:3]) + " in:name,description,readme")
-        elif terms:
-            gh.append(f'"{terms[0]}" open source in:name,description,readme')
-            gh.append(f'{terms[0]} tool in:name,description,readme')
+        if verbs or host_terms:
+            gh.extend(_functional_github_queries(pieces, verbs, host_terms))
+        else:
+            zh_only = [p for p in pieces if _cjk_runs(p) and p not in _GENERIC_EN_TERMS]
+            if zh_only:
+                primary, broad = _select_zh_query_parts(zh_only, verbs)
+                if primary:
+                    gh.append(" ".join(primary) + " in:name,description,readme")
+                if broad and broad != primary:
+                    gh.append(" ".join(broad) + " in:name,description,readme")
+                    relaxed_queries.add(" ".join(broad) + " in:name,description,readme")
+            if len(terms) >= 2:
+                main = terms[0]
+                for modifier in terms[1:4]:
+                    gh.append(f'"{modifier} {main}" in:name,description,readme')
+                gh.append(" ".join(terms[:3]) + " in:name,description,readme")
+            elif terms:
+                gh.append(f'"{terms[0]}" open source in:name,description,readme')
+                gh.append(f'{terms[0]} tool in:name,description,readme')
     else:
         t = terms[0] if terms else (pieces[0] if pieces else "")
         if t:
@@ -779,12 +1113,22 @@ def _method_signals(text):
     return signals
 
 
-def constraint_variants(piece):
+def constraint_variants(piece, host_terms=None):
     variants = [piece]
     extra = list(_TERM_VARIANTS.get(piece, ())) + list(_CONSTRAINT_SYNONYMS.get(piece, ()))
     extra.extend(_ZH_TO_EN.get(piece, ()))
+    known = piece in _CONSTRAINT_SYNONYMS or piece in _ZH_TO_EN
+    if _has_cjk(piece) and not known:
+        for zh in sorted(_ZH_TO_EN, key=len, reverse=True):
+            if zh in piece:
+                extra.extend(_ZH_TO_EN[zh])
+        for zh in sorted(_CONSTRAINT_SYNONYMS, key=len, reverse=True):
+            if zh in piece:
+                extra.extend(_CONSTRAINT_SYNONYMS[zh])
     for value in list(extra):
         extra.extend(_TERM_VARIANTS.get(str(value).lower(), ()))
+    if host_terms and _has_cjk(piece) and not any(not _has_cjk(v) for v in variants + extra):
+        extra.extend(host_terms)
     for value in extra:
         if value not in variants:
             variants.append(value)
@@ -792,7 +1136,37 @@ def constraint_variants(piece):
 
 
 _NEGATION_MARKERS = ("不包含", "不支持", "不具备", "不含", "不做", "没有", "无需", "无法",
-                     "不提供", "尚未", "not ", "no ", "without ", "doesn't", "does not", "don't")
+                     "不提供", "暂不", "尚未", "未提供", "not ", "no ", "without ", "doesn't",
+                     "does not", "don't")
+_POST_NEGATION_MARKERS = ("planned", "coming soon", "not yet", "not implemented", "not supported",
+                          "future", "todo", "待开发", "计划中", "即将")
+_FUTURE_HEADING_TERMS = ("future", "roadmap", "planned", "upcoming", "todo", "coming soon",
+                         "未来", "计划", "待办")
+_HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*$")
+_SENTENCE_BREAK_RE = re.compile(r"[.!?。！？\n；;]")
+
+
+def _strip_future_sections(text):
+    """Drop README sections that describe unimplemented roadmap items.
+
+    Capability constraints should be matched against what the project says it
+    does now, not against bullets under "Future enhancements" or "Roadmap".
+    """
+    kept = []
+    skip_level = None
+    for line in str(text or "").splitlines():
+        heading = _HEADING_RE.match(line)
+        if heading:
+            level = len(heading.group(1))
+            title = heading.group(2).lower()
+            if skip_level is not None and level <= skip_level:
+                skip_level = None
+            if any(term in title for term in _FUTURE_HEADING_TERMS):
+                skip_level = level
+        if skip_level is not None:
+            continue
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def _variant_present(haystack, variant):
@@ -804,14 +1178,26 @@ def _variant_present(haystack, variant):
         pos = haystack.find(needle, start)
         if pos < 0:
             return False
-        window = haystack[max(0, pos - 10):pos]
-        if not any(marker in window for marker in _NEGATION_MARKERS):
+        # Negation applies to the clause/sentence containing the match, not a
+        # fixed 10-character window (which missed "does not provide email").
+        prefix = haystack[max(0, pos - 220):pos]
+        breaks = list(_SENTENCE_BREAK_RE.finditer(prefix))
+        if breaks:
+            prefix = prefix[breaks[-1].end():]
+        window = prefix.lower()
+        suffix = haystack[pos + len(needle):pos + len(needle) + 60]
+        suffix_break = _SENTENCE_BREAK_RE.search(suffix)
+        if suffix_break:
+            suffix = suffix[:suffix_break.start()]
+        negated = (any(marker in window for marker in _NEGATION_MARKERS)
+                   or any(marker in suffix.lower() for marker in _POST_NEGATION_MARKERS))
+        if not negated:
             return True
         start = pos + 1
 
 
 def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_ambiguous=False,
-                        method_focus=None, constraints=None, direct=False):
+                        method_focus=None, constraints=None, direct=False, host_terms=None):
     """Score one candidate from stored readme/tree/release/social evidence."""
     name = candidate.get("full_name") or ""
     desc = candidate.get("description") or ""
@@ -823,12 +1209,13 @@ def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_am
     combined_meta = f"{name} {desc} {topics}"
     haystack_all = "\n".join([name, desc, topics, readme, "\n".join(tree or []), releases_text,
                               " ".join(f"{p.get('title', '')} {p.get('text', '')}" for p in social)]).lower()
+    capability_text = _strip_future_sections(haystack_all)
     constraint_checks = []
     missing_constraints = []
     if research_type == "projects" and not direct:
         for piece in constraints or []:
-            matched = next((v for v in constraint_variants(piece)
-                            if _variant_present(haystack_all, v)), None)
+            matched = next((v for v in constraint_variants(piece, host_terms)
+                            if _variant_present(capability_text, v)), None)
             constraint_checks.append({"constraint": piece, "matched": bool(matched),
                                       "matched_variant": matched})
             if not matched:
@@ -1036,8 +1423,37 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
     terms = parsed_terms["en_terms"]
     zh_pieces = parsed_terms["zh_pieces"]
     zh_verbs = parsed_terms["zh_verbs"]
-    groups = _term_groups(terms + zh_verbs, extra_pieces=zh_pieces)
-    constraints = zh_pieces if research_type == "projects" else []
+    host_terms = parsed_terms.get("host_terms") or []
+    untranslated_terms = list(plan.get("untranslated_terms") or [])
+    groups = _term_groups(terms + zh_verbs + host_terms, extra_pieces=zh_pieces + host_terms)
+    constraints = []
+    if research_type == "projects":
+        preferred_verbs = [verb for verb in zh_verbs if verb not in _LOW_SIGNAL_VERBS]
+        selected_verbs = preferred_verbs or list(zh_verbs)
+        for item in zh_pieces + selected_verbs:
+            if item and item not in constraints and item not in _GENERIC_EN_TERMS:
+                constraints.append(item)
+    if host_terms:
+        query_expansion = {
+            "mode": "host_background_terms",
+            "host_terms_used": list(host_terms),
+            "untranslated_terms": untranslated_terms,
+            "note": "宿主经 --background 提供检索词，已进入查询与候选评估；不作为硬条件。",
+        }
+    elif untranslated_terms:
+        query_expansion = {
+            "mode": "original_phrase_only",
+            "host_terms_used": [],
+            "untranslated_terms": untranslated_terms,
+            "note": "没有宿主补词；保留原中文短语检索，未翻译部分可能降低英文 README 召回。",
+        }
+    else:
+        query_expansion = {
+            "mode": "glossary_covered",
+            "host_terms_used": [],
+            "untranslated_terms": [],
+            "note": "问题词已由通用词表覆盖，查询直接保留目标动作与对象。",
+        }
     direct_repo = (plan.get("intent") or {}).get("direct_repo")
     queries_by_platform = {} if direct_repo else build_discovery_queries(plan, depth=depth)
     platforms = target_platforms(plan)
@@ -1351,7 +1767,8 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
             return 0.0
         hay = "\n".join([cand["full_name"], cand.get("description", ""), cand.get("readme", ""),
                           "\n".join(cand.get("tree") or [])]).lower()
-        covered = sum(1 for pc in constraints if any(str(v).lower() in hay for v in constraint_variants(pc)))
+        covered = sum(1 for pc in constraints
+                      if any(str(v).lower() in hay for v in constraint_variants(pc, host_terms)))
         ratio = (covered / len(constraints)) if constraints else 1.0
         return len(meta_hits) + ratio
 
@@ -1403,11 +1820,37 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         if prelim_hits or cand.get("social_posts"):
             seeds.append(cand)
     seeds.sort(key=lambda c: (-(len(_match_terms(f"{c['full_name']} {c.get('description', '')} {c.get('readme', '')[:4000]}", groups)) + len(c.get("social_posts") or [])), c["repo_key"]))
-    expansion_cfg = min(len(seeds), max(1, cfg["expand_seeds"] * max(1, cfg["read_depth"])))
+    core_constraints = [piece for piece in constraints if piece not in _GENERIC_CORE_CONSTRAINTS] or constraints
+    min_core_hits = max(1, (len(core_constraints) + 1) // 2) if core_constraints else 0
+    eligible_seeds = []
+    expansion_skipped = []
+    for seed in seeds:
+        if not core_constraints:
+            eligible_seeds.append(seed)
+            continue
+        seed_hay = "\n".join([
+            seed["full_name"], seed.get("description") or "", " ".join(seed.get("topics") or []),
+            seed.get("readme") or "", "\n".join(seed.get("tree") or []),
+            seed.get("releases_text") or "",
+        ]).lower()
+        seed_hay = _strip_future_sections(seed_hay)
+        core_hits = []
+        for piece in core_constraints:
+            matched = next((v for v in constraint_variants(piece, host_terms)
+                            if _variant_present(seed_hay, v)), None)
+            if matched:
+                core_hits.append({"constraint": piece, "matched_variant": matched})
+        if len(core_hits) < min_core_hits:
+            expansion_skipped.append({"repo": seed["full_name"], "reason": "seed_not_core_function_related",
+                                      "core_matches": len(core_hits), "required_core_matches": min_core_hits})
+            continue
+        seed["_expansion_core_matches"] = core_hits
+        eligible_seeds.append(seed)
+    expansion_cfg = min(len(eligible_seeds), max(1, cfg["expand_seeds"] * max(1, cfg["read_depth"])))
     accepted_forks = []
     skipped_forks = []
     seen_owner = set()
-    expansion_slice = [] if direct_repo else seeds[:expansion_cfg]
+    expansion_slice = [] if direct_repo else eligible_seeds[:expansion_cfg]
     for seed in expansion_slice:
         if budget.exhausted():
             break
@@ -1502,7 +1945,7 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         evaluation = _evaluate_candidate(cand, groups, research_type, now_iso=now_iso,
                                          aliases_ambiguous=bool(cand.get("alias_ambiguous")),
                                          constraints=([] if direct_repo else constraints),
-                                         direct=bool(direct_repo))
+                                         direct=bool(direct_repo), host_terms=host_terms)
         evaluation["repo_key"] = key
         evaluation["discovered_via"] = cand["discovered_via"]
         evaluation["readme_url"] = cand.get("readme_url") or cand["url"]
@@ -1609,7 +2052,7 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
     round2_rows = round2_attempts + [
         {"round": 2, "platform": "github", "query": f"expand:{seed['full_name']}",
          "purpose": "relationship_expansion", "status": "ok", "results": 0, "new_repos": [], "new_independent_projects": 0}
-        for seed in seeds[:expansion_cfg]
+        for seed in eligible_seeds[:expansion_cfg]
     ]
     round2 = round_record(2, round2_rows, new_repos_round2, extra={
         "owner_nodes_expanded": sorted(seen_owner),
@@ -1619,6 +2062,7 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         "identical_forks_skipped": skipped_forks,
         "cycles_or_duplicates_stopped": cycle_stops + repost_count,
         "pruned_branches": pruned,
+        "expansion_skipped": expansion_skipped,
     })
     # Track substantive differences among recommended candidates (mechanism comparison input).
     method_signatures = {}
@@ -1658,6 +2102,8 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         "pruned_branches": len(pruned),
         "alias_leads": alias_notes,
         "hard_constraints": constraints,
+        "query_expansion": query_expansion,
+        "expansion_skipped": expansion_skipped,
         "missing_constraint_rejections": [{"repo": e["repo"], "stars": e.get("stars"),
                                             "missing": e.get("missing_constraints")}
                                            for e in insufficient if e.get("missing_constraints")],
@@ -1682,7 +2128,9 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
                     "note": ("重新全面调研：旧候选不圈定本次范围" if history_mode == "fresh_full"
                              else "本次为独立新调研，不使用旧候选")},
         "direct_repo": direct_repo,
-        "query_terms": {"english": terms, "chinese_pieces": zh_pieces, "chinese_verbs": zh_verbs},
+        "query_terms": {"english": terms, "chinese_pieces": zh_pieces, "chinese_verbs": zh_verbs,
+                        "host_terms": host_terms, "untranslated_terms": untranslated_terms},
+        "query_expansion": query_expansion,
         "hard_constraints": constraints,
         "relaxed_queries_executed": relaxed_executed,
         "target_platforms": platforms,
@@ -2213,7 +2661,10 @@ def write_discovery_outputs(plan, run_dir, result):
                         "score": e.get("score"), "stars": e.get("stars"),
                         "evidence_quotes": e.get("evidence_quotes") or [],
                         "implementation_paths": e.get("implementation_paths") or [],
-                        "social_evidence_ids": e.get("social_evidence_ids") or []}
+                        "social_evidence_ids": e.get("social_evidence_ids") or [],
+                        "discovered_via": e.get("discovered_via") or [],
+                        "constraint_checks": e.get("constraint_checks") or [],
+                        "missing_constraints": e.get("missing_constraints") or []}
                        for e in result["evaluations"]],
         "coverage_summary": {"status": result["coverage"]["completion"]["status"],
                              "gaps": result["coverage"]["gaps"],
@@ -2364,7 +2815,7 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
                            ("status", "reason", "score", "relevance", "implementation_strength",
                             "maintenance", "completeness", "stars", "stars_aux", "pushed_at", "archived",
                             "discovered_via", "implementation_paths", "code_file_count", "readme_chars",
-                            "mechanism_signature")},
+                            "mechanism_signature", "constraint_checks", "missing_constraints")},
         }
         if entry["authored_example"]:
             entry["authored_example_note"] = "自拟示例：非来源引用，未做对比实验，不声称提升幅度"
@@ -2586,6 +3037,27 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
             lines.append(f"- 评估明细：相关性 {ev.get('relevance')}；实现/内容强度 {ev.get('implementation_strength')}；"
                          f"维护 {ev.get('maintenance')}；完整性 {ev.get('completeness')}；星标辅助 {ev.get('stars_aux')}；"
                          f"星标 {ev.get('stars')}；最近推送 {ev.get('pushed_at')}；状态 {ev.get('status')}")
+            via_bits = []
+            for via in ev.get("discovered_via") or []:
+                bit = str(via.get("type") or "unknown")
+                if via.get("platform"):
+                    bit += f"/{via.get('platform')}"
+                if via.get("query"):
+                    bit += f"：{via.get('query')}"
+                elif via.get("parent"):
+                    bit += f"：{via.get('parent')}"
+                via_bits.append(bit)
+            if via_bits:
+                lines.append("- 命中路径：" + "；".join(_esc(bit) for bit in via_bits))
+            checks = ev.get("constraint_checks") or []
+            if checks:
+                check_bits = []
+                for check in checks:
+                    if check.get("matched"):
+                        check_bits.append(f"{_esc(check.get('constraint'))}✓（{_esc(check.get('matched_variant'))}）")
+                    else:
+                        check_bits.append(f"{_esc(check.get('constraint'))}✗（缺失）")
+                lines.append("- 条件依据：" + "；".join(check_bits))
         lines.append("- 依据（逐字可定位）：")
         for item in rec.get("evidence") or []:
             link = _safe_url(item.get("url"))
@@ -2617,6 +3089,17 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
     lines.append("")
     recall = validation.get("recall") or {}
     lines.append(f"- 候选池 {recall.get('candidate_pool', 0)} 个；发现路径计数：{json.dumps(recall.get('discovery_paths') or {}, ensure_ascii=False)}。")
+    expansion = coverage.get("query_expansion") or recall.get("query_expansion") or {}
+    if expansion.get("note"):
+        lines.append(f"- 检索词补全：{_esc(expansion.get('note'))}")
+        if expansion.get("host_terms_used"):
+            lines.append("- 已消费宿主检索词：" + "、".join(_esc(v) for v in expansion["host_terms_used"]))
+        if expansion.get("untranslated_terms"):
+            lines.append("- 保留的未翻译原词：" + "、".join(_esc(v) for v in expansion["untranslated_terms"]))
+    if recall.get("expansion_skipped"):
+        lines.append("- 未扩查的种子：" + "；".join(
+            _esc(f"{x.get('repo')}（{x.get('reason')}，核心条件 {x.get('core_matches')}/{x.get('required_core_matches')}）")
+            for x in recall["expansion_skipped"]))
     lines.append(f"- 社媒帖子解析 {recall.get('social_posts_parsed', 0)} 条；重复转载去重 {recall.get('social_reposts_deduplicated', 0)} 条；循环/重复节点停止 {recall.get('cycles_stopped', 0)} 次；剪枝偏题分支 {recall.get('pruned_branches', 0)} 个。")
     if recall.get("recommended_low_star") or recall.get("recommended_by_social"):
         lines.append(f"- 低星（≤10）推荐：{', '.join(recall.get('recommended_low_star') or []) or '无'}；经社媒线索推荐：{', '.join(recall.get('recommended_by_social') or []) or '无'}。")
