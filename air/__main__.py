@@ -195,7 +195,9 @@ def build_parser():
     research_parser.add_argument("--json", action="store_true", help="stdout 输出可直接解析的 JSON；进度走 stderr")
     research_parser.add_argument("--resume", metavar="RUN_DIR", help="从已有运行目录续跑或校验并成稿")
     research_parser.add_argument("--synthesis", metavar="FILE", help="宿主完成语义归类后的 synthesis.json")
-    research_parser.add_argument("--validate", metavar="RUN_DIR", help="校验已有 synthesis.json 并重新渲染简报")
+    research_parser.add_argument("--claim-review", metavar="FILE",
+                                 help="独立复核者按 claim_review_request.json 写出的 claim_review.json；只有 direct_support 计票")
+    research_parser.add_argument("--validate", metavar="RUN_DIR", help="校验已有 synthesis.json / claim_review.json 并重新渲染简报")
     research_parser.add_argument("--max-requests", type=int, default=None, help="覆盖本轮受控请求上限（只能收紧）")
     research_parser.add_argument("--deadline-s", type=float, default=None, help="覆盖本轮超时上限（秒，只能收紧）")
     return parser
@@ -357,6 +359,7 @@ def main():
             report = run_research(args.query, sources=sources, days=args.days, depth=args.depth,
                                   output_dir=args.output_dir, run_id=args.run_id,
                                   resume=args.resume, synthesis_path=args.synthesis,
+                                  claim_review_path=args.claim_review,
                                   validate=args.validate, limits=overrides or None)
             if args.json:
                 print(redact_text(json.dumps(report, ensure_ascii=False, indent=2)))

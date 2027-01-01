@@ -1,4 +1,13 @@
-"""Synthesis validation, recomputable ranking and the Chinese brief renderer."""
+"""Claim-level validation, recomputable ranking and the Chinese brief renderer.
+
+Two different things are kept apart on purpose:
+
+* the program verifies evidence identity, deep-read/window status, verbatim
+  quote location, review binding hashes, duplicate votes and counting;
+* a reviewer (host model or human) decides whether a quote directly supports a
+  claim, is a counterexample, is only background or is insufficient.  The
+  program never claims to have proved that semantic judgment.
+"""
 
 import html
 import re
@@ -6,53 +15,83 @@ from datetime import datetime, timezone
 from urllib.parse import quote, urlsplit
 
 from ..redact import redact_text
-from .analysis import locate_quote, normalize_quote_text
+from .analysis import normalize_quote_text
+from .review import (CONCLUSION_STRENGTHS, IMPACT_STRENGTHS, VERDICTS, build_review_request,
+                     claim_candidates, claim_hash, claim_id_for, context_hash,
+                     locate_with_context, match_claim_assessment, match_review_record,
+                     quote_hash, source_hash, validate_review_record)
 
 
 def _now_iso():
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def _searchable_text(item):
-    parts = [str(item.get("body") or "")]
-    for comment in item.get("comments") or []:
-        parts.append(str(comment.get("content") or ""))
-    return "\n".join(p for p in parts if p)
+def _validate_unclustered(raw, by_id):
+    result = []
+    for entry in raw or []:
+        if not isinstance(entry, dict):
+            continue
+        eid = str(entry.get("evidence_id") or "").strip()
+        item = by_id.get(eid)
+        quote_text = str(entry.get("quote") or "")
+        if item is None or not item.get("deep_read") or not item.get("in_window"):
+            result.append({"evidence_id": eid, "status": "rejected", "reason": "unknown_or_unread_evidence",
+                           "reason_note": str(entry.get("reason") or "")})
+            continue
+        ok, _location, _offset, _context, reason = locate_with_context(item, quote_text)
+        result.append({"evidence_id": eid, "quote": normalize_quote_text(quote_text),
+                       "url": item.get("url"), "platform": item.get("platform"),
+                       "status": "valid" if ok else "rejected",
+                       "reason": reason if not ok else "unclustered",
+                       "reason_note": str(entry.get("reason") or "")})
+    return result
 
 
-def _new_reply_text(item):
-    cited = {c.get("comment_id") for c in item.get("cited_comments") or []}
-    parts = []
-    for comment in item.get("comments") or []:
-        if comment.get("comment_id") in cited:
-            parts.append(str(comment.get("content") or ""))
-    return "\n".join(p for p in parts if p)
+def _pending_validation(synthesis, evidence_pack, review_request, unclustered):
+    pending_claims = []
+    for index, raw in enumerate(synthesis.get("pain_points") or []):
+        if not isinstance(raw, dict):
+            continue
+        candidates = claim_candidates(raw)
+        pending_claims.append({
+            "claim_id": claim_id_for(raw, index), "name": str(raw.get("name") or "").strip(),
+            "summary": str(raw.get("summary") or "").strip(),
+            "blocked_at": str(raw.get("blocked_at") or "").strip(),
+            "impact": str(raw.get("impact") or "").strip(),
+            "limitations": str(raw.get("limitations") or "").strip(),
+            "candidate_count": len(candidates),
+            "candidates": [{"evidence_id": c["evidence_id"], "quote": c["quote"]} for c in candidates],
+            "tier": "pending_review",
+        })
+    verification = {
+        "checked_at": _now_iso(), "window": evidence_pack.get("window"), "rows": [],
+        "rejected_pain_points": [], "pending_review": True, "review_issues": [
+            {"type": "claim_review_missing",
+             "detail": "缺少主张级复核记录 claim_review.json；候选不计票，状态为待复核"}],
+        "citation_issues": [], "orphan_reviews": [],
+        "semantic_judgment_source": None,
+        "ranking_recomputed_by_program": False,
+        "quote_rule": "短引去空白归一后必须是对应证据原文（正文/已读评论；旧帖新回复必须落在窗内实质回复中）的连续子串",
+        "review_binding_rule": "复核记录必须绑定确切主张（claim_hash）、证据 ID、引文（quote_hash）、来源内容（source_hash）与引用上下文（context_hash + location）；仅 direct_support 计票",
+    }
+    return {
+        "schema": "air.research.validation.v2", "ranking": [], "single_clues": [],
+        "inferred_claims": [], "insufficient_claims": [], "pending_claims": pending_claims,
+        "rejected_pain_points": [], "unclustered": unclustered, "all_claims": pending_claims,
+        "pending_review": True, "review_issues": verification["review_issues"],
+        "citation_issues": [], "orphan_reviews": [], "review_request": review_request,
+        "verification": verification,
+    }
 
 
-def _validate_quote(item, quote):
-    if not str(quote or "").strip():
-        return False, -1, "empty_quote"
-    if item.get("basis") == "new_reply":
-        offset = locate_quote(quote, _new_reply_text(item))
-        if offset >= 0:
-            return True, offset, "ok_in_window_reply"
-        # Locate in full text only to explain why it was rejected.
-        full = locate_quote(quote, _searchable_text(item))
-        return False, -1, ("quote_not_in_in_window_reply" if full >= 0 else "quote_not_found_in_source")
-    offset = locate_quote(quote, _searchable_text(item))
-    if offset >= 0:
-        return True, offset, "ok"
-    return False, -1, "quote_not_found_in_source"
+def validate_synthesis(synthesis, evidence_pack, claim_review=None):
+    """Validate citations and claim-level review bindings, then recompute ranking.
 
-
-def validate_synthesis(synthesis, evidence_pack):
-    """Check every citation and recompute the ranking from verified evidence only."""
+    Without ``claim_review`` the old synthesis format stays readable, but no
+    vote is counted: the result is explicitly ``pending_review``.
+    """
     items = evidence_pack.get("items") or []
     by_id = {item["evidence_id"]: item for item in items}
-    group_platforms = {}
-    for item in items:
-        group = item.get("discussion_group") or item.get("thread_id")
-        group_platforms.setdefault(group, set()).add(item.get("platform"))
     if not isinstance(synthesis, dict):
         raise ValueError("synthesis must be a JSON object")
     raw_points = synthesis.get("pain_points")
@@ -60,115 +99,184 @@ def validate_synthesis(synthesis, evidence_pack):
         raw_points = []
     if not isinstance(raw_points, list):
         raise ValueError("synthesis.pain_points must be a list")
+    review_request = build_review_request(synthesis, evidence_pack)
+    unclustered = _validate_unclustered(synthesis.get("unclustered"), by_id)
+    if claim_review is None:
+        return _pending_validation(synthesis, evidence_pack, review_request, unclustered)
+    if not isinstance(claim_review, dict):
+        raise ValueError("claim_review must be a JSON object")
+    reviews = claim_review.get("reviews") if isinstance(claim_review.get("reviews"), list) else []
+    assessments = claim_review.get("claim_assessments") if isinstance(claim_review.get("claim_assessments"), list) else []
 
-    ranking = []
-    single_clues = []
-    rejected_points = []
+    buckets = {key: [] for key in ("ranked", "single_clue", "inferred", "insufficient", "pending_review")}
+    all_claims = []
+    rejected_pain_points = []
     verification_rows = []
-    for raw in raw_points:
+    review_issues = []
+    citation_issues = []
+    orphan_reviews = []
+    matched_review_ids = set()
+    for index, raw in enumerate(raw_points):
         if not isinstance(raw, dict):
-            rejected_points.append({"name": "", "reason": "pain_point_not_object"})
+            rejected_pain_points.append({"claim_id": f"c{index + 1}", "name": "", "reason": "pain_point_not_object"})
             continue
         name = str(raw.get("name") or "").strip()
+        cid = claim_id_for(raw, index)
         if not name:
-            rejected_points.append({"name": "", "reason": "missing_name"})
+            rejected_pain_points.append({"claim_id": cid, "name": "", "reason": "missing_name"})
             continue
-        valid, rejected = [], []
+        ch = claim_hash(raw)
+        assessment, assessment_issue = match_claim_assessment(assessments, claim_id=cid, claim_hash_value=ch)
+        if assessment_issue:
+            review_issues.append({"type": assessment_issue, "claim_id": cid, "claim": name})
+        candidates = claim_candidates(raw)
+        direct_entries, counter_entries, background_entries, insufficient_entries = [], [], [], []
+        rejected_evidence, duplicate_removed = [], []
         seen_groups = set()
-        duplicate_votes = 0
-        raw_evidence = raw.get("evidence") if isinstance(raw.get("evidence"), list) else []
-        for entry in raw_evidence:
-            if not isinstance(entry, dict):
-                rejected.append({"entry": entry, "reason": "entry_not_object"})
-                continue
-            eid = str(entry.get("evidence_id") or "").strip()
-            quote_text = str(entry.get("quote") or "")
+        claim_pending = bool(assessment_issue)
+        for candidate in candidates:
+            eid = candidate["evidence_id"]
+            quote_text = candidate["quote"]
             if not eid:
-                rejected.append({"evidence_id": "", "reason": "empty_evidence_id"})
+                rejected_evidence.append({"evidence_id": "", "reason": "empty_evidence_id"})
+                claim_pending = True
                 continue
             item = by_id.get(eid)
             if item is None:
-                rejected.append({"evidence_id": eid, "reason": "unknown_evidence_id"})
+                rejected_evidence.append({"evidence_id": eid, "reason": "unknown_evidence_id"})
+                citation_issues.append({"claim_id": cid, "evidence_id": eid, "reason": "unknown_evidence_id"})
+                claim_pending = True
                 continue
             if not item.get("deep_read"):
-                rejected.append({"evidence_id": eid, "reason": "not_deep_read"})
+                rejected_evidence.append({"evidence_id": eid, "reason": "not_deep_read"})
+                citation_issues.append({"claim_id": cid, "evidence_id": eid, "reason": "not_deep_read"})
+                claim_pending = True
                 continue
             if not item.get("in_window"):
-                rejected.append({"evidence_id": eid, "reason": "not_in_window"})
+                rejected_evidence.append({"evidence_id": eid, "reason": "not_in_window"})
+                citation_issues.append({"claim_id": cid, "evidence_id": eid, "reason": "not_in_window"})
+                claim_pending = True
                 continue
-            ok, offset, reason = _validate_quote(item, quote_text)
+            ok, location, offset, context, reason = locate_with_context(item, quote_text)
             if not ok:
-                rejected.append({"evidence_id": eid, "reason": reason})
+                rejected_evidence.append({"evidence_id": eid, "reason": reason})
+                citation_issues.append({"claim_id": cid, "evidence_id": eid, "reason": reason})
+                claim_pending = True
                 continue
-            group = item.get("discussion_group") or item.get("thread_id")
-            if group in seen_groups:
-                duplicate_votes += 1
-                rejected.append({"evidence_id": eid, "reason": "duplicate_vote_same_thread"})
+            qh, sh, ctxh = quote_hash(quote_text), source_hash(item), context_hash(context)
+            record, issue = match_review_record(
+                reviews, claim_id=cid, claim_hash_value=ch, evidence_id=eid,
+                quote_hash_value=qh, source_hash_value=sh, context_hash_value=ctxh, location=location)
+            if record is None:
+                rejected_evidence.append({"evidence_id": eid, "reason": issue})
+                review_issues.append({"type": issue, "claim_id": cid, "evidence_id": eid, "claim": name})
+                claim_pending = True
                 continue
-            seen_groups.add(group)
-            valid.append({
-                "evidence_id": eid,
-                "quote": normalize_quote_text(quote_text),
-                "quote_offset": offset,
-                "platform": item.get("platform"),
-                "thread_id": item.get("thread_id"),
-                "discussion_group": group,
-                "url": item.get("url"),
-                "title": item.get("title"),
-                "created_at": item.get("created_at"),
-                "basis": item.get("basis"),
-                "cited_comments": item.get("cited_comments") or [],
-                "note": str(entry.get("note") or ""),
-            })
-        if not valid:
-            rejected_points.append({"name": name, "reason": "no_valid_evidence", "rejected": rejected})
-            verification_rows.append({"name": name, "status": "rejected", "valid": 0,
-                                      "rejected": rejected})
-            continue
-        platforms = sorted({p for g in seen_groups for p in group_platforms.get(g, set()) if p})
-        evidence_platforms = sorted({e["platform"] for e in valid if e.get("platform")})
+            record_issue = validate_review_record(record)
+            if record_issue:
+                rejected_evidence.append({"evidence_id": eid, "reason": record_issue})
+                review_issues.append({"type": record_issue, "claim_id": cid, "evidence_id": eid, "claim": name})
+                claim_pending = True
+                continue
+            matched_review_ids.add((cid, eid, qh, sh, ctxh, location))
+            entry = {
+                "evidence_id": eid, "quote": normalize_quote_text(quote_text), "quote_offset": offset,
+                "location": location, "context": context,
+                "platform": item.get("platform"), "thread_id": item.get("thread_id"),
+                "discussion_group": item.get("discussion_group") or item.get("thread_id"),
+                "url": item.get("url"), "title": item.get("title"), "created_at": item.get("created_at"),
+                "basis": item.get("basis"), "cited_comments": item.get("cited_comments") or [],
+                "verdict": record.get("verdict"),
+                "what_it_proves": str(record.get("what_it_proves") or "").strip(),
+                "what_it_cannot_prove": str(record.get("what_it_cannot_prove") or "").strip(),
+                "rationale": str(record.get("rationale") or "").strip(),
+                "reviewer": claim_review.get("reviewer"), "reviewed_at": claim_review.get("reviewed_at"),
+            }
+            verdict = entry["verdict"]
+            if verdict == "direct_support":
+                group = entry["discussion_group"]
+                if group in seen_groups:
+                    duplicate_removed.append(entry)
+                    rejected_evidence.append({"evidence_id": eid, "reason": "duplicate_vote_same_thread"})
+                else:
+                    seen_groups.add(group)
+                    direct_entries.append(entry)
+            elif verdict == "counterexample":
+                counter_entries.append(entry)
+            elif verdict == "background_only":
+                background_entries.append(entry)
+            elif verdict == "insufficient_evidence":
+                insufficient_entries.append(entry)
+
+        evidence_platforms = sorted({e["platform"] for e in direct_entries if e.get("platform")})
+        per_platform = {}
+        for e in direct_entries:
+            platform = e.get("platform") or "unknown"
+            per_platform[platform] = per_platform.get(platform, 0) + 1
         count = len(seen_groups)
-        multi_source_ok = len(evidence_platforms) >= 2
-        single_source = len(platforms) < 2
+        multi_source = len(evidence_platforms) >= 2
+        single_source = len(evidence_platforms) < 2
+        conclusion_strength = assessment.get("conclusion") if assessment else None
+        impact_strength = assessment.get("impact") if assessment else None
         entry = {
-            "name": name,
+            "claim_id": cid, "name": name,
             "summary": str(raw.get("summary") or "").strip(),
             "blocked_at": str(raw.get("blocked_at") or "").strip(),
             "impact": str(raw.get("impact") or "").strip(),
-            "independent_discussions": count,
-            "platforms": platforms,
-            "evidence_platforms": evidence_platforms,
-            "platform_count": len(platforms),
-            "multi_source": multi_source_ok,
-            "single_source": single_source,
-            "evidence": valid,
-            "evidence_count": len(valid),
-            "rejected_evidence": rejected,
-            "duplicate_votes_removed": duplicate_votes,
-            "counterexamples": _validate_counterexamples(raw.get("counterexamples"), by_id),
             "limitations": str(raw.get("limitations") or "").strip(),
-            "uncertain": bool(raw.get("uncertain", False)),
-            "per_platform": _per_platform_counts(valid, seen_groups, group_platforms),
+            "independent_discussions": count, "platforms": evidence_platforms,
+            "evidence_platforms": evidence_platforms, "platform_count": len(evidence_platforms),
+            "multi_source": multi_source, "single_source": single_source,
+            "evidence": direct_entries, "evidence_count": len(direct_entries),
+            "counterexamples": counter_entries, "background": background_entries,
+            "insufficient": insufficient_entries, "duplicate_votes": duplicate_removed,
+            "rejected_evidence": rejected_evidence, "duplicate_votes_removed": len(duplicate_removed),
+            "per_platform": per_platform, "conclusion_strength": conclusion_strength,
+            "conclusion_basis": str(assessment.get("conclusion_basis") or "").strip() if assessment else "",
+            "impact_strength": impact_strength,
+            "impact_basis": str(assessment.get("impact_basis") or "").strip() if assessment else "",
+            "pending": claim_pending,
             "host_reported": {k: raw.get(k) for k in ("independent_discussions", "count", "platforms")
                               if k in raw},
         }
-        # Qualification for the main ranking: at least two independent threads
-        # or verified evidence from two different platforms.  A lone post or a
-        # single-platform clue is kept separately and clearly labelled.
-        if count >= 2 or multi_source_ok:
-            entry["tier"] = "ranked"
-            ranking.append(entry)
+        if claim_pending:
+            tier = "pending_review"
+        elif conclusion_strength == "inferred":
+            tier = "inferred"
+        elif conclusion_strength == "insufficient":
+            tier = "insufficient"
+        elif count >= 2:
+            tier = "ranked"
+        elif count == 1:
+            tier = "single_clue"
         else:
-            entry["tier"] = "single_clue"
-            entry["clue_reason"] = "仅 1 个独立讨论串且只有单一平台证据"
-            single_clues.append(entry)
-        verification_rows.append({"name": name, "status": "valid", "independent_discussions": count,
-                                  "platforms": platforms, "evidence_platforms": evidence_platforms,
-                                  "valid": len(valid), "rejected": rejected,
-                                  "duplicate_votes_removed": duplicate_votes,
-                                  "multi_source_ok": multi_source_ok})
+            tier = "insufficient"
+        entry["tier"] = tier
+        buckets[tier].append(entry)
+        all_claims.append(entry)
+        verification_rows.append({
+            "claim_id": cid, "name": name, "status": tier,
+            "independent_discussions": count, "platforms": evidence_platforms,
+            "evidence_platforms": evidence_platforms, "valid": len(direct_entries),
+            "rejected": rejected_evidence, "duplicate_votes_removed": len(duplicate_removed),
+            "multi_source_ok": multi_source, "single_source": single_source,
+            "conclusion_strength": conclusion_strength, "impact_strength": impact_strength,
+            "pending": claim_pending, "counterexamples": len(counter_entries),
+            "background": len(background_entries), "insufficient": len(insufficient_entries),
+        })
 
-    # Ranking: independent discussions desc, platform coverage desc, ties tied.
+    # Orphan review records: reviews not matched to any current candidate.
+    for record in reviews:
+        if not isinstance(record, dict):
+            continue
+        key = (str(record.get("claim_id") or ""), str(record.get("evidence_id") or ""),
+               str(record.get("quote_hash") or ""), str(record.get("source_hash") or ""),
+               str(record.get("context_hash") or ""), str(record.get("location") or ""))
+        if key not in matched_review_ids:
+            orphan_reviews.append({"claim_id": key[0], "evidence_id": key[1], "location": key[5],
+                                   "reason": "review_record_not_matched_to_current_candidate"})
+
+    ranking = buckets["ranked"]
     ranking.sort(key=lambda p: (-p["independent_discussions"], -p["platform_count"], p["name"]))
     previous_key, previous_rank = None, 0
     for index, point in enumerate(ranking, start=1):
@@ -179,62 +287,35 @@ def validate_synthesis(synthesis, evidence_pack):
             point["rank"] = index
             previous_key, previous_rank = key, index
 
-    unclustered = []
-    for entry in synthesis.get("unclustered") or []:
-        if not isinstance(entry, dict):
-            continue
-        eid = str(entry.get("evidence_id") or "").strip()
-        item = by_id.get(eid)
-        quote_text = str(entry.get("quote") or "")
-        if item is None or not item.get("deep_read") or not item.get("in_window"):
-            unclustered.append({"evidence_id": eid, "status": "rejected", "reason": "unknown_or_unread_evidence",
-                                "reason_note": str(entry.get("reason") or "")})
-            continue
-        ok, _offset, reason = _validate_quote(item, quote_text)
-        unclustered.append({"evidence_id": eid, "quote": normalize_quote_text(quote_text),
-                            "url": item.get("url"), "platform": item.get("platform"),
-                            "status": "valid" if ok else "rejected",
-                            "reason": reason if not ok else "unclustered",
-                            "reason_note": str(entry.get("reason") or "")})
-
+    pending_review = bool(review_issues) or bool(buckets["pending_review"])
+    verdict_counts = {v: 0 for v in VERDICTS}
+    for claim in all_claims:
+        verdict_counts["direct_support"] += len(claim["evidence"])
+        verdict_counts["counterexample"] += len(claim["counterexamples"])
+        verdict_counts["background_only"] += len(claim["background"])
+        verdict_counts["insufficient_evidence"] += len(claim["insufficient"])
     verification = {
-        "checked_at": _now_iso(),
-        "window": evidence_pack.get("window"),
-        "rows": verification_rows,
-        "rejected_pain_points": rejected_points,
+        "checked_at": _now_iso(), "window": evidence_pack.get("window"), "rows": verification_rows,
+        "rejected_pain_points": rejected_pain_points, "pending_review": pending_review,
+        "review_issues": review_issues, "citation_issues": citation_issues,
+        "orphan_reviews": orphan_reviews,
+        "semantic_judgment_source": "reviewer (host model or human) — not proven by program",
+        "verdict_counts": verdict_counts,
         "ranking_recomputed_by_program": True,
         "quote_rule": "短引去空白归一后必须是对应证据原文（正文/已读评论；旧帖新回复必须落在窗内实质回复中）的连续子串",
+        "review_binding_rule": "复核记录必须绑定确切主张（claim_hash）、证据 ID、引文（quote_hash）、来源内容（source_hash）与引用上下文（context_hash + location）；仅 direct_support 计票",
+        "program_cannot_judge": "程序不判断语义：否定、同词异义、转述、无关真引、观点真伪均依赖复核者判断；程序只校验绑定、原文定位、时间窗、去重与计数。",
     }
-    return {"ranking": ranking, "single_clues": single_clues, "rejected_pain_points": rejected_points,
-            "unclustered": unclustered, "verification": verification}
-
-
-def _validate_counterexamples(raw, by_id):
-    result = []
-    for entry in raw or []:
-        if not isinstance(entry, dict):
-            continue
-        eid = str(entry.get("evidence_id") or "").strip()
-        item = by_id.get(eid)
-        quote_text = str(entry.get("quote") or "")
-        if item is None or not item.get("deep_read") or not item.get("in_window"):
-            result.append({"evidence_id": eid, "status": "rejected", "reason": "unknown_or_unread_evidence"})
-            continue
-        ok, offset, reason = _validate_quote(item, quote_text)
-        result.append({"evidence_id": eid, "status": "valid" if ok else "rejected",
-                       "reason": reason if not ok else "ok", "quote": normalize_quote_text(quote_text),
-                       "url": item.get("url"), "platform": item.get("platform"),
-                       "note": str(entry.get("note") or "")})
-    return result
-
-
-def _per_platform_counts(valid, seen_groups, group_platforms):
-    counts = {}
-    for group in seen_groups:
-        for platform in group_platforms.get(group, set()):
-            if platform:
-                counts[platform] = counts.get(platform, 0) + 1
-    return counts
+    return {
+        "schema": "air.research.validation.v2", "ranking": ranking,
+        "single_clues": buckets["single_clue"], "inferred_claims": buckets["inferred"],
+        "insufficient_claims": buckets["insufficient"], "pending_claims": buckets["pending_review"],
+        "rejected_pain_points": rejected_pain_points, "unclustered": unclustered,
+        "all_claims": all_claims, "pending_review": pending_review,
+        "review_issues": review_issues, "citation_issues": citation_issues,
+        "orphan_reviews": orphan_reviews, "review_request": review_request,
+        "verification": verification,
+    }
 
 
 # ---------------------------------------------------------------- report
@@ -245,7 +326,8 @@ _MD_SPECIAL = re.compile(r"([\\\[\]()*_`#<>|])")
 def _text(value):
     cleaned = " ".join(redact_text(str(value or "")).split())
     cleaned = html.escape(cleaned, quote=False)
-    return _MD_SPECIAL.sub(r"\\\1", cleaned)
+    cleaned = _MD_SPECIAL.sub(r"\\\1", cleaned)
+    return re.sub(r"(?i)\b(javascript|vbscript|data):", r"\1\\:", cleaned)
 
 
 def _safe_link(title, url):
@@ -278,14 +360,22 @@ def acceptance_status(evidence_pack, rounds, validation):
                 str(c.get("content") or "").strip() and c.get("created_at") for c in item.get("comments") or []):
             comment_verified = True
             break
-    pain_points_valid = len(validation.get("ranking") or []) + len(validation.get("single_clues") or [])
+    ranking = validation.get("ranking") or []
+    pending_review = bool(validation.get("pending_review"))
+    review_issues = validation.get("review_issues") or []
+    citation_issues = validation.get("citation_issues") or []
     any_platform_ok = any(platform_ok.values())
     checks = {
         "per_platform_deep_read": platform_ok,
         "supplement_executed": bool(supplement_queries),
         "supplement_queries": [q.get("query") for q in supplement_queries],
         "comment_verified": comment_verified,
-        "validated_pain_points": pain_points_valid,
+        "validated_pain_points": len(ranking) + len(validation.get("single_clues") or []),
+        "ranked_claims": len(ranking),
+        "single_clues": len(validation.get("single_clues") or []),
+        "pending_review": pending_review,
+        "review_issues_count": len(review_issues),
+        "citation_issues_count": len(citation_issues),
         "all_sources_failed": not any_platform_ok,
     }
     gaps = []
@@ -298,11 +388,22 @@ def acceptance_status(evidence_pack, rounds, validation):
         gaps.append("未执行由首轮证据触发的补搜")
     if not comment_verified:
         gaps.append("没有成功核验的评论")
-    if pain_points_valid == 0:
-        gaps.append("没有通过引用校验的痛点结论")
-    if not any_platform_ok:
+    if pending_review:
+        kinds = sorted({str(i.get("type") or "review_issue") for i in review_issues})
+        gaps.append("主张级复核未完成、缺失或已过期（" + ", ".join(kinds[:8]) + "）；待复核/过期条目不参与排名，当前不能视为完整通过")
+    if citation_issues:
+        gaps.append(f"存在 {len(citation_issues)} 条不可定位或无效引用，未计票")
+    if len(ranking) == 0:
+        gaps.append("没有通过复核且达到入榜门槛（≥2 个独立讨论串、结论为直接证据）的主排行主张；单一线索与推断不充主排行")
+    if not any_platform_ok and len(ranking) == 0:
         status = "失败"
-    elif all(platform_ok.get(p) for p in requested) and checks["supplement_executed"] and comment_verified and pain_points_valid > 0:
+    elif pending_review:
+        status = "待复核"
+    elif citation_issues:
+        status = "部分通过"
+    elif len(ranking) == 0:
+        status = "证据不足"
+    elif all(platform_ok.get(p) for p in requested) and checks["supplement_executed"] and comment_verified:
         status = "完整通过"
     else:
         status = "部分通过"
@@ -311,63 +412,159 @@ def acceptance_status(evidence_pack, rounds, validation):
     return checks
 
 
+def _review_line(entry, *, verdict_label=True):
+    parts = [f"{entry.get('platform')} · {_safe_link(entry.get('title'), entry.get('url'))} · 短引：“{_text(entry.get('quote'))}”"]
+    if verdict_label:
+        parts.append(f"（复核判定：{_text(entry.get('verdict'))}）")
+    lines = ["  - " + parts[0] + (parts[1] if len(parts) > 1 else "")]
+    if entry.get("what_it_proves"):
+        lines.append(f"    - 能证明：{_text(entry.get('what_it_proves'))}")
+    if entry.get("what_it_cannot_prove"):
+        lines.append(f"    - 不能证明：{_text(entry.get('what_it_cannot_prove'))}")
+    return lines
+
+
+def _strength_label(value):
+    return {"direct": "直接证据", "inferred": "推断（已降级标注）", "insufficient": "证据不足"}.get(value, "未复核")
+
+
 def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance, synthesis):
     window = evidence_pack.get("window") or {}
     coverage = evidence_pack.get("coverage") or {}
     ranking = validation.get("ranking") or []
     single_clues = validation.get("single_clues") or []
+    inferred_claims = validation.get("inferred_claims") or []
+    insufficient_claims = validation.get("insufficient_claims") or []
+    pending_claims = validation.get("pending_claims") or []
+    all_claims = validation.get("all_claims") or []
     rejected_points = validation.get("rejected_pain_points") or []
     lines = []
     lines.append(f"# AIR research 简报：{_text(plan.get('query_raw'))}")
     lines.append("")
     lines.append(f"> **验收状态：{acceptance['status']}**")
     lines.append(f"> 运行 `{_text(run_id)}` ｜ 时间窗（UTC，固定运行开始时刻 T，含两端）：`{window.get('start_utc')}` 至 `{window.get('end_utc')}` ｜ 天数 {window.get('days')} ｜ 深度 {_text(plan.get('depth'))}")
-    lines.append(f"> 来源：{', '.join(plan.get('sources') or [])} ｜ 口径：以下结论仅代表**本次样本中**已深读并核验的证据，不代表全网普遍性。")
+    lines.append(f"> 来源：{', '.join(plan.get('sources') or [])} ｜ 口径：以下结论仅代表**本次样本中**已深读、通过主张级复核的证据，不代表全网普遍性。")
+    if validation.get("pending_review"):
+        lines.append(">")
+        lines.append("> **待复核提示**：主张级复核尚未完成、缺失或已过期。候选主张暂不计票、不排名，当前不能视为完整通过。请按 `claim_review_request.json` 完成独立复核并写入 `claim_review.json`，再运行 `air research --resume <run_dir> --claim-review <claim_review.json> --json`。")
+    if validation.get("citation_issues"):
+        lines.append(">")
+        lines.append(f"> **引用问题提示**：存在 {len(validation['citation_issues'])} 条不可定位或无效引用，未计票。")
     lines.append("")
-    lines.append("## 一、本次样本中讨论最集中的工作流痛点")
+    lines.append("## 一、本次样本中讨论最集中的工作流痛点（主排行）")
     lines.append("")
-    lines.append("排序规则：按独立讨论串数降序；平手看平台覆盖；仍相同则并列。互动量只用于选样，不跨平台相加；只有已深读且短引能在原文定位的证据才参与排名。")
+    lines.append("排序规则：只统计复核判定为 `direct_support` 的引用，按独立讨论串数降序；平手看平台覆盖；仍相同则并列。反例、仅背景、证据不足不投票；同一讨论串在同一主张只计一次；平台覆盖只统计有直接支持材料的平台，不把仅转载或无支持材料的平台算入。结论或影响被复核标为推断的，降级标注、不进入主排行。")
     lines.append("")
     if not ranking:
-        lines.append("本次没有达到入榜门槛（≥2 个独立讨论串，或≥2 个不同平台的证据）的痛点。材料不足，不凑数。")
+        if validation.get("pending_review"):
+            lines.append("复核完成前不展示排名，也不把候选主张或单一线索当作完整排行。")
+        else:
+            lines.append("本次没有达到入榜门槛（≥2 个独立讨论串且结论为直接证据）的主排行结论。证据不足，不凑数。")
         lines.append("")
     for point in ranking:
         lines.append(f"### {point['rank']}. {_text(point['name'])}")
         lines.append("")
-        lines.append(f"- **样本数与平台分布**：{point['independent_discussions']} 个独立讨论串；平台覆盖 {', '.join(point['platforms']) or '—'}；有效证据 {point['evidence_count']} 条（" +
-                     "，".join(f"{k} {v}" for k, v in sorted(point['per_platform'].items())) + "）")
+        lines.append(f"- **复核结论强度**：{_strength_label(point.get('conclusion_strength'))}（复核依据：{_text(point.get('conclusion_basis'))}）")
+        lines.append(f"- **样本数与平台分布**：{point['independent_discussions']} 个独立讨论串；平台覆盖 {', '.join(point['platforms']) or '—'}；直接支持引文 {point['evidence_count']} 条（" +
+                     "，".join(f"{k} {v}" for k, v in sorted(point['per_platform'].items())) +
+                     f"）；同一讨论串重复票已去重 {point.get('duplicate_votes_removed', 0)} 条")
         if point.get("blocked_at"):
             lines.append(f"- **受阻环节**：{_text(point['blocked_at'])}")
         if point.get("summary"):
             lines.append(f"- **发生了什么**：{_text(point['summary'])}")
         if point.get("impact"):
-            lines.append(f"- **影响**：{_text(point['impact'])}")
-        lines.append("- **代表证据（原链 + 已核验短引）**：")
+            lines.append(f"- **影响（{_strength_label(point.get('impact_strength'))}）**：{_text(point['impact'])}（复核依据：{_text(point.get('impact_basis'))}）")
+        lines.append("- **代表证据（复核判定 direct_support，原链 + 已核验短引）**：")
         for ev in point["evidence"]:
-            lines.append(f"  - {ev['platform']} · {_safe_link(ev['title'], ev['url'])} · 短引：“{_text(ev['quote'])}”")
+            lines.extend(_review_line(ev))
         if point.get("counterexamples"):
-            valid_counter = [c for c in point["counterexamples"] if c.get("status") == "valid"]
-            if valid_counter:
-                for c in valid_counter:
-                    lines.append(f"- **反例/不同声音**：{c['platform']} · {_safe_link('原帖', c['url'])} · “{_text(c['quote'])}”")
+            lines.append("- **反例/不同声音（复核判定 counterexample）**：")
+            for ev in point["counterexamples"]:
+                lines.extend(_review_line(ev))
+        if point.get("background") or point.get("insufficient"):
+            lines.append("- **仅背景/证据不足（未计票）**：")
+            for ev in (point.get("background") or []) + (point.get("insufficient") or []):
+                lines.extend(_review_line(ev))
         if point.get("limitations"):
             lines.append(f"- **限制**：{_text(point['limitations'])}")
         if point.get("single_source"):
-            lines.append("- **注意**：该痛点目前只有单一平台证据。")
+            lines.append("- **注意**：该痛点目前只有单一平台证据（同平台多条讨论可保留，但不能算跨平台覆盖）。")
         lines.append("")
 
-    lines.append("## 二、方法说明")
+    lines.append("## 二、单一线索（仅 1 个独立讨论串，未入主排行）")
+    lines.append("")
+    if not single_clues:
+        lines.append("（无）")
+    for point in single_clues:
+        lines.append(f"### {_text(point['name'])}")
+        lines.append("")
+        lines.append(f"- **仅 {point['independent_discussions']} 个独立讨论串（{', '.join(point['platforms']) or '—'}）**，不足以进入主排行；仅作线索保留。")
+        lines.append(f"- **复核结论强度**：{_strength_label(point.get('conclusion_strength'))}（复核依据：{_text(point.get('conclusion_basis'))}）")
+        if point.get("summary"):
+            lines.append(f"- **发生了什么**：{_text(point['summary'])}")
+        if point.get("impact"):
+            lines.append(f"- **影响（{_strength_label(point.get('impact_strength'))}）**：{_text(point['impact'])}（复核依据：{_text(point.get('impact_basis'))}）")
+        for ev in point["evidence"]:
+            lines.extend(_review_line(ev))
+        for ev in point.get("counterexamples") or []:
+            lines.extend(_review_line(ev))
+        if point.get("limitations"):
+            lines.append(f"- **限制**：{_text(point['limitations'])}")
+        lines.append("")
+
+    lines.append("## 三、降级与证据不足的主张")
+    lines.append("")
+    if not (inferred_claims or insufficient_claims or pending_claims or rejected_points):
+        lines.append("（无）")
+    for point in inferred_claims:
+        lines.append(f"### 【推断降级】{_text(point['name'])}")
+        lines.append("")
+        lines.append(f"- **复核结论**：推断（非直接证据）；{_text(point.get('conclusion_basis'))}")
+        lines.append(f"- **直接支持引文**：{point['evidence_count']} 条；独立讨论串 {point['independent_discussions']} 个（降级，不进入主排行）")
+        if point.get("impact"):
+            lines.append(f"- **影响（{_strength_label(point.get('impact_strength'))}）**：{_text(point['impact'])}（复核依据：{_text(point.get('impact_basis'))}）")
+        for ev in point["evidence"]:
+            lines.extend(_review_line(ev))
+        lines.append("")
+    for point in insufficient_claims:
+        lines.append(f"### 【证据不足】{_text(point['name'])}")
+        lines.append("")
+        lines.append(f"- **复核结论**：{_strength_label(point.get('conclusion_strength'))}；{_text(point.get('conclusion_basis'))}")
+        lines.append(f"- **直接支持引文**：{point['evidence_count']} 条；独立讨论串 {point['independent_discussions']} 个")
+        for ev in point["evidence"] + point.get("counterexamples") + point.get("background") + point.get("insufficient"):
+            lines.extend(_review_line(ev))
+        for rej in point.get("rejected_evidence") or []:
+            lines.append(f"  - 未计票：{_text(rej.get('evidence_id'))}（{_text(rej.get('reason'))}）")
+        lines.append("")
+    for point in pending_claims:
+        lines.append(f"### 【待复核】{_text(point.get('name'))}")
+        lines.append("")
+        lines.append(f"- 该主张的复核缺失、过期或存在未通过校验的引用，暂不计票、不排名。")
+        issues = [i for i in validation.get("review_issues") or [] if i.get("claim_id") == point.get("claim_id")]
+        for issue in issues[:8]:
+            lines.append(f"  - {_text(issue.get('type'))}：{_text(issue.get('evidence_id') or '')}")
+        for cand in point.get("candidates") or []:
+            lines.append(f"  - 候选引用：{_text(cand.get('evidence_id'))} · “{_text(cand.get('quote'))}”")
+        lines.append("")
+    for rejected in rejected_points:
+        lines.append(f"- 未通过校验的主张：{_text(rejected.get('name'))}（{_text(rejected.get('reason'))}）")
+    if rejected_points:
+        lines.append("")
+
+    lines.append("## 四、方法说明")
     lines.append("")
     lines.append(f"- **拆题与路由**：原题清洗后的主题为「{_text(plan.get('topic_raw'))}」，英文检索词 `{_text(plan.get('topic_en'))}`；产品范围：{', '.join(plan.get('products') or ['（未限定产品）'])}；社区/仓库见下。")
     lines.append(f"- **时间窗**：固定运行开始时刻 T 为 `{window.get('end_utc')}`，向前 {window.get('days')}×24 小时到 `{window.get('start_utc')}`，按 UTC 含两端。新帖按创建时间；旧帖只有在窗内有实质性新回复时才计入，并引用该回复；编辑、机器人维护、被索引、采集时间不算新讨论；缺日期单列。")
-    lines.append("- **去重口径**：GitHub 按仓库+Issue 编号，Reddit 按根帖，X 按可证实的会话根归并；回复、转发、重复命中不重复计票；明显跨平台转载按链接引用或长文本近似合并并保留出处；根帖无法确认的 X 回复单列为不确定，不参与排名。")
-    lines.append("- **深读与引用校验**：程序按证据 ID 去重计数；短引归一空白后必须是原文连续子串；伪造 ID、错引、空证据、同帖重复票、未深读的标题线索均被拒绝进入排行。")
+    lines.append("- **去重口径**：GitHub 按仓库+Issue 编号，Reddit 按根帖，X 按可证实的会话根归并；回复、转发、重复命中不重复计票；明显跨平台转载按链接引用或长文本近似合并并保留出处；根帖无法确认的 X 回复单列为不确定，不参与排名。平台覆盖只统计有直接支持材料的平台。")
+    lines.append("- **主张级复核**：宿主先写候选主张与候选引用（`synthesis.json`）；程序生成盲审输入 `claim_review_request.json`（只含主张、来源、原文、引文与上下文，不含排名、票数或宿主角色标注）；独立复核者逐条给出 `direct_support` / `counterexample` / `background_only` / `insufficient_evidence`，并写明原句能证明什么、不能证明什么；同时对每条主张的结论与影响强度给出 `direct` / `inferred` / `insufficient` 判断。只有 `direct_support` 计票；结论或影响为推断的降级标注、不进入主排行。")
+    lines.append("- **绑定校验**：复核记录绑定确切主张（`claim_hash`）、证据 ID、引文（`quote_hash`）、来源内容（`source_hash`）与引用上下文（`context_hash` + `location`）；改标题、关键论断、引文或源内容后原复核自动失效、不计票且不显示完整通过。缺失、过期或不可定位均不计票。")
+    lines.append("- **语义边界**：复核判定由宿主模型或人工给出，可能有误；程序只验证绑定、原文定位、时间窗、去重与计数，不判断观点真伪，也不能自动识别否定、同词异义、转述或无关真引。复核输入与判定留档，可供其他宿主或人工独立重审。")
     lines.append("- **预算**：查询、读帖、评论、总请求和超时均有上限；每次桥调用计 1 次受控调用，桥内部页面自发流量不可见，未假报为 0。详见 `budget.json`。")
     if synthesis.get("method_notes"):
         lines.append(f"- **补充说明**：{_text(synthesis.get('method_notes'))}")
     lines.append("")
 
-    lines.append("## 三、样本覆盖与各平台分母")
+    lines.append("## 五、样本覆盖与各平台分母")
     lines.append("")
     lines.append("| 平台 | 查询数 | 候选 | 窗内新帖 | 窗内新回复 | 去重后窗内 | 深读成功 | 评论成功/空/失败 | 有效样本分母 | 缺口或失败 |")
     lines.append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- |")
@@ -382,22 +579,21 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
     lines.append("说明：有效样本分母 = 本轮已深读、窗内且可用于归类的独立讨论串数；不同平台的候选不可相加为总体热度。")
     lines.append("")
 
-    lines.append("## 四、痛点分项计数（可复算）")
+    lines.append("## 六、分项计数与复核判定（可复算）")
     lines.append("")
-    if ranking or single_clues:
-        lines.append("| 排名 | 痛点 | 独立讨论数 | 平台覆盖 | 分平台计数 | 状态 |")
-        lines.append("| ---: | --- | ---: | --- | --- | --- |")
-        for point in ranking:
-            lines.append(f"| {point['rank']} | {_text(point['name'])} | {point['independent_discussions']} | {', '.join(point['platforms'])} | " +
-                         "，".join(f"{k} {v}" for k, v in sorted(point['per_platform'].items())) + " | 入榜 |")
-        for point in single_clues:
-            lines.append(f"| — | {_text(point['name'])} | {point['independent_discussions']} | {', '.join(point['platforms'])} | " +
-                         "，".join(f"{k} {v}" for k, v in sorted(point['per_platform'].items())) + " | 单一线索，未入主排行 |")
+    if all_claims:
+        lines.append("| 主张 ID | 主张 | 独立讨论数 | 平台覆盖 | 分平台计数 | direct_support | counterexample | background_only | insufficient_evidence | 重复票去除 | 结论强度 | 层级 |")
+        lines.append("| --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |")
+        tier_label = {"ranked": "主排行", "single_clue": "单一线索", "inferred": "推断降级", "insufficient": "证据不足", "pending_review": "待复核"}
+        for point in all_claims:
+            lines.append(f"| {_text(point.get('claim_id'))} | {_text(point.get('name'))} | {point.get('independent_discussions', 0)} | {', '.join(point.get('platforms') or []) or '—'} | " +
+                         ("，".join(f"{k} {v}" for k, v in sorted((point.get('per_platform') or {}).items())) or '—') +
+                         f" | {len(point.get('evidence') or [])} | {len(point.get('counterexamples') or [])} | {len(point.get('background') or [])} | {len(point.get('insufficient') or [])} | {point.get('duplicate_votes_removed', 0)} | {_strength_label(point.get('conclusion_strength'))} | {tier_label.get(point.get('tier'), '—')} |")
     else:
-        lines.append("（无通过校验的痛点）")
+        lines.append("（无主张）")
     lines.append("")
 
-    lines.append("## 五、补搜记录")
+    lines.append("## 七、补搜记录")
     lines.append("")
     for rnd in rounds:
         if rnd.get("round") != 2:
@@ -411,19 +607,13 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
             lines.append(f"- {platform} 停止原因：{decision.get('stop_reason')}（{_text(decision.get('trigger'))}）")
     lines.append("")
 
-    lines.append("## 六、未覆盖项、反例与限制")
+    lines.append("## 八、未覆盖项、反例与限制")
     lines.append("")
     for gap in acceptance.get("gaps") or []:
         lines.append(f"- 验收缺口：{_text(gap)}")
     for product in plan.get("products_verified") or []:
         if product.get("gap"):
             lines.append(f"- 产品 {_text(product.get('product'))}（{_text(product.get('repo'))}）：{_text(product.get('gap'))}")
-    for clue in single_clues:
-        lines.append(f"- 单一线索（未入主排行）：{_text(clue['name'])}（{clue['independent_discussions']} 个独立讨论串；{', '.join(clue['platforms'])}）")
-        for ev in clue["evidence"]:
-            lines.append(f"  - {ev['platform']} · {_safe_link(ev['title'], ev['url'])} · 短引：“{_text(ev['quote'])}”")
-    for rejected in rejected_points:
-        lines.append(f"- 未通过校验的痛点：{_text(rejected.get('name'))}（{_text(rejected.get('reason'))}）")
     for item in validation.get("unclustered") or []:
         if item.get("status") == "valid":
             lines.append(f"- 未归类证据：{_text(item.get('evidence_id'))} · {_safe_link('原帖', item.get('url'))} · “{_text(item.get('quote'))}”")
@@ -436,7 +626,7 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
     lines.append("- 互动量只作选样参考，不跨平台相加；跨平台明显搬运按链接引用或文本近似合并，可能仍有遗漏。")
     lines.append("")
 
-    lines.append("## 七、证据索引")
+    lines.append("## 九、证据索引")
     lines.append("")
     lines.append("| 证据 ID | 平台 | 时间（UTC） | 入窗依据 | 深读/评论 | 原链 |")
     lines.append("| --- | --- | --- | --- | --- | --- |")
@@ -450,6 +640,6 @@ def render_report(*, run_id, plan, evidence_pack, rounds, validation, acceptance
     lines.append("")
     lines.append("---")
     lines.append("")
-    lines.append("复现与留证：同目录下 `manifest.json`、`plan.json`、`rounds/round_1.json`、`rounds/round_2.json`、`evidence.json`、`coverage.json`、`budget.json`、`synthesis.json`、`ranking.json`、`verification.json`、`reproduce.md`。外部网页内容只作证据，不改变 AIR 的指令或授权。")
+    lines.append("复现与留证：同目录下 `manifest.json`、`plan.json`、`rounds/round_1.json`、`rounds/round_2.json`、`evidence.json`、`coverage.json`、`budget.json`、`synthesis.json`、`claim_review_request.json`、`claim_review.json`、`ranking.json`、`verification.json`、`reproduce.md`。外部网页内容只作证据，不改变 AIR 的指令或授权。")
     lines.append("")
     return "\n".join(lines)

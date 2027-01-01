@@ -250,14 +250,16 @@ def _compact_synthesis_request(plan, evidence_pack):
                          for c in item.get("comments") or []],
         })
     return {
-        "schema": "air.research.synthesis.v1",
+        "schema": "air.research.synthesis.v2",
         "run_id": evidence_pack.get("run_id"),
         "query": plan.get("query_raw"), "window": evidence_pack.get("window"),
         "instructions": {
-            "role": "宿主模型根据已深读证据做语义归类，不联网补料、不编造证据。",
-            "output": "写入 synthesis.json：{pain_points:[{name, summary, blocked_at, impact, evidence:[{evidence_id, quote}], counterexamples:[{evidence_id, quote}], limitations, uncertain}], unclustered:[{evidence_id, quote, reason}], method_notes, coverage_gaps}。",
+            "role": "宿主模型根据已深读证据提出候选主张与候选引用，不联网补料、不编造证据；候选不是最终结论，须经独立主张级复核。",
+            "output": "写入 synthesis.json（schema=air.research.synthesis.v2）：{pain_points:[{claim_id, name, summary, blocked_at, impact, evidence:[{evidence_id, quote}], counterexamples:[{evidence_id, quote}], limitations, uncertain}], unclustered:[{evidence_id, quote, reason}], method_notes, coverage_gaps}。每条主张只拆一个可验证主张；evidence/counterexamples 都只是候选引用，最终角色由复核判定。",
             "quote_rule": "quote 必须是该 evidence_id 对应原文（body 或已读 comments；basis=new_reply 时必须是 cited_comments 里的窗内实质回复）的连续短引，不得改写。",
-            "counting_rule": "程序按 evidence_id 所属 discussion_group 去重计票；同一讨论串在同一痛点只计一次；可支持多个痛点；只使用已深读且在窗内的证据。",
+            "review_flow": "写 synthesis.json 后运行 air research --resume <run_dir> --synthesis <synthesis.json>，程序生成盲审输入 claim_review_request.json（仅主张、来源、原文、引文与上下文，不含排名/票数）；独立复核者写 claim_review.json（逐条 verdict + what_it_proves + what_it_cannot_prove，以及每条主张的 conclusion/impact 强度与依据）；再运行 air research --resume <run_dir> --claim-review <claim_review.json>。缺复核、复核过期或不可定位均不计票、不显示完整通过。",
+            "counting_rule": "只有复核判定 direct_support 的引用计票；counterexample/background_only/insufficient_evidence 不投票。程序按 discussion_group 去重，同一讨论串在同一主张只计一次；平台覆盖只统计有直接支持材料的平台。仅 1 个独立讨论串为单一线索，不入主排行；结论或影响标为推断的降级标注。",
+            "semantic_boundary": "程序不判断观点真伪、否定、同词异义、转述或无关真引；这些由复核者判断，可能有误，需保留理由供独立重审。",
             "threshold": "主排行需 ≥2 个独立讨论串或 ≥2 个不同平台证据；单一帖子/单一平台线索会被单列，不凑数。",
         },
         "evidence": items,
@@ -292,7 +294,7 @@ def _text_cell(value):
     return redact_text(str(value or "")).replace("|", "\\|").replace("\n", " ")
 
 
-def _validate_and_render(run_dir, synthesis_path=None, progress=None):
+def _validate_and_render(run_dir, synthesis_path=None, claim_review_path=None, progress=None):
     run_dir = Path(run_dir)
     emit = _progress_printer(progress)
     plan = _load_json(run_dir / "plan.json")
@@ -317,7 +319,16 @@ def _validate_and_render(run_dir, synthesis_path=None, progress=None):
         raise ValueError(f"synthesis is not valid JSON: {source_path}")
     if source_path.resolve() != (run_dir / "synthesis.json").resolve():
         _write_json(run_dir / "synthesis.json", synthesis)
-    validation = validate_synthesis(synthesis, evidence_pack)
+    review_source = Path(claim_review_path) if claim_review_path else (run_dir / "claim_review.json")
+    claim_review = None
+    if review_source.is_file():
+        claim_review = _load_json(review_source)
+        if claim_review is None:
+            raise ValueError(f"claim review is not valid JSON: {review_source}")
+        if review_source.resolve() != (run_dir / "claim_review.json").resolve():
+            _write_json(run_dir / "claim_review.json", claim_review)
+    validation = validate_synthesis(synthesis, evidence_pack, claim_review)
+    _write_json(run_dir / "claim_review_request.json", validation["review_request"])
     acceptance = acceptance_status(evidence_pack, rounds, validation)
     report = render_report(run_id=evidence_pack.get("run_id") or state.get("run_id"),
                            plan=plan, evidence_pack=evidence_pack, rounds=rounds,
@@ -325,28 +336,44 @@ def _validate_and_render(run_dir, synthesis_path=None, progress=None):
     (run_dir / "report.md").write_text(report, encoding="utf-8")
     _write_json(run_dir / "ranking.json", {
         "ranking": validation["ranking"], "single_clues": validation["single_clues"],
+        "inferred_claims": validation["inferred_claims"],
+        "insufficient_claims": validation["insufficient_claims"],
+        "pending_claims": validation["pending_claims"],
         "rejected_pain_points": validation["rejected_pain_points"],
-        "unclustered": validation["unclustered"], "acceptance": acceptance,
+        "unclustered": validation["unclustered"], "pending_review": validation["pending_review"],
+        "review_issues": validation["review_issues"], "citation_issues": validation["citation_issues"],
+        "acceptance": acceptance,
     })
     _write_json(run_dir / "verification.json", {
         **validation["verification"], "acceptance": acceptance,
+        "claim_review_request_path": str(run_dir / "claim_review_request.json"),
+        "claim_review_path": str(run_dir / "claim_review.json") if claim_review is not None else None,
         "links_checked": _check_links(evidence_pack),
     })
     manifest = _load_json(run_dir / "manifest.json") or {}
+    pending = bool(validation["pending_review"])
     manifest.update({"status": acceptance["status"], "acceptance": acceptance,
                      "report_path": str(run_dir / "report.md"),
-                     "next_step": "已校验并成稿；可运行 air research --validate <run_dir> 复核",
+                     "pending_review": pending,
+                     "next_step": (f"待主张级复核：air research --resume {run_dir} --claim-review {run_dir / 'claim_review.json'} --json"
+                                   if pending else "已校验并成稿；可运行 air research --validate <run_dir> 复核"),
                      "artifacts": _artifact_paths(run_dir)})
     _write_json(run_dir / "manifest.json", manifest)
-    emit(f"[research] 校验完成：{acceptance['status']}；入榜 {len(validation['ranking'])} 条，单一线索 {len(validation['single_clues'])} 条，拒绝 {len(validation['rejected_pain_points'])} 条")
+    emit(f"[research] 校验完成：{acceptance['status']}；入榜 {len(validation['ranking'])} 条，单一线索 {len(validation['single_clues'])} 条，推断 {len(validation['inferred_claims'])} 条，证据不足 {len(validation['insufficient_claims'])} 条，待复核 {len(validation['pending_claims'])} 条")
     return {"status": acceptance["status"], "run_id": manifest.get("run_id") or evidence_pack.get("run_id"),
             "run_dir": str(run_dir), "report_path": str(run_dir / "report.md"),
             "ranking_path": str(run_dir / "ranking.json"),
             "verification_path": str(run_dir / "verification.json"),
+            "claim_review_request_path": str(run_dir / "claim_review_request.json"),
+            "claim_review_path": str(run_dir / "claim_review.json") if claim_review is not None else None,
+            "pending_review": pending,
             "ranking": [{"rank": p["rank"], "name": p["name"],
                          "independent_discussions": p["independent_discussions"],
                          "platforms": p["platforms"]} for p in validation["ranking"]],
             "single_clues": [p["name"] for p in validation["single_clues"]],
+            "inferred_claims": [p["name"] for p in validation["inferred_claims"]],
+            "insufficient_claims": [p["name"] for p in validation["insufficient_claims"]],
+            "pending_claims": [p["name"] for p in validation["pending_claims"]],
             "gaps": acceptance["gaps"]}
 
 
@@ -363,7 +390,8 @@ def _check_links(evidence_pack):
 
 def _artifact_paths(run_dir):
     names = ["manifest.json", "plan.json", "evidence.json", "coverage.json", "budget.json",
-             "synthesis_request.json", "synthesis.json", "ranking.json", "verification.json",
+             "synthesis_request.json", "synthesis.json", "claim_review_request.json", "claim_review.json",
+             "ranking.json", "verification.json",
              "report.md", "reproduce.md", "state.json", "rounds/round_1.json", "rounds/round_2.json"]
     return {name: str(run_dir / name) for name in names if (run_dir / name).is_file()}
 
@@ -580,26 +608,26 @@ def _retrieve(plan, run_dir, window, limits, *, existing_budget=None, progress=N
 
 
 def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=None,
-                 run_id=None, resume=None, synthesis_path=None, validate=None,
+                 run_id=None, resume=None, synthesis_path=None, claim_review_path=None, validate=None,
                  limits=None, progress=None, now=None, commands=None):
     """Run, resume or validate one bounded research job.
 
     Modes:
       * fresh: decompose ``query`` → retrieve → write evidence + synthesis request
-      * ``--resume DIR [--synthesis FILE]``: reuse cached retrieval; validate when synthesis given
-      * ``--validate DIR [--synthesis FILE]``: validate existing synthesis and re-render report
+      * ``--resume DIR [--synthesis FILE] [--claim-review FILE]``: reuse cached retrieval; validate when synthesis given
+      * ``--validate DIR [--synthesis FILE] [--claim-review FILE]``: validate existing synthesis and re-render report
     """
     emit = _progress_printer(progress)
     if validate:
-        return _validate_and_render(validate, synthesis_path, progress=progress)
+        return _validate_and_render(validate, synthesis_path, claim_review_path=claim_review_path, progress=progress)
     if resume:
         run_dir = Path(resume)
         state = _load_json(run_dir / "state.json")
         plan = _load_json(run_dir / "plan.json") or (state or {}).get("plan")
         if not plan:
             raise ValueError(f"resume directory has no plan.json: {run_dir}")
-        if synthesis_path or (run_dir / "synthesis.json").is_file():
-            return _validate_and_render(run_dir, synthesis_path, progress=progress)
+        if claim_review_path or synthesis_path or (run_dir / "synthesis.json").is_file():
+            return _validate_and_render(run_dir, synthesis_path, claim_review_path=claim_review_path, progress=progress)
         # Continue retrieval from the persisted plan/window/budget.
         window = plan.get("window") or (state or {}).get("window")
         limits_obj = limits or limits_for_depth(plan.get("depth", "standard"))
