@@ -375,6 +375,10 @@ def round1_queries(params, window_start, verified_repos):
 
     if "github" in params["sources"]:
         usable = [r["repo"] for r in verified_repos if r.get("verified") and r.get("has_issues")]
+        # If repository verification itself is rate-limited, keep the official
+        # product scope instead of widening to an unrelated topic search.
+        if not usable and products:
+            usable = [p["repo"] for p in products if p.get("repo")]
         queries = []
         if usable:
             queries.append({

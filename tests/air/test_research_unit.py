@@ -10,7 +10,7 @@ from air.models import Candidate
 from air.research.analysis import (assign_discussion_groups, evaluate_window, is_bot,
                                    is_maintenance, parse_ts, select_representatives)
 from air.research.budget import Budget, BudgetExhausted, Limits, limits_for_depth
-from air.research.plan import decompose, plan_supplement, round1_queries
+from air.research.plan import PRODUCT_CATALOG, decompose, plan_supplement, round1_queries
 from air.research.validate import acceptance_status, render_report, validate_synthesis
 from tests.air.research_review_helpers import make_review
 
@@ -90,6 +90,18 @@ def test_round1_queries_use_verified_repos_and_communities():
     assert q["reddit"][0]["params"]["subreddit"] == "ClaudeCode"
     assert q["reddit"][0]["query"] == "workflow frustrating"
     assert q["reddit"][0]["params"]["sort"] == "top" and q["reddit"][0]["params"]["time_range"] == "week"
+
+
+def test_round1_queries_keep_product_repo_scope_when_verification_is_rate_limited():
+    p = decompose("最近 7 天 GitHub 上 AI 编程工作流痛点", sources=["github"], days=7, depth="deep")
+    verified = [{"repo": product["repo"], "verified": False, "has_issues": False,
+                 "error_class": "RATE_LIMITED"} for product in PRODUCT_CATALOG]
+    q = round1_queries(p, START, verified)
+    query = q["github"][0]["query"]
+    assert query.startswith("repo:anthropics/claude-code ")
+    assert "is:issue created:>=2026-12-24" in query
+    assert "ai coding workflow" not in query
+    assert "repo:cursor/cursor" in query
 
 
 def test_supplement_plan_changes_with_round1_evidence_and_never_repeats():
