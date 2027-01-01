@@ -316,15 +316,17 @@ def test_review_request_is_blind_and_contains_source_context_only():
         "counterexamples": [{"evidence_id": "gh:a/b#1", "quote": "a comment", "note": "HOST COUNTER NOTE"}],
         "independent_discussions": 99, "platforms": ["github", "x"]}]}
     request = build_review_request(syn, p)
-    assert request["schema"] == "air.research.claim_review_request.v1"
+    assert request["schema"] == "air.research.claim_review_request.v2"
     claim = request["claims"][0]
     assert claim["claim"]["name"] == "主张 A"
     assert len(claim["candidates"]) == 2
     serialized = json.dumps(request, ensure_ascii=False)
     for forbidden in ("HOST SECRET NOTE", "HOST COUNTER NOTE", "independent_discussions", "expected_votes", "ranking"):
         assert forbidden not in serialized
+    assert list(request["sources"]) == ["gh:a/b#1"]
+    assert request["sources"]["gh:a/b#1"]["body"] == "first. target quote. last."
     for cand in claim["candidates"]:
-        assert cand["source"]["body"] == "first. target quote. last."
+        assert cand["source_ref"] == "gh:a/b#1" and "source" not in cand
         assert cand["context"] and "target quote" in cand["context"] or "a comment" in cand["context"]
         assert cand["quote_hash"] and cand["source_hash"] and cand["context_hash"] and cand["location"]
         assert "verdict" not in cand and "role" not in cand and "note" not in cand
@@ -681,3 +683,66 @@ def test_one_screen_summary_hides_ranking_when_pending_or_insufficient():
     assert "单条线索：diff 噪声（1 个讨论串，reddit）" in clue_summary
     assert "主要缺口：没有通过复核且达到入榜门槛" in clue_summary
     assert "详见第八节" not in clue_summary
+
+
+def test_review_request_v2_stores_each_source_once_and_validates_the_same():
+    spacer = "p" * 400
+    long_tail = "TAIL-" + ("x" * 4000)
+    items = [
+        item("gh:a/b#1", "github", "Quota", "first target quote. middle line. " + spacer + long_tail),
+        item("x:1", "x", "Quota", "second target quote " + spacer + long_tail),
+    ]
+    p = pack(items)
+    syn = {"pain_points": [
+        {"claim_id": "c1", "name": "主张 A", "blocked_at": "步骤", "impact": "影响", "summary": "摘要",
+         "evidence": [{"evidence_id": "gh:a/b#1", "quote": "first target quote"},
+                      {"evidence_id": "x:1", "quote": "second target quote"}]},
+        {"claim_id": "c2", "name": "主张 B", "blocked_at": "步骤", "impact": "影响", "summary": "摘要",
+         "evidence": [{"evidence_id": "gh:a/b#1", "quote": "middle line"}]},
+    ]}
+    request = build_review_request(syn, p)
+    assert request["schema"] == "air.research.claim_review_request.v2"
+    assert set(request["sources"]) == {"gh:a/b#1", "x:1"}
+    serialized = json.dumps(request, ensure_ascii=False)
+    # Each source body is carried once no matter how many candidates cite it.
+    assert serialized.count("TAIL-" + ("x" * 64)) == 2  # once per source, not once per candidate
+    for claim in request["claims"]:
+        for cand in claim["candidates"]:
+            assert "source" not in cand and cand["source_ref"] == cand["evidence_id"]
+            assert cand["context"] and len(cand["context"]) < 600
+    # The same synthesis still validates identically under v2.
+    result = validate_synthesis(syn, p, make_review(syn, p, verdicts={(1, "gh:a/b#1"): "counterexample"}))
+    voting = {entry["claim_id"]: entry["independent_discussions"] for entry in result["ranking"]}
+    assert voting == {"c1": 2, "c2": 0} or result["pending_review"] is False
+    c2 = next(c for c in result["single_clues"] + result["insufficient_claims"] + result["ranking"]
+              if c["claim_id"] == "c2")
+    assert c2["independent_discussions"] == 0
+
+
+def test_expand_evidence_returns_segment_or_radius_context():
+    from air.research.review import expand_evidence
+
+    body = "AAA start. target quote here. BBB end."
+    p = pack([item("gh:a/b#1", "github", "T", body)])
+    full = expand_evidence(p, "gh:a/b#1")
+    assert full["source"]["body"] == body and full["matched"] is None
+    hit = expand_evidence(p, "gh:a/b#1", quote="target quote")
+    assert hit["matched"]["location"] == "body"
+    assert "start." in hit["matched"]["excerpt"] and "BBB" in hit["matched"]["excerpt"]
+    wide = expand_evidence(p, "gh:a/b#1", quote="target quote", radius=4)
+    assert wide["matched"]["excerpt"] == "rt. target quote her"
+    partial = expand_evidence(p, "gh:a/b#1", quote="target quote", radius=0)
+    assert partial["matched"]["excerpt"] == "target quote"
+    missing = expand_evidence(p, "gh:a/b#1", quote="not in the source")
+    assert missing["matched"]["excerpt"] is None and missing["matched"]["reason"]
+    assert expand_evidence(p, "nope") is None
+
+
+def test_expand_evidence_returns_dict_comment_when_quote_in_comment():
+    from air.research.review import expand_evidence
+
+    p = pack([item("gh:a/b#1", "github", "T", "body text", comments=[
+        {"comment_id": "c1", "author": "u", "created_at": NOW_END, "content": "a comment quote", "is_bot": False}])])
+    hit = expand_evidence(p, "gh:a/b#1", quote="a comment quote")
+    assert hit["matched"]["location"] == "comment:c1"
+    assert hit["matched"]["excerpt"] == "a comment quote"

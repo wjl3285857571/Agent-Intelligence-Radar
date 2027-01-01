@@ -200,6 +200,14 @@ def build_parser():
     research_parser.add_argument("--validate", metavar="RUN_DIR", help="校验已有 synthesis.json / claim_review.json 并重新渲染简报")
     research_parser.add_argument("--max-requests", type=int, default=None, help="覆盖本轮受控请求上限（只能收紧）")
     research_parser.add_argument("--deadline-s", type=float, default=None, help="覆盖本轮超时上限（秒，只能收紧）")
+    research_parser.add_argument("--expand", metavar="RUN_DIR",
+                                 help="按需展开一条来源：输出该 evidence_id 的完整原文，配合 --quote 给出更宽的上下文")
+    research_parser.add_argument("--evidence", metavar="EVIDENCE_ID", help="--expand 要展开的证据 ID")
+    research_parser.add_argument("--quote", default=None, help="--expand 时要放大上下文的目标短引")
+    research_parser.add_argument("--radius", type=int, default=None,
+                                 help="--expand 的上下文半径（字符）；缺省返回命中片段全文")
+    research_parser.add_argument("--usage", metavar="RUN_DIR",
+                                 help="查看某次运行的宿主输入体量、检索请求与可观测用量")
     return parser
 
 
@@ -348,6 +356,18 @@ def main():
             raise SystemExit(1) from exc
     elif args.command == "research":
         try:
+            if args.expand:
+                if not args.evidence:
+                    raise ValueError("--expand 需要同时给出 --evidence <EVIDENCE_ID>")
+                from .research.runner import expand
+                payload = expand(args.expand, args.evidence, quote=args.quote, radius=args.radius)
+                print(redact_text(json.dumps(payload, ensure_ascii=False, indent=2)))
+                return
+            if args.usage:
+                from .research.runner import usage
+                payload = usage(args.usage)
+                print(redact_text(json.dumps(payload, ensure_ascii=False, indent=2)))
+                return
             from .research import run_research
             sources = (None if args.sources in (None, "", "all")
                        else [item.strip() for item in args.sources.split(",") if item.strip()])

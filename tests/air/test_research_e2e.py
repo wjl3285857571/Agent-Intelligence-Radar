@@ -572,7 +572,7 @@ def test_prepare_review_then_claim_review_completes(tmp_path, install_world):
     request_path = run_dir / "claim_review_request.json"
     assert request_path.is_file()
     request = json.loads(request_path.read_text())
-    assert request["schema"] == "air.research.claim_review_request.v1"
+    assert request["schema"] == "air.research.claim_review_request.v2"
     for claim in request["claims"]:
         for candidate in claim["candidates"]:
             assert "verdict" not in candidate and "note" not in candidate
@@ -642,3 +642,37 @@ def test_resume_uses_cache_without_new_requests(tmp_path, install_world):
     assert len(world.calls) == calls_after_first  # everything came from cache
     used_second = json.loads((run_dir / "budget.json").read_text())["used_total"]
     assert used_second == used_first
+
+
+def test_usage_and_expand_cli_record_host_payload_and_on_demand_source(tmp_path, install_world):
+    install_world(build_full_world())
+    run_dir = tmp_path / "usageflow"
+    out = run_research(QUERY, sources=["github", "x", "reddit"], days=7, depth="deep",
+                       output_dir=str(run_dir), run_id="research-usageflow", now=NOW)
+    assert out["status"] == "needs_host_synthesis"
+    usage = json.loads((run_dir / "usage.json").read_text())
+    assert usage["host_payload"]["synthesis_request.json"]["chars"] > 0
+    assert usage["model_usage"]["observed"] is False
+    assert usage["retrieval"]["requests_total"] >= 1 and usage["retrieval"]["by_platform"]["github"] >= 1
+    assert usage["stages"]["retrieve"]["elapsed_s"] >= 0
+
+    # CLI --usage reads and refreshes the same measurement.
+    repo_root = Path(__file__).resolve().parents[2]
+    proc = subprocess.run([sys.executable, "-B", "-m", "air", "research", "--usage", str(run_dir), "--json"],
+                          cwd=str(repo_root), capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["host_input_chars"] == usage["host_input_chars"]
+
+    # CLI --expand returns the full stored source (not just the ±180 context).
+    evidence = json.loads((run_dir / "evidence.json").read_text())
+    first = next(it for it in evidence["items"] if it.get("deep_read"))
+    proc = subprocess.run([sys.executable, "-B", "-m", "air", "research", "--expand", str(run_dir),
+                           "--evidence", first["evidence_id"], "--json"],
+                          cwd=str(repo_root), capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    expanded = json.loads(proc.stdout)
+    assert expanded["evidence_id"] == first["evidence_id"]
+    assert expanded["source"]["body"]
+    lines = [ln for ln in (run_dir / "expansions.jsonl").read_text().splitlines() if ln.strip()]
+    assert len(lines) == 1 and json.loads(lines[0])["evidence_id"] == first["evidence_id"]
+    assert json.loads((run_dir / "usage.json").read_text())["retrieval"]["expansions"] == 1

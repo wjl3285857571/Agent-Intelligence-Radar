@@ -3,6 +3,7 @@
 import json
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from .analysis import (assign_discussion_groups, evaluate_window, is_bot, iso_ut
 from .budget import Budget, BudgetExhausted, limits_for_depth
 from .collect import Collector, ResearchCache
 from .plan import (PRODUCT_CATALOG, decompose, plan_supplement, round1_queries)
+from .review import expand_evidence
 from .validate import acceptance_status, render_report, validate_synthesis
 
 
@@ -33,6 +35,101 @@ def _load_json(path, default=None):
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+
+
+HOST_PAYLOAD_FILES = ("synthesis_request.json", "claim_review_request.json", "report.md",
+                      "answer.md", "synthesis.json", "claim_review.json", "expansions.jsonl")
+
+
+def _host_payload_usage(run_dir):
+    """Measure host-facing payload sizes and retrieval usage for this run.
+
+    Character counts are exact for the files we write.  Real host-model tokens
+    and billing are not observable from AIR's host mode, so they are reported
+    as unobserved and never claimed as measured cost.
+    """
+    run_dir = Path(run_dir)
+    payload = {}
+    for name in HOST_PAYLOAD_FILES:
+        path = run_dir / name
+        if path.is_file():
+            text = path.read_text(encoding="utf-8")
+            payload[name] = {"chars": len(text), "utf8_bytes": len(text.encode("utf-8"))}
+    host_input_chars = sum(payload.get(name, {}).get("chars", 0)
+                           for name in ("synthesis_request.json", "claim_review_request.json", "expansions.jsonl"))
+    budget = _load_json(run_dir / "budget.json") or {}
+    ledger = budget.get("ledger") or []
+    by_kind, by_platform = {}, {}
+    for row in ledger:
+        kind = str(row.get("kind") or "")
+        platform = str(row.get("platform") or "")
+        by_kind[kind] = by_kind.get(kind, 0) + 1
+        by_platform[platform] = by_platform.get(platform, 0) + 1
+    cache = _load_json(run_dir / "cache.json")
+    expansions = 0
+    exp_path = run_dir / "expansions.jsonl"
+    if exp_path.is_file():
+        expansions = sum(1 for line in exp_path.read_text(encoding="utf-8").splitlines() if line.strip())
+    return {
+        "updated_at": _iso(_utc_now()),
+        "host_payload": payload,
+        "host_input_chars": host_input_chars,
+        "host_input_scope": "synthesis_request.json + claim_review_request.json + expansions.jsonl（同口径字符量，不是计费 token）",
+        "estimated_tokens": {"method": "chars/4 粗略估算，仅作体量参照", "rough_tokens": host_input_chars // 4},
+        "retrieval": {
+            "requests_total": budget.get("used_total", len(ledger)),
+            "remaining_total": budget.get("remaining_total"),
+            "by_kind": by_kind, "by_platform": by_platform,
+            "elapsed_s": budget.get("elapsed_s"),
+            "cache_entries": len(cache) if isinstance(cache, dict) else None,
+            "expansions": expansions,
+            "note": "每次桥调用计 1 次受控调用；桥内部页面自发流量对 Python 不可见，不记为 0。",
+        },
+        "model_usage": {"observed": False,
+                        "note": "AIR 为宿主模式，不调用模型 API；宿主模型的输入/输出 token 与费用在本机不可观测。"},
+    }
+
+
+def _write_usage(run_dir, *, stage=None, elapsed_s=None):
+    run_dir = Path(run_dir)
+    usage = _host_payload_usage(run_dir)
+    path = run_dir / "usage.json"
+    previous = _load_json(path) or {}
+    if stage and elapsed_s is not None:
+        stages = previous.get("stages") if isinstance(previous.get("stages"), dict) else {}
+        stages[stage] = {"elapsed_s": round(float(elapsed_s), 3)}
+        usage["stages"] = stages
+    elif previous.get("stages"):
+        usage["stages"] = previous["stages"]
+    _write_json(path, usage)
+    return usage
+
+
+def expand(run_dir, evidence_id, *, quote=None, radius=None):
+    """Expand one source on demand (A3): full source + wider excerpt around a quote."""
+    run_dir = Path(run_dir)
+    evidence_pack = _load_json(run_dir / "evidence.json")
+    if not evidence_pack:
+        raise ValueError(f"run directory is missing evidence.json: {run_dir}")
+    result = expand_evidence(evidence_pack, evidence_id, quote=quote, radius=radius)
+    if result is None:
+        raise ValueError(f"unknown evidence_id: {evidence_id}")
+    with (run_dir / "expansions.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({
+            "at": _iso(_utc_now()), "evidence_id": evidence_id, "quote": quote or "",
+            "radius": radius, "reason": (result.get("matched") or {}).get("reason"),
+        }, ensure_ascii=False) + "\n")
+    _write_usage(run_dir)
+    result["run_dir"] = str(run_dir)
+    return result
+
+
+def usage(run_dir):
+    """Return (and refresh) the measured payload/usage summary for a run."""
+    run_dir = Path(run_dir)
+    if not (run_dir / "evidence.json").is_file() and not (run_dir / "manifest.json").is_file():
+        raise ValueError(f"not a research run directory: {run_dir}")
+    return _write_usage(run_dir)
 
 
 def _progress_printer(progress):
@@ -296,6 +393,7 @@ def _text_cell(value):
 
 def _validate_and_render(run_dir, synthesis_path=None, claim_review_path=None, progress=None):
     run_dir = Path(run_dir)
+    validate_started = time.monotonic()
     emit = _progress_printer(progress)
     plan = _load_json(run_dir / "plan.json")
     evidence_pack = _load_json(run_dir / "evidence.json")
@@ -359,6 +457,7 @@ def _validate_and_render(run_dir, synthesis_path=None, claim_review_path=None, p
                                    if pending else "已校验并成稿；可运行 air research --validate <run_dir> 复核"),
                      "artifacts": _artifact_paths(run_dir)})
     _write_json(run_dir / "manifest.json", manifest)
+    _write_usage(run_dir, stage="validate", elapsed_s=time.monotonic() - validate_started)
     emit(f"[research] 校验完成：{acceptance['status']}；入榜 {len(validation['ranking'])} 条，单一线索 {len(validation['single_clues'])} 条，推断 {len(validation['inferred_claims'])} 条，证据不足 {len(validation['insufficient_claims'])} 条，待复核 {len(validation['pending_claims'])} 条")
     return {"status": acceptance["status"], "run_id": manifest.get("run_id") or evidence_pack.get("run_id"),
             "run_dir": str(run_dir), "report_path": str(run_dir / "report.md"),
@@ -397,6 +496,7 @@ def _artifact_paths(run_dir):
 
 
 def _retrieve(plan, run_dir, window, limits, *, existing_budget=None, progress=None, commands=None):
+    retrieve_started = time.monotonic()
     emit = _progress_printer(progress)
     run_id = plan["run_id"]
     window_start = parse_ts(window["start_utc"])
@@ -593,6 +693,7 @@ def _retrieve(plan, run_dir, window, limits, *, existing_budget=None, progress=N
                       else "所有请求来源均失败，无法交付简报；检查错误后重跑"),
     }
     _write_json(run_dir / "manifest.json", manifest)
+    _write_usage(run_dir, stage="retrieve", elapsed_s=time.monotonic() - retrieve_started)
     return {"status": manifest["status"], "run_id": run_id, "run_dir": str(run_dir),
             "manifest_path": str(run_dir / "manifest.json"),
             "evidence_path": str(run_dir / "evidence.json"),

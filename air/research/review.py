@@ -234,15 +234,20 @@ def _review_source_view(item):
 
 
 def build_review_request(synthesis, evidence_pack):
-    """Build the blind review input: claim + source + quote + context only.
+    """Build the blind review input (v2): claim + sources (once) + quote + context.
 
     Deliberately contains no proposed ranking, vote counts, host notes or
-    role hints (support/counterexample).  The reviewer must judge every
-    candidate from the claim and source alone.
+    role hints (support/counterexample).  Each referenced source document is
+    stored exactly once in ``sources`` keyed by ``evidence_id``; every
+    candidate only carries its verbatim quote, the ±CONTEXT_RADIUS character
+    context around the located quote and the bound hashes.  Reviewers expand
+    disputed sources on demand with ``expand_evidence`` (``air research
+    --expand``).  The reviewer output schema and binding rules are unchanged.
     """
     synthesis = synthesis if isinstance(synthesis, dict) else {}
     items = evidence_pack.get("items") or []
     by_id = {item.get("evidence_id"): item for item in items}
+    sources = {}
     claims = []
     for index, claim in enumerate(synthesis.get("pain_points") or []):
         if not isinstance(claim, dict):
@@ -257,10 +262,12 @@ def build_review_request(synthesis, evidence_pack):
             record = {"evidence_id": eid, "quote": quote, "quote_hash": None,
                       "context_hash": None, "location": None}
             if item is None:
-                record.update({"problem": "unknown_evidence_id", "source": None, "context": None})
+                record.update({"problem": "unknown_evidence_id", "source_ref": None, "context": None})
                 candidates.append(record)
                 continue
-            record["source"] = _review_source_view(item)
+            if eid not in sources:
+                sources[eid] = _review_source_view(item)
+            record["source_ref"] = eid
             if not item.get("deep_read"):
                 record.update({"problem": "not_deep_read", "context": None})
                 candidates.append(record)
@@ -286,12 +293,14 @@ def build_review_request(synthesis, evidence_pack):
         claims.append({"claim_id": cid, "claim_hash": ch, "claim": claim_payload(claim),
                        "limitations": _clean(claim.get("limitations")), "candidates": candidates})
     return {
-        "schema": "air.research.claim_review_request.v1",
+        "schema": "air.research.claim_review_request.v2",
         "run_id": evidence_pack.get("run_id"),
         "query": evidence_pack.get("query"),
         "window": evidence_pack.get("window"),
+        "sources": sources,
         "instructions": {
             "role": "你是独立复核者。只根据给出的主张、来源原文、引用及其上下文，判断每一条候选引用对这条主张意味着什么。",
+            "layout": "每份来源原文只在 `sources` 里按 evidence_id 存一次；候选只给 evidence_id、quote、±180 字上下文与绑定哈希。遇到否定、时间、归属不清或争议时，用 `air research --expand <run_dir> --evidence <evidence_id> --quote \"<quote>\" --json` 展开全文或更大上下文再判断，不要凭印象补全。",
             "verdicts": {
                 "direct_support": "原句直接支持主张（或主张的明确组成部分）；才可投票。",
                 "counterexample": "原句直接反驳、削弱主张，或提供与主张相反的实例。",
@@ -323,6 +332,46 @@ def build_review_request(synthesis, evidence_pack):
         },
         "claims": claims,
     }
+
+
+def expand_evidence(evidence_pack, evidence_id, *, quote=None, radius=None):
+    """Return the full stored source plus an optional wider excerpt around a quote.
+
+    Expansion is the on-demand path for negative, temporal, attribution or
+    ownership doubts.  ``radius=None`` returns the whole normalized segment
+    (body or comment) that contains the quote; an integer widens the window
+    by at least the quote length on both sides.
+    """
+    items = evidence_pack.get("items") or []
+    item = next((it for it in items if it.get("evidence_id") == evidence_id), None)
+    if item is None:
+        return None
+    window = evidence_pack.get("window")
+    result = {"evidence_id": evidence_id, "source": _review_source_view(item), "matched": None}
+    if not quote:
+        return result
+    ok, location, offset, _context, reason = locate_with_context(item, quote, window=window)
+    needle = normalize_quote_text(quote)
+    if not ok:
+        result["matched"] = {"quote": needle, "location": location, "offset": offset,
+                             "reason": reason, "excerpt": None, "full_segment": False}
+        return result
+    segment = ""
+    for loc, text, invalid in _quote_segments(item, window):
+        if loc == location and invalid is None:
+            segment = normalize_quote_text(text)
+            break
+    if radius is None:
+        start, end = 0, len(segment)
+    else:
+        pad = max(0, int(radius))
+        start = max(0, offset - pad)
+        end = min(len(segment), offset + len(needle) + pad)
+    result["matched"] = {"quote": needle, "location": location, "offset": offset,
+                         "reason": "ok", "excerpt": segment[start:end],
+                         "full_segment": radius is None, "segment_chars": len(segment),
+                         "excerpt_start": start, "excerpt_end": end}
+    return result
 
 
 def match_review_record(reviews, *, claim_id, claim_hash_value, evidence_id,
