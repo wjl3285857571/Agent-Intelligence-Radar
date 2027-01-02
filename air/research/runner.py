@@ -817,6 +817,8 @@ def _validate_discovery_run(run_dir, synthesis_path=None, *, progress=None):
     _write_json(run_dir / "verification.json", {
         "schema": validation["schema"], "verification": validation["verification"],
         "citation_issues": validation["citation_issues"], "rejected": validation["rejected"],
+        "requirements": validation["requirements"],
+        "requirement_issues": validation["requirement_issues"],
         "duplicates_removed": validation["duplicates_removed"],
         "recall": validation["recall"], "completion": validation["completion"],
     })

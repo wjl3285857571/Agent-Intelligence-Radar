@@ -23,6 +23,7 @@ GAP_KIND_NAMES = {
     "check_failed": "核对失败",
     "limit_interrupted": "预算或时限中断",
     "unverified": "未验证",
+    "insufficient_requirement_evidence": "必要条件依据不足",
 }
 
 
@@ -60,6 +61,19 @@ def _gap_text(gap, limit=220):
     detail = _short(gap.get("detail") or "", limit)
     text = f"{head}：{detail}" if detail else head
     return _short(text, limit).rstrip("。；;，, ")
+
+
+def _reason_text(reason):
+    """Render machine requirement reasons for the chat reply."""
+    text = str(reason or "")
+    prefixes = (
+        ("composite_requirement_requires_evidence:", "组合条件缺少同句/同行原文依据："),
+        ("insufficient_requirement_evidence:", "必要条件缺少逐字依据，已降为待核实："),
+    )
+    for prefix, label in prefixes:
+        if text.startswith(prefix):
+            return label + text[len(prefix):]
+    return text
 
 
 def compose_chat_answer(*, query, validation, acceptance, evidence_pack=None, synthesis=None,
@@ -181,13 +195,15 @@ def _compose_project_or_method(plan, validation, single_clues):
                 bits.append("局限：" + _short(point.get("limitations"), 100))
             if point.get("evidence"):
                 bits.append(f"依据 {len(point.get('evidence'))} 条")
+            if point.get("requirement_evidence"):
+                bits.append(f"逐项条件依据 {len(point.get('requirement_evidence'))} 条已核验")
             lines.append(" ".join(bits))
     else:
         lines.append("本轮没有找到同时满足主题、实现/内容依据与可追溯来源的条目；没有可靠结果时不硬凑推荐。")
     needs = validation.get("needs_verification") or []
     if needs:
         lines.append("待核实：" + _join_names([
-            f"{_short(n.get('repo') or n.get('name'), 40)}（{n.get('reason')}）" for n in needs]) + "。")
+            f"{_short(n.get('repo') or n.get('name'), 40)}（{_reason_text(n.get('reason'))}）" for n in needs]) + "。")
     insufficient = validation.get("insufficient") or []
     if insufficient:
         lines.append("未推荐（证据不足或只有概念）：" + _join_names([

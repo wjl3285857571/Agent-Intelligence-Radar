@@ -1397,3 +1397,417 @@ def test_error_classifier_prefers_declared_last_failure_over_earlier_attempt_tex
     )
     assert "PLATFORM_BLOCKED" in str(failure)
     assert _classify_error(failure)[0] == "NEED_CONFIG"
+
+
+# ---------------------------------------------------------------- composite requirements
+
+class PhotoCompositeBackend(FakeBackend):
+    """Candidates for the unfamiliar batch background-removal request.
+
+    Only one repository states batch background removal from photos and
+    offline use in one continuous capability sentence.  The others repeat the
+    individual nouns in separate sentences, in a roadmap section, or not at
+    all, mirroring the frozen live sample.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.queries_seen = []
+        self.repos = {
+            "pixcut/batchoffline": self._photo_repo(
+                "pixcut/batchoffline",
+                "Offline batch background removal for photos",
+                "# PixCut Batch\n\nBatch remove background from photos entirely offline.\n"
+                "Runs locally with no internet connection.\n",
+                ["pixcut/remove_background.py", "README.md"]),
+            "frame/photos": self._photo_repo(
+                "frame/photos",
+                "DIY offline digital photo frame",
+                "# PhotoFrame\n\nA DIY digital photo frame for your desk.\n"
+                "**Offline**: Works also if no internet connection is available.\n"
+                "It syncs photos with a local server.\n",
+                ["framework/ui.py", "README.md"]),
+            "flip/flipfile": self._photo_repo(
+                "flip/flipfile",
+                "Offline file toolbox",
+                "# Flipfile\n\n**Remove BG** removes the background from photos in one click.\n"
+                "**A whole batch at once** converts many documents together.\n"
+                "Runs fully offline.\n",
+                ["src/background.rs", "src/batch.rs", "README.md"]),
+            "single/offline-bg": self._photo_repo(
+                "single/offline-bg",
+                "Remove photo background offline",
+                "# SingleCut\n\nRemove the background from photos while offline.\n",
+                ["singlecut/cut.py", "README.md"]),
+            "batch/onlybg": self._photo_repo(
+                "batch/onlybg",
+                "Batch background removal",
+                "# BatchBG\n\nBatch remove the background from photos.\n",
+                ["batchbg/remove.py", "README.md"]),
+            "future/faker": self._photo_repo(
+                "future/faker",
+                "Offline photo utilities",
+                "# FakeFuture\n\nOffline photo utilities for your desktop.\n\n"
+                "## Roadmap\n\nBatch remove background from photos in a future release.\n",
+                ["future/ui.py", "README.md"]),
+        }
+
+    def _photo_repo(self, full_name, description, readme, tree):
+        return {"full_name": full_name, "description": description, "stars": 12, "forks": 1,
+                "pushed_at": "2026-12-20T00:00:00Z", "topics": ["photos"],
+                "owner": full_name.split("/")[0], "default_branch": "main",
+                "archived": False, "license": "MIT", "readme": readme,
+                "tree": tree, "releases": []}
+
+    def search_repos(self, query, limit=8):
+        self.calls.append(("search_repos", query))
+        self.queries_seen.append(query)
+        return [self._row(name) for name in self.repos][:limit]
+
+    def repo_details(self, full_name):
+        self.calls.append(("repo_details", full_name))
+        return self._row(full_name)
+
+    def repo_readme(self, full_name, branch="main"):
+        return {"path": "README.md", "text": self.repos[full_name]["readme"],
+                "url": f"https://github.com/{full_name}/blob/{branch}/README.md"}
+
+    def repo_tree(self, full_name, branch="main"):
+        return list(self.repos[full_name]["tree"])
+
+    def owner_repos(self, owner, limit=8):
+        return []
+
+    def forks(self, full_name, limit=5):
+        return []
+
+
+PHOTO_QUESTION = "帮我在 GitHub 上找能批量去除照片背景、支持离线使用的开源项目"
+PHOTO_BACKGROUND = "检索词：background removal, batch, offline"
+
+
+def test_composite_photo_request_keeps_action_phrase_and_never_merges_synonyms():
+    from air.research.projects import build_requirement_profiles
+
+    plan = decompose(PHOTO_QUESTION, sources=["github"], depth="standard",
+                     background=PHOTO_BACKGROUND)
+    queries = [row["query"] for row in build_discovery_queries(plan, depth="standard")["github"]]
+    assert any("批量去除照片背景" in q and "离线使用" in q for q in queries), queries
+    assert any('"background removal"' in q and "batch" in q.lower()
+               and "photos" in q.lower() and "offline" in q.lower() for q in queries), queries
+    assert not any('"photos images"' in q for q in queries), queries
+    assert not any('"offline local"' in q for q in queries), queries
+
+    profiles = build_requirement_profiles(["批量去除照片背景", "离线使用"],
+                                          ["background removal", "batch", "offline"])
+    composite = next(p for p in profiles if p["label"] == "批量去除照片背景")
+    clusters = [cluster["terms"] for cluster in composite["term_clusters"]]
+    assert composite["kind"] == "composite"
+    assert ["background removal"] in clusters and ["batch"] in clusters
+    # "offline" is covered by the separate simple requirement, not duplicated.
+    assert all("offline" not in terms for terms in clusters)
+
+
+def test_composite_same_line_multisentence_quote_counts_but_separate_lines_do_not():
+    from air.research.projects import _profile_match_in_quote, build_requirement_profiles
+
+    composite = build_requirement_profiles(
+        ["批量去除照片背景", "离线使用"], ["background removal", "batch", "offline"])[0]
+    same_line = (
+        "- **Batch editing.** Apply a recipe to a whole folder. For example, use AI "
+        "background removal on all your product photos at once."
+    )
+    assert _profile_match_in_quote(same_line, composite)[0] is True
+    separate_lines = (
+        "- **Remove BG**: remove the background from photos.\n"
+        "- **A whole batch at once**: convert many files together."
+    )
+    assert _profile_match_in_quote(separate_lines, composite)[0] is False
+
+
+def test_composite_requirement_requires_same_unit_evidence_before_recommendation(tmp_path):
+    backend = PhotoCompositeBackend()
+    run_dir = tmp_path / "photo-run"
+    out = run_research(PHOTO_QUESTION, sources=["github"], depth="deep",
+                       background=PHOTO_BACKGROUND, output_dir=str(run_dir),
+                       run_id="photo-composite", discovery_backend=backend, now=NOW)
+    assert out["status"] == "needs_host_synthesis"
+    assert not any('"photos images"' in q for q in backend.queries_seen)
+    assert not any('"offline local"' in q for q in backend.queries_seen)
+    assert any('"background removal"' in q and "batch" in q.lower() and "photos" in q.lower()
+               for q in backend.queries_seen)
+
+    evaluation = json.loads((run_dir / "evaluation.json").read_text(encoding="utf-8"))
+    by_repo = {e["repo"]: e for e in evaluation["evaluations"]}
+    assert by_repo["pixcut/batchoffline"]["status"] == "recommended"
+    for repo in ("frame/photos", "flip/flipfile", "single/offline-bg", "future/faker"):
+        assert by_repo[repo]["status"] == "needs_verification", (repo, by_repo[repo]["status"])
+        assert by_repo[repo]["reason"].startswith("composite_requirement_requires_evidence:")
+    assert by_repo["batch/onlybg"]["status"] == "insufficient_content"
+    assert by_repo["batch/onlybg"]["missing_constraints"] == ["离线使用"]
+
+    coverage = json.loads((run_dir / "coverage.json").read_text(encoding="utf-8"))
+    kinds = {p["label"]: p["kind"] for p in coverage["requirements"]}
+    assert kinds == {"批量去除照片背景": "composite", "离线使用": "simple"}
+    assert coverage["completion"]["requirement_evidence_pending"] is True
+
+    # Negative synthetic host synthesis: offline-only quote for a photo frame,
+    # a multi-line quote spanning two separate Flipfile sentences, and a
+    # roadmap sentence must not be promoted into recommendations.
+    negative = {
+        "schema": "air.research.discovery_synthesis.v1",
+        "projects": [
+            {"name": "PhotoFrame", "repo": "frame/photos", "status": "recommended",
+             "evidence": [{"evidence_id": "readme:frame/photos",
+                           "quote": "Works also if no internet connection is available."}],
+             "conditions": [{"requirement": "离线使用", "evidence_id": "readme:frame/photos",
+                             "quote": "Works also if no internet connection is available."}]},
+            {"name": "Flipfile", "repo": "flip/flipfile", "status": "recommended",
+             "evidence": [{"evidence_id": "readme:flip/flipfile",
+                           "quote": "**Remove BG** removes the background from photos in one click.\n"
+                                    "**A whole batch at once** converts many documents together."}],
+             "conditions": [
+                 {"requirement": "批量去除照片背景", "evidence_id": "readme:flip/flipfile",
+                  "quote": "**Remove BG** removes the background from photos in one click.\n"
+                           "**A whole batch at once** converts many documents together."},
+                 {"requirement": "离线使用", "evidence_id": "readme:flip/flipfile",
+                  "quote": "Runs fully offline."}]},
+            {"name": "FakeFuture", "repo": "future/faker", "status": "recommended",
+             "evidence": [{"evidence_id": "readme:future/faker",
+                           "quote": "Batch remove background from photos in a future release."}],
+             "conditions": [
+                 {"requirement": "批量去除照片背景", "evidence_id": "readme:future/faker",
+                  "quote": "Batch remove background from photos in a future release."},
+                 {"requirement": "离线使用", "evidence_id": "readme:future/faker",
+                  "quote": "Offline photo utilities for your desktop."}]},
+        ],
+    }
+    neg_path = tmp_path / "negative.json"
+    neg_path.write_text(json.dumps(negative, ensure_ascii=False), encoding="utf-8")
+    neg_out = run_research(resume=str(run_dir), synthesis_path=str(neg_path), now=NOW)
+    assert neg_out["status"] == "证据不足"
+    ranking = json.loads((run_dir / "ranking.json").read_text(encoding="utf-8"))
+    assert ranking["recommendations"] == []
+    assert ranking["completion"]["has_recommendation"] is False
+    need_repos = {n["repo"]: n["reason"] for n in ranking["needs_verification"]}
+    for repo in ("frame/photos", "flip/flipfile", "future/faker"):
+        assert need_repos[repo].startswith("insufficient_requirement_evidence:"), need_repos
+    verification = json.loads((run_dir / "verification.json").read_text(encoding="utf-8"))
+    reasons = {(i["repo"], i.get("requirement"), i["reason"])
+               for i in verification["requirement_issues"]}
+    assert ("future/faker", "批量去除照片背景",
+            "condition_quote_outside_current_capability") in reasons
+    assert ("frame/photos", "批量去除照片背景", "missing_requirement_evidence") in reasons
+    neg_report = (run_dir / "report.md").read_text(encoding="utf-8")
+    assert "条件核验问题" in neg_report
+    assert "引文来自未来/计划章节" in neg_report
+
+    # Positive host synthesis: one same-sentence quote proves every required
+    # condition, so the candidate stays recommended and the run can complete.
+    good_quote = "Batch remove background from photos entirely offline."
+    positive = {
+        "schema": "air.research.discovery_synthesis.v1",
+        "projects": [{
+            "name": "PixCut Batch", "repo": "pixcut/batchoffline", "status": "recommended",
+            "mechanism": "本地批量去背景并离线运行", "why": "同一句明确给出批量、去背景、照片和离线",
+            "evidence": [{"evidence_id": "readme:pixcut/batchoffline", "quote": good_quote}],
+            "conditions": [
+                {"requirement": "批量去除照片背景", "evidence_id": "readme:pixcut/batchoffline",
+                 "quote": good_quote},
+                {"requirement": "离线使用", "evidence_id": "readme:pixcut/batchoffline",
+                 "quote": good_quote},
+            ],
+        }],
+    }
+    pos_path = tmp_path / "positive.json"
+    pos_path.write_text(json.dumps(positive, ensure_ascii=False), encoding="utf-8")
+    pos_out = run_research(resume=str(run_dir), synthesis_path=str(pos_path), now=NOW)
+    assert pos_out["status"] == "完整通过"
+    ranking = json.loads((run_dir / "ranking.json").read_text(encoding="utf-8"))
+    recs = ranking["recommendations"]
+    assert [r["repo"] for r in recs] == ["pixcut/batchoffline"]
+    assert recs[0]["requirements_checked"] == ["批量去除照片背景", "离线使用"]
+    assert len(recs[0]["requirement_evidence"]) == 2
+    checks = {c["constraint"]: c for c in recs[0]["evaluation"]["constraint_checks"]}
+    assert checks["批量去除照片背景"]["kind"] == "composite"
+    assert checks["批量去除照片背景"]["matched"] is True
+    assert checks["批量去除照片背景"]["evidence_id"] == "readme:pixcut/batchoffline"
+    assert ranking["completion"]["status"] == "完整通过"
+    verification = json.loads((run_dir / "verification.json").read_text(encoding="utf-8"))
+    assert verification["requirement_issues"] == []
+    pos_report = (run_dir / "report.md").read_text(encoding="utf-8")
+    assert "逐项条件依据" in pos_report
+    assert "批量去除照片背景」✓（同句/同行原文已核验）" in pos_report
+    pos_answer = (run_dir / "answer.md").read_text(encoding="utf-8")
+    assert "逐项条件依据 2 条已核验" in pos_answer
+
+    # Mixing one valid recommendation with one unsupported candidate must not
+    # keep the whole run at "完整通过".
+    mixed = {
+        "schema": "air.research.discovery_synthesis.v1",
+        "projects": positive["projects"] + [negative["projects"][0]],
+    }
+    mixed_path = tmp_path / "mixed.json"
+    mixed_path.write_text(json.dumps(mixed, ensure_ascii=False), encoding="utf-8")
+    mixed_out = run_research(resume=str(run_dir), synthesis_path=str(mixed_path), now=NOW)
+    assert mixed_out["status"] == "部分完成"
+    ranking = json.loads((run_dir / "ranking.json").read_text(encoding="utf-8"))
+    assert [r["repo"] for r in ranking["recommendations"]] == ["pixcut/batchoffline"]
+    assert any(n["repo"] == "frame/photos" for n in ranking["needs_verification"])
+    assert ranking["completion"]["complete"] is False
+
+
+def test_legacy_frozen_evidence_without_requirements_field_still_rejects_offline_only_quote(tmp_path):
+    backend = PhotoCompositeBackend()
+    plan = decompose(PHOTO_QUESTION, sources=["github"], depth="deep", background=PHOTO_BACKGROUND)
+    plan.update({"run_id": "legacy-frozen", "window": {"days": None,
+                 "start_utc": "1970-01-01T00:00:00Z", "end_utc": "2027-01-01T12:00:00Z",
+                 "open_ended": True},
+                 "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+    result = run_project_discovery(plan, backend, tmp_path / "legacy", now=NOW)
+    pack = result["evidence_pack"]
+    # Frozen b1d96c7 evidence has hard_constraints and host terms, but no
+    # precomputed coverage.requirements; validation must rebuild profiles.
+    pack["coverage"].pop("requirements", None)
+    synthesised = {
+        "schema": "air.research.discovery_synthesis.v1",
+        "projects": [{
+            "name": "PhotoFrame", "repo": "frame/photos", "status": "recommended",
+            "evidence": [{"evidence_id": "readme:frame/photos",
+                          "quote": "Works also if no internet connection is available."}],
+        }],
+    }
+    validation = validate_discovery_synthesis(synthesised, pack, result)
+    assert validation["recommendations"] == []
+    assert validation["completion"]["status"] == "证据不足"
+    assert validation["completion"]["complete"] is False
+    needs = {n["repo"]: n["reason"] for n in validation["needs_verification"]}
+    assert needs["frame/photos"] == "insufficient_requirement_evidence:批量去除照片背景"
+    assert any(i["repo"] == "frame/photos" and i["requirement"] == "批量去除照片背景"
+               and i["reason"] == "missing_requirement_evidence"
+               for i in validation["requirement_issues"])
+
+
+class ContractScanBackend(FakeBackend):
+    """Cross-domain check: a composite built only from known glossary words."""
+
+    def __init__(self):
+        super().__init__()
+        self.repos = {
+            "ocr/contract-table": {
+                "full_name": "ocr/contract-table",
+                "description": "Recognizes scanned contracts and extracts tables",
+                "stars": 9, "forks": 1, "pushed_at": "2026-12-20T00:00:00Z",
+                "topics": ["ocr"], "owner": "ocr", "default_branch": "main",
+                "archived": False, "license": "MIT",
+                "readme": "# Contract Table OCR\n\nRecognizes scanned contracts and extracts tables into spreadsheets.\n",
+                "tree": ["ocr/scan.py", "ocr/table.py", "README.md"], "releases": [],
+            },
+            "template/contract-only": {
+                "full_name": "template/contract-only",
+                "description": "Recognizes and extracts tables from contract templates",
+                "stars": 20, "forks": 2, "pushed_at": "2026-12-21T00:00:00Z",
+                "topics": ["contract"], "owner": "template", "default_branch": "main",
+                "archived": False, "license": "MIT",
+                "readme": "# Contract Templates\n\nRecognizes and extracts tables from contract templates.\n",
+                "tree": ["templates/extract.py", "README.md"], "releases": [],
+            },
+        }
+
+    def search_repos(self, query, limit=8):
+        self.calls.append(("search_repos", query))
+        return [self._row(name) for name in self.repos][:limit]
+
+    def repo_details(self, full_name):
+        return self._row(full_name)
+
+    def repo_readme(self, full_name, branch="main"):
+        return {"path": "README.md", "text": self.repos[full_name]["readme"],
+                "url": f"https://github.com/{full_name}/blob/{branch}/README.md"}
+
+    def repo_tree(self, full_name, branch="main"):
+        return list(self.repos[full_name]["tree"])
+
+    def owner_repos(self, owner, limit=8):
+        return []
+
+    def forks(self, full_name, limit=5):
+        return []
+
+
+def test_cross_domain_composite_contract_scan_keeps_all_concepts_and_downgrades_single_noun(tmp_path):
+    question = "帮我找能识别合同扫描件并提取表格的工具"
+    plan = decompose(question, sources=["github"], depth="standard")
+    queries = [row["query"] for row in build_discovery_queries(plan, depth="standard")["github"]]
+    assert any("contract" in q and "scan" in q for q in queries), queries
+
+    backend = ContractScanBackend()
+    run_dir = tmp_path / "contract-run"
+    out = run_research(question, sources=["github"], depth="deep",
+                       output_dir=str(run_dir), run_id="contract-composite",
+                       discovery_backend=backend, now=NOW)
+    assert out["status"] == "needs_host_synthesis"
+    evaluation = json.loads((run_dir / "evaluation.json").read_text(encoding="utf-8"))
+    by_repo = {e["repo"]: e for e in evaluation["evaluations"]}
+    assert by_repo["ocr/contract-table"]["status"] == "recommended"
+    assert by_repo["template/contract-only"]["status"] == "needs_verification"
+    assert by_repo["template/contract-only"]["reason"] == \
+        "composite_requirement_requires_evidence:合同扫描件"
+
+    # Claiming the composite condition with a contract-only sentence must fail
+    # the same-unit evidence check instead of letting "contract" satisfy it.
+    contract_only_quote = "Recognizes and extracts tables from contract templates."
+    bad = {
+        "schema": "air.research.discovery_synthesis.v1",
+        "projects": [{
+            "name": "Contract Templates", "repo": "template/contract-only",
+            "status": "recommended",
+            "evidence": [{"evidence_id": "readme:template/contract-only",
+                          "quote": contract_only_quote}],
+            "conditions": [
+                {"requirement": "合同扫描件", "evidence_id": "readme:template/contract-only",
+                 "quote": contract_only_quote},
+                {"requirement": "表格", "evidence_id": "readme:template/contract-only",
+                 "quote": contract_only_quote},
+                {"requirement": "识别", "evidence_id": "readme:template/contract-only",
+                 "quote": contract_only_quote},
+                {"requirement": "提取", "evidence_id": "readme:template/contract-only",
+                 "quote": contract_only_quote},
+            ],
+        }],
+    }
+    bad_path = tmp_path / "bad-contract.json"
+    bad_path.write_text(json.dumps(bad, ensure_ascii=False), encoding="utf-8")
+    bad_out = run_research(resume=str(run_dir), synthesis_path=str(bad_path), now=NOW)
+    assert bad_out["status"] == "证据不足"
+    verification = json.loads((run_dir / "verification.json").read_text(encoding="utf-8"))
+    assert any(i["repo"] == "template/contract-only" and i["requirement"] == "合同扫描件"
+               and i["reason"] == "requirement_not_supported_by_quote"
+               for i in verification["requirement_issues"])
+
+    good_quote = "Recognizes scanned contracts and extracts tables into spreadsheets."
+    good = {
+        "schema": "air.research.discovery_synthesis.v1",
+        "projects": [{
+            "name": "Contract Table OCR", "repo": "ocr/contract-table",
+            "status": "recommended",
+            "evidence": [{"evidence_id": "readme:ocr/contract-table", "quote": good_quote}],
+            "conditions": [
+                {"requirement": "合同扫描件", "evidence_id": "readme:ocr/contract-table",
+                 "quote": good_quote},
+                {"requirement": "表格", "evidence_id": "readme:ocr/contract-table",
+                 "quote": good_quote},
+                {"requirement": "识别", "evidence_id": "readme:ocr/contract-table",
+                 "quote": good_quote},
+                {"requirement": "提取", "evidence_id": "readme:ocr/contract-table",
+                 "quote": good_quote},
+            ],
+        }],
+    }
+    good_path = tmp_path / "good-contract.json"
+    good_path.write_text(json.dumps(good, ensure_ascii=False), encoding="utf-8")
+    good_out = run_research(resume=str(run_dir), synthesis_path=str(good_path), now=NOW)
+    assert good_out["status"] == "完整通过"
+    ranking = json.loads((run_dir / "ranking.json").read_text(encoding="utf-8"))
+    assert [r["repo"] for r in ranking["recommendations"]] == ["ocr/contract-table"]
+    assert ranking["recommendations"][0]["requirements_checked"] == ["合同扫描件", "表格", "识别", "提取"]

@@ -541,6 +541,10 @@ def _stem_token(token):
         text = text[:-3] + "y"
     elif len(text) > 5 and text.endswith("ing"):
         text = text[:-3]
+    elif len(text) > 5 and text.endswith("ers"):
+        text = text[:-3]
+    elif len(text) > 5 and text.endswith("er"):
+        text = text[:-2]
     elif len(text) > 5 and text.endswith("ed"):
         text = text[:-2]
     elif len(text) > 4 and text.endswith("es"):
@@ -602,6 +606,219 @@ def _scrub_private_spans(query, private_spans):
     return " ".join(text.split())
 
 
+_GLOSSARY_KEYS = tuple(sorted(set(_ZH_TO_EN) | set(_CONSTRAINT_SYNONYMS), key=len, reverse=True))
+_REQUIREMENT_NOISE_WORDS = tuple(sorted(
+    set(_ZH_BOILERPLATE) | set(_LOW_SIGNAL_VERBS) | set(_ZH_CONNECTORS) | {
+        "使用", "功能", "能力", "操作", "任务", "进行", "用于", "用来", "以及", "同时", "并且",
+        "或者", "一个", "一种", "支持", "需要", "可以", "能够", "实现", "调用", "读取", "处理",
+        "运行", "管理", "搜索", "检索", "有哪些", "有什么", "怎么", "如何", "帮我", "找到",
+        # Structural particles/classifiers are not capability wording: leaving
+        # them as "residual" would turn "合同扫描件" or "照片到本地" into an
+        # unverifiable literal-only requirement.
+        "件", "到", "按", "里", "上", "中", "下", "内", "外", "时", "前", "后",
+        "及", "与", "和", "的", "地", "得", "为", "把", "将", "并", "且", "或",
+        "等", "用", "于", "对", "向", "从", "以", "之", "其", "该", "每", "各",
+    }, key=len, reverse=True))
+
+
+def _term_stems(text):
+    return {_stem_token(tok) for tok in re.findall(r"[a-z0-9]+", str(text or "").lower()) if tok}
+
+
+def _glossary_variants(key):
+    variants = []
+
+    def add(value):
+        value = str(value or "").strip().lower()
+        if value and value not in variants:
+            variants.append(value)
+
+    for value in _ZH_TO_EN.get(key, ()):
+        add(value)
+    for value in _CONSTRAINT_SYNONYMS.get(key, ()):
+        add(value)
+    for value in list(variants):
+        for alt in _TERM_VARIANTS.get(value, ()):
+            add(alt)
+    return variants
+
+
+def _glossary_key_hits(unit):
+    """Find non-overlapping known glossary keys inside one Chinese phrase."""
+    text = str(unit or "").lower()
+    masked = list(text)
+    hits = []
+    for key in _GLOSSARY_KEYS:
+        if not _has_cjk(key):
+            continue
+        start = 0
+        while True:
+            pos = text.find(key, start)
+            if pos < 0:
+                break
+            if all(masked[i] != " " for i in range(pos, pos + len(key))):
+                for i in range(pos, pos + len(key)):
+                    masked[i] = " "
+                hits.append((pos, key))
+            start = pos + len(key)
+    hits.sort()
+    return hits
+
+
+def _requirement_residual(unit, hits):
+    """Return Chinese wording not covered by known glossary keys or noise."""
+    masked = list(str(unit or "").lower())
+    for pos, key in hits:
+        for i in range(pos, pos + len(key)):
+            masked[i] = " "
+    rem = "".join(masked)
+    for noise in _REQUIREMENT_NOISE_WORDS:
+        if noise:
+            rem = rem.replace(noise, " ")
+    rem = re.sub(r"[^\u4e00-\u9fffA-Za-z0-9]+", " ", rem)
+    return " ".join(rem.split()).strip()
+
+
+def _host_term_clusters(host_terms):
+    """Group public host phrases that share a content stem (synonym cluster)."""
+    terms = []
+    for raw in host_terms or []:
+        term = " ".join(str(raw or "").split()).strip().lower()
+        if term and term not in terms:
+            terms.append(term)
+    if not terms:
+        return []
+    stems = [_term_stems(t) if not _has_cjk(t) else {t} for t in terms]
+    parent = list(range(len(terms)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i, j):
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[rj] = ri
+
+    for i in range(len(terms)):
+        for j in range(i + 1, len(terms)):
+            if stems[i] & stems[j]:
+                union(i, j)
+    grouped = {}
+    for i, term in enumerate(terms):
+        grouped.setdefault(find(i), {"terms": [], "stems": set()})
+        grouped[find(i)]["terms"].append(term)
+        grouped[find(i)]["stems"] |= stems[i]
+    return [{"terms": group["terms"], "stems": sorted(group["stems"])}
+            for group in grouped.values()]
+
+
+def _cluster_matches_simple(cluster, simple_profiles):
+    for profile in simple_profiles:
+        for variant in profile.get("variants") or []:
+            if _has_cjk(variant):
+                if any(_has_cjk(term) and (variant in term or term in variant)
+                       for term in cluster["terms"]):
+                    return True
+                continue
+            vs = _term_stems(variant)
+            if not vs:
+                continue
+            for term in cluster["terms"]:
+                if _has_cjk(term):
+                    continue
+                ts = _term_stems(term)
+                if ts and ts == vs:
+                    return True
+    return False
+
+
+def build_requirement_profiles(constraints, host_terms=None):
+    """Split user requirements into simple and composite capability profiles.
+
+    A simple requirement is covered by any one canonical variant (for example
+    ``离线`` -> offline/local).  A composite phrase such as "批量去除照片背景"
+    contains a known object ("照片") plus unexplained action/limit wording
+    ("批量去除背景").  The object alone must never satisfy it: one continuous
+    sentence/evidence unit must show the known concept and every free public
+    host-term cluster, or the literal phrase when no public terms exist.
+    """
+    constraints = [str(item).strip() for item in (constraints or []) if str(item).strip()]
+    profiles = []
+    simple_profiles = []
+    for piece in constraints:
+        if piece in _ZH_TO_EN or piece in _CONSTRAINT_SYNONYMS:
+            profile = {"label": piece, "kind": "simple",
+                       "variants": constraint_variants(piece, host_terms)}
+        else:
+            hits = _glossary_key_hits(piece)
+            residual = _requirement_residual(piece, hits)
+            if hits and (residual or len(hits) >= 2):
+                concepts = []
+                for _, key in hits:
+                    variants = _glossary_variants(key)
+                    if variants:
+                        concepts.append({"key": key, "variants": variants})
+                profile = {"label": piece, "kind": "composite", "residual": residual,
+                           "concepts": concepts, "term_clusters": [],
+                           "requires_same_unit": True,
+                           "concepts_complete": not residual}
+            else:
+                profile = {"label": piece, "kind": "simple",
+                           "variants": constraint_variants(piece, host_terms)}
+        profiles.append(profile)
+        if profile["kind"] == "simple":
+            simple_profiles.append(profile)
+
+    composites = [profile for profile in profiles if profile["kind"] == "composite"]
+    if composites:
+        free_clusters = [cluster for cluster in _host_term_clusters(host_terms)
+                         if not _cluster_matches_simple(cluster, simple_profiles)]
+        for profile in composites:
+            profile["term_clusters"] = [
+                {"terms": list(cluster["terms"]), "stems": list(cluster["stems"])}
+                for cluster in free_clusters
+            ]
+    return profiles
+
+
+def _profile_query_atoms(profile):
+    """Return per-variant lists of phrase atoms for one requirement profile."""
+    if profile.get("kind") == "simple":
+        return [[value] for value in profile.get("variants") or [] if not _has_cjk(value)][:4]
+    cluster_atoms = []
+    for cluster in profile.get("term_clusters") or []:
+        if cluster.get("terms"):
+            cluster_atoms.append(cluster["terms"][0])
+    concept_variants = []
+    for concept in profile.get("concepts") or []:
+        values = [value for value in concept.get("variants") or [] if not _has_cjk(value)]
+        if values:
+            concept_variants.append(values)
+    if cluster_atoms:
+        if concept_variants:
+            limit = max(len(values) for values in concept_variants)
+            combos = []
+            for index in range(min(limit, 4)):
+                picked = [values[min(index, len(values) - 1)] for values in concept_variants]
+                combo = cluster_atoms + picked
+                if combo not in combos:
+                    combos.append(combo)
+            return combos
+        return [cluster_atoms]
+    if profile.get("concepts_complete") and concept_variants:
+        limit = max(len(values) for values in concept_variants)
+        combos = []
+        for index in range(min(limit, 4)):
+            picked = [values[min(index, len(values) - 1)] for values in concept_variants]
+            if picked not in combos:
+                combos.append(picked)
+        return combos
+    return [[values[0]] for values in concept_variants[:4]]
+
+
 def _term_groups(terms, *, extra_pieces=None):
     groups = []
     seen = set()
@@ -646,7 +863,14 @@ def plan_discovery_terms(plan):
 
 
 def _unit_english_variants(unit, host_terms=None):
-    """Return ASCII query variants for one Chinese/English functional phrase."""
+    """Return individual ASCII variants for one Chinese/English functional phrase.
+
+    Synonyms from the glossary are returned as separate candidates; they are
+    never concatenated into one phrase (no ``"photos images"`` or
+    ``"offline local"``).  Composite phrases keep their action/limit wording in
+    the query builder through public term clusters instead of collapsing the
+    whole requirement to the one known noun.
+    """
     unit = str(unit or "").strip().lower()
     if not unit:
         return []
@@ -664,30 +888,21 @@ def _unit_english_variants(unit, host_terms=None):
     if unit in _ZH_TO_EN:
         for value in _ZH_TO_EN[unit]:
             add(value)
+        for value in _CONSTRAINT_SYNONYMS.get(unit, ()):
+            add(value)
     else:
-        matched = []
-        for zh in sorted(_ZH_TO_EN, key=len, reverse=True):
-            if zh in unit:
-                for value in _ZH_TO_EN[zh]:
-                    if value not in matched:
-                        matched.append(value)
-        ascii_tokens = re.findall(r"[a-z0-9][a-z0-9+#_.-]*", unit)
-        if ascii_tokens and matched:
-            for value in matched:
-                add(" ".join(ascii_tokens + value.split()))
-        elif matched:
-            add(" ".join(matched[:3]))
-            for value in matched[:3]:
-                add(value)
-        elif host_terms:
-            for value in host_terms:
-                add(value)
-    for value in _CONSTRAINT_SYNONYMS.get(unit, ()):
-        if not _has_cjk(value):
-            add(value)
-    if not variants and host_terms:
-        for value in host_terms:
-            add(value)
+        hits = _glossary_key_hits(unit)
+        residual = _requirement_residual(unit, hits)
+        if hits and not residual:
+            for _, key in hits:
+                for value in _glossary_variants(key):
+                    add(value)
+        elif hits:
+            # Broad recall only: keep individual known-noun variants; the
+            # composite requirement itself is verified separately.
+            for _, key in hits:
+                for value in _glossary_variants(key):
+                    add(value)
     return variants
 
 
@@ -698,28 +913,24 @@ def _query_phrase(value):
     return f'"{value}"' if " " in value else value
 
 
-def _join_query_terms(units, *, variant_index=0):
-    terms = []
-    for index, unit in enumerate(units):
-        variants = unit
-        if not variants:
-            continue
-        value = variants[min(variant_index, len(variants) - 1)]
-        if index == 0:
-            terms.append(_query_phrase(value))
-        else:
-            for token in value.split():
-                if token not in terms:
-                    terms.append(token)
-    return " ".join(term for term in terms if term)
+def _join_atoms(atom_groups):
+    """Join phrase atoms, quoting multi-word phrases and never merging synonyms."""
+    parts = []
+    for atoms in atom_groups:
+        for atom in atoms or []:
+            piece = _query_phrase(atom)
+            if piece and piece not in parts:
+                parts.append(piece)
+    return " ".join(parts)
 
 
 def _functional_github_queries(pieces, verbs, host_terms=None):
-    """Build query strings that keep every core functional unit in play."""
+    """Build query strings that keep action, object and limits in play."""
     host_terms = [str(term).strip().lower() for term in (host_terms or []) if str(term).strip()]
-    piece_variants = [(piece, _unit_english_variants(piece, host_terms)) for piece in pieces]
-    verb_variants = [(verb, _unit_english_variants(verb, host_terms)) for verb in verbs]
-    usable = [(unit, vals) for unit, vals in piece_variants + verb_variants if vals]
+    labels = list(pieces) + list(verbs)
+    profiles = build_requirement_profiles(labels, host_terms)
+    atoms_by_label = {profile["label"]: _profile_query_atoms(profile) for profile in profiles}
+    usable = [profile["label"] for profile in profiles if atoms_by_label.get(profile["label"])]
     queries = []
 
     def add(query):
@@ -732,38 +943,64 @@ def _functional_github_queries(pieces, verbs, host_terms=None):
     if primary_units and any(_has_cjk(unit) for unit in primary_units):
         add(" ".join(primary_units) + " in:name,description,readme")
 
-    # Core query: selected object phrases plus the non-generic action verb.
-    by_name = dict(usable)
-    selected_names = [name for name in primary_units if name in by_name]
+    # Core queries: selected functional profiles, one alternate wording per
+    # profile.  Every atom is a complete phrase, never a synonym pile.
+    selected_names = [name for name in primary_units if name in atoms_by_label and atoms_by_label[name]]
     if not selected_names:
-        selected_names = [unit for unit, _ in usable[:2]]
-    core_units = [by_name[name] for name in selected_names if name in by_name]
-    if core_units:
-        add(_join_query_terms(core_units, variant_index=0) + " in:name,description,readme")
-        # One alternate wording per functional unit, avoiding a single fixed
-        # synonym list as the only chance of recall.
-        if any(len(vals) > 1 for vals in core_units):
-            alternate = _join_query_terms(core_units, variant_index=1)
-            add(alternate + " in:name,description,readme")
+        selected_names = usable[:2]
+    core_atoms = [atoms_by_label[name] for name in selected_names if name in atoms_by_label]
+    if core_atoms:
+        for variant_index in (0, 1):
+            groups = [atoms[min(variant_index, len(atoms) - 1)] for atoms in core_atoms]
+            core = _join_atoms(groups)
+            if core:
+                add(core + " in:name,description,readme")
     elif host_terms:
-        add(" ".join(host_terms[:4]) + " in:name,description,readme")
+        add(_join_atoms([[hint] for hint in host_terms[:4]]) + " in:name,description,readme")
 
-    # Full functional query, including deployment/setup requirements and any
-    # host-provided terms actually consumed by retrieval.
-    full_tokens = []
-    for _unit, vals in usable:
-        for token in vals[0].split():
-            if token not in full_tokens:
-                full_tokens.append(token)
-    for hint in host_terms[:4]:
-        for token in hint.split():
-            if token not in full_tokens:
-                full_tokens.append(token)
-    if full_tokens:
-        first = _query_phrase(" ".join(full_tokens[:2]))
-        rest = " ".join(full_tokens[2:8])
-        add((first + (" " + rest if rest else "")).strip() + " in:name,description,readme")
+    # Full functional query: every required profile plus any host-provided
+    # public phrases actually consumed by retrieval.
+    full_groups = []
+    for variant_index in (0, 2):
+        groups = []
+        for profile in profiles:
+            atoms = atoms_by_label.get(profile["label"]) or []
+            if atoms:
+                groups.append(atoms[min(variant_index, len(atoms) - 1)])
+        full = _join_atoms(groups)
+        if full:
+            for hint in host_terms[:4]:
+                atom = _query_phrase(hint)
+                if atom and atom.lower() not in full.lower():
+                    full = (full + " " + atom).strip()
+            add(full + " in:name,description,readme")
+        if len([q for q in queries if q.endswith("in:name,description,readme")]) >= 4:
+            break
     return queries
+
+
+def _profile_social_phrases(pieces, verbs, host_terms=None):
+    """Natural public search phrases for community platforms.
+
+    Host-provided public phrases win.  Otherwise join one canonical variant per
+    primary requirement, never a list of synonyms.
+    """
+    host_terms = [str(term).strip().lower() for term in (host_terms or []) if str(term).strip()]
+    if host_terms:
+        return list(host_terms[:3])
+    profiles = build_requirement_profiles(list(pieces) + list(verbs), [])
+    by_label = {profile["label"]: profile for profile in profiles}
+    primary_names, _ = _select_zh_query_parts(pieces, verbs)
+    atoms = []
+    for name in primary_names:
+        profile = by_label.get(name)
+        if not profile:
+            continue
+        variants = _profile_query_atoms(profile)
+        if variants:
+            atoms.extend(variants[0])
+    phrase = " ".join(" ".join(atoms).split()[:6]).strip()
+    return [phrase] if phrase else []
 
 
 def build_discovery_queries(plan, *, depth="standard"):
@@ -778,7 +1015,8 @@ def build_discovery_queries(plan, *, depth="standard"):
     gh = []
     relaxed_queries = set()
     if research_type == "projects":
-        if verbs or host_terms:
+        profiles = build_requirement_profiles(list(pieces) + list(verbs), host_terms)
+        if verbs or host_terms or any(profile.get("kind") == "composite" for profile in profiles):
             gh.extend(_functional_github_queries(pieces, verbs, host_terms))
         else:
             zh_only = [p for p in pieces if _cjk_runs(p) and p not in _GENERIC_EN_TERMS]
@@ -825,8 +1063,12 @@ def build_discovery_queries(plan, *, depth="standard"):
         primary, _broad = _select_zh_query_parts(pieces, verbs)
         social_phrases.append(" ".join(primary))
     # Explicitly public terms, when present, are valid for community discovery
-    # too; ordinary --background never reaches this list.
-    phrases = list(host_terms[:3]) or _phrase_list(terms) or []
+    # too; ordinary --background never reaches this list.  Without host terms
+    # use canonical phrases from the requirement profiles instead of joining
+    # unrelated glossary tokens into nonsense such as "hosted self".
+    phrases = list(host_terms[:3]) or (
+        _profile_social_phrases(pieces, verbs) if research_type == "projects"
+        else _phrase_list(terms)) or []
     social_phrases.extend(phrases)
     zh_query = (plan.get("query_raw") or "").strip()
     if phrases or social_phrases:
@@ -1298,8 +1540,134 @@ def _variant_present(haystack, variant):
         start = pos + 1
 
 
+def _quote_units(text):
+    """Split source text into sentence/line units for one-operation checks."""
+    raw = re.sub(r"<br\s*/?>", "\n", str(text or ""), flags=re.IGNORECASE)
+    return [part.strip() for part in re.split(r"[.!?。！？\n\r;；]+", raw) if part.strip()]
+
+
+def _quote_lines(text):
+    """Return physical lines as units, matching the documented "same line" rule.
+
+    A Markdown bullet such as "**Batch editing.** Apply a recipe ... For
+    example, use AI background removal on all product photos at once." is one
+    line; it should not be split at inner sentence stops.  Separate lines are
+    still never merged, so "remove background" on one line and "batch" on the
+    next remain unproven.
+    """
+    raw = re.sub(r"<br\s*/?>", "\n", str(text or ""), flags=re.IGNORECASE)
+    return [part.strip() for part in re.split(r"[\n\r]+", raw) if part.strip()]
+
+
+def _position_negated(text, start, end):
+    low = str(text or "").lower()
+    prefix = low[max(0, start - 200):start]
+    breaks = list(_SENTENCE_BREAK_RE.finditer(prefix))
+    if breaks:
+        prefix = prefix[breaks[-1].end():]
+    suffix = low[end:end + 60]
+    suffix_break = _SENTENCE_BREAK_RE.search(suffix)
+    if suffix_break:
+        suffix = suffix[:suffix_break.start()]
+    return (any(marker in prefix for marker in _NEGATION_MARKERS)
+            or any(marker in suffix for marker in _POST_NEGATION_MARKERS))
+
+
+def _term_matches_unit(unit, term):
+    """Stem-based whole-phrase match inside one evidence unit, with negation guard."""
+    text = str(unit or "").lower()
+    term_l = str(term or "").strip().lower()
+    if not text or not term_l:
+        return False
+    if _has_cjk(term_l):
+        return _variant_present(text, term_l)
+    tokens = [tok for tok in re.findall(r"[a-z0-9]+", term_l) if tok]
+    stems = [_stem_token(tok) for tok in tokens]
+    if not stems:
+        return False
+    words = [(match, _stem_token(match.group(0))) for match in re.finditer(r"[a-z0-9]+", text)]
+    if not words:
+        return False
+    for stem in dict.fromkeys(stems):
+        candidates = [match for match, word_stem in words if word_stem == stem]
+        if not candidates:
+            return False
+        if not any(not _position_negated(text, match.start(), match.end()) for match in candidates):
+            return False
+    return True
+
+
+def _profile_match_in_quote(quote, profile):
+    """Return ``(matched, description)`` for one requirement against one quote.
+
+    Simple requirements accept any canonical variant.  Composite requirements
+    must be established by one continuous sentence/line showing every known
+    concept and every free public term cluster together; with no public term
+    clusters the literal composite phrase itself is required (a known noun
+    alone is never enough).
+    """
+    text = str(quote or "")
+    if profile.get("kind") == "simple":
+        low = text.lower()
+        for variant in profile.get("variants") or []:
+            if _variant_present(low, str(variant).lower()):
+                return True, str(variant)
+        return False, None
+    label = str(profile.get("label") or "").lower()
+    clusters = profile.get("term_clusters") or []
+    concepts = profile.get("concepts") or []
+    units = _quote_units(text) + _quote_lines(text)
+    if not units:
+        units = [text]
+    for unit in units:
+        low = unit.lower()
+        if _has_cjk(label) and label and label in low:
+            return True, unit[:200]
+        if not clusters and not profile.get("concepts_complete"):
+            # The known noun alone is not evidence for a composite phrase.
+            continue
+        matched_terms = []
+        ok = True
+        for concept in concepts:
+            hit = next((variant for variant in concept.get("variants") or []
+                        if _variant_present(low, str(variant).lower())), None)
+            if not hit:
+                ok = False
+                break
+            matched_terms.append(hit)
+        if not ok:
+            continue
+        if clusters:
+            for cluster in clusters:
+                hit = next((term for term in cluster.get("terms") or []
+                            if _term_matches_unit(low, term)), None)
+                if not hit:
+                    ok = False
+                    break
+                matched_terms.append(hit)
+            if ok and matched_terms:
+                return True, unit.strip()[:200]
+        elif profile.get("concepts_complete") and matched_terms:
+            # Every meaningful word is covered by known concepts (for example
+            # "合同扫描件" -> contract + scan).  Require all of them together
+            # in one evidence unit instead of letting one noun stand in for the
+            # whole capability.
+            return True, unit.strip()[:200]
+    return False, None
+
+
+def _composite_match_in_text(text, profile):
+    """Find the first single evidence unit satisfying a composite profile."""
+    for unit in _quote_units(text) + _quote_lines(text):
+        matched, description = _profile_match_in_quote(unit, profile)
+        if matched:
+            return description
+    return None
+
+
 def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_ambiguous=False,
-                        method_focus=None, constraints=None, direct=False, host_terms=None):
+                        method_focus=None, constraints=None, direct=False, host_terms=None,
+                        requirements=None):
     """Score one candidate from stored readme/tree/release/social evidence."""
     name = candidate.get("full_name") or ""
     desc = candidate.get("description") or ""
@@ -1314,14 +1682,27 @@ def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_am
     capability_text = _strip_future_sections(haystack_all)
     constraint_checks = []
     missing_constraints = []
+    unverified_constraints = []
+    if requirements is None and research_type == "projects" and constraints:
+        requirements = build_requirement_profiles(constraints, host_terms)
+    requirements = requirements or []
     if research_type == "projects" and not direct:
-        for piece in constraints or []:
-            matched = next((v for v in constraint_variants(piece, host_terms)
-                            if _variant_present(capability_text, v)), None)
-            constraint_checks.append({"constraint": piece, "matched": bool(matched),
-                                      "matched_variant": matched})
-            if not matched:
-                missing_constraints.append(piece)
+        for profile in requirements:
+            piece = profile["label"]
+            if profile.get("kind") == "composite":
+                matched = _composite_match_in_text(capability_text, profile)
+                constraint_checks.append({"constraint": piece, "kind": "composite",
+                                          "matched": bool(matched), "matched_variant": matched,
+                                          "requires_host_evidence": True})
+                if not matched:
+                    unverified_constraints.append(piece)
+            else:
+                matched = next((str(v) for v in profile.get("variants") or []
+                                if _variant_present(capability_text, str(v).lower())), None)
+                constraint_checks.append({"constraint": piece, "kind": "simple",
+                                          "matched": bool(matched), "matched_variant": matched})
+                if not matched:
+                    missing_constraints.append(piece)
     name_hits = _match_terms(combined_meta, groups)
     readme_hits = _match_terms(readme, groups)
     tree_hits = _match_terms("\n".join(tree or []), groups)
@@ -1388,6 +1769,9 @@ def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_am
             status, reason = "concept_only", "name_or_desc_only_without_implementation"
         elif missing_constraints:
             status, reason = "insufficient_content", "missing_required_capability:" + ",".join(missing_constraints)
+        elif unverified_constraints:
+            status, reason = ("needs_verification",
+                              "composite_requirement_requires_evidence:" + ",".join(unverified_constraints))
         elif aliases_ambiguous:
             status, reason = "needs_verification", "alias_ambiguous"
         elif candidate.get("archived"):
@@ -1444,6 +1828,7 @@ def _evaluate_candidate(candidate, groups, research_type, *, now_iso, aliases_am
         "code_file_count": len(code), "readme_chars": len(readme),
         "social_evidence_ids": social_hits, "evaluation_signals": eval_signals,
         "constraint_checks": constraint_checks, "missing_constraints": missing_constraints,
+        "unverified_constraints": unverified_constraints,
     }
 
 
@@ -1535,6 +1920,8 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         for item in zh_pieces + selected_verbs:
             if item and item not in constraints and item not in _GENERIC_EN_TERMS:
                 constraints.append(item)
+    requirements = (build_requirement_profiles(constraints, host_terms)
+                    if research_type == "projects" else [])
     background_present = bool((plan.get("intent") or {}).get("background")
                               or plan.get("background"))
     if host_terms:
@@ -2069,7 +2456,8 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         evaluation = _evaluate_candidate(cand, groups, research_type, now_iso=now_iso,
                                          aliases_ambiguous=bool(cand.get("alias_ambiguous")),
                                          constraints=([] if direct_repo else constraints),
-                                         direct=bool(direct_repo), host_terms=host_terms)
+                                         direct=bool(direct_repo), host_terms=host_terms,
+                                         requirements=([] if direct_repo else requirements))
         evaluation["repo_key"] = key
         evaluation["discovered_via"] = cand["discovered_via"]
         evaluation["readme_url"] = cand.get("readme_url") or cand["url"]
@@ -2226,6 +2614,10 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         "pruned_branches": len(pruned),
         "alias_leads": alias_notes,
         "hard_constraints": constraints,
+        "unverified_composite_requirements": [
+            {"repo": e["repo"], "requirements": e.get("unverified_constraints")}
+            for e in evaluations if e.get("unverified_constraints")
+        ],
         "query_expansion": query_expansion,
         "expansion_skipped": expansion_skipped,
         "missing_constraint_rejections": [{"repo": e["repo"], "stars": e.get("stars"),
@@ -2258,6 +2650,7 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         "outbound_query_guard": {"private_background_detected": bool(private_spans),
                                  "outbound_redactions": guard_redactions},
         "hard_constraints": constraints,
+        "requirements": requirements,
         "relaxed_queries_executed": relaxed_executed,
         "target_platforms": platforms,
         "required_platforms": required_platforms,
@@ -2270,9 +2663,13 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
             "status": status, "complete": bool(complete), "required_sources_ok": required_ok,
             "all_sources_ok": all(v["status"] in ("ok", "empty") for v in platform_summary.values()),
             "has_recommendation": bool(recommended),
+            "requirement_evidence_pending": bool(any(e.get("unverified_constraints")
+                                                    for e in evaluations)),
             "untracked_high_value_leads": unresolved_high_value,
             "criteria": ["必要来源已尝试且主来源可用（github）", "至少一个条目通过类型化证据校验",
-                         "无高价值未追踪线索（别名歧义已记录待核实）", "受阻来源按缺口分类并保留续跑入口"],
+                         "无高价值未追踪线索（别名歧义已记录待核实）",
+                         "每个必要条件及组合操作都有同一连续原文依据",
+                         "受阻来源按缺口分类并保留续跑入口"],
         },
     }
 
@@ -2782,6 +3179,7 @@ def write_discovery_outputs(plan, run_dir, result):
         "research_type": result["coverage"]["research_type"],
         "run_id": plan.get("run_id"), "query": plan.get("query_raw"),
         "intent": plan.get("intent"),
+        "requirements": result["coverage"].get("requirements") or [],
         "instructions": discovery_instructions(result["coverage"]["research_type"]),
         "candidates": [{"repo": e["repo"], "url": e["url"], "status": e["status"], "reason": e["reason"],
                         "score": e.get("score"), "stars": e.get("stars"),
@@ -2790,7 +3188,8 @@ def write_discovery_outputs(plan, run_dir, result):
                         "social_evidence_ids": e.get("social_evidence_ids") or [],
                         "discovered_via": e.get("discovered_via") or [],
                         "constraint_checks": e.get("constraint_checks") or [],
-                        "missing_constraints": e.get("missing_constraints") or []}
+                        "missing_constraints": e.get("missing_constraints") or [],
+                        "unverified_constraints": e.get("unverified_constraints") or []}
                        for e in result["evaluations"]],
         "coverage_summary": {"status": result["coverage"]["completion"]["status"],
                              "gaps": result["coverage"]["gaps"],
@@ -2822,8 +3221,9 @@ def discovery_instructions(research_type):
     if research_type == "projects":
         return {
             "role": "宿主模型只根据本轮已读来源写项目比较与推荐，不联网补料、不运行陌生仓库、不编造实现。",
-            "output": "写入 synthesis.json（schema=air.research.discovery_synthesis.v1）：{projects:[{name, repo, url, mechanism, why, evidence:[{evidence_id, quote}], limitations, alternatives, status}], comparison_notes, gaps}。",
+            "output": "写入 synthesis.json（schema=air.research.discovery_synthesis.v1）：{projects:[{name, repo, url, mechanism, why, evidence:[{evidence_id, quote}], conditions:[{requirement, evidence_id, quote}], limitations, alternatives, status}], comparison_notes, gaps}。conditions 必须覆盖 requirements 中每一条 label。",
             "quote_rule": "quote 必须是对应 evidence_id 的 body 或 context 中逐字连续的短引；implementation evidence 至少一条来自 readme:/tree:/release: 条目，不能只引 repo_metadata 或社媒帖子。",
+            "condition_rule": "逐条条件核验：对 requirements 中每个 label，在 conditions 写一条 requirement（与 label 完全一致）、evidence_id 与逐字 quote。组合条件（kind=composite）必须由同一句或同一行连续原文同时证明动作、对象与限制，拆成不同句或只证明其中名词不算；没有直接证据就不要推荐，写 needs_verification 或省略。程序会复核绑定、逐项覆盖与同句完整性。",
             "scoring_rule": "按机制、实现证据、完整性、维护情况、可借鉴之处与局限比较；星标只作辅助，不作为门槛，不因作者名气或同名推荐。",
         }
     return {
@@ -2835,14 +3235,15 @@ def discovery_instructions(research_type):
 
 # ------------------------------------------------------------------ project validation
 
-def _quote_in_item(item, quote):
+def _quote_in_text(text, quote):
     needle = normalize_quote_text(quote)
     if not needle:
         return False
-    haystack = normalize_quote_text(item.get("body") or "")
-    if needle in haystack:
-        return True
-    return False
+    return needle in normalize_quote_text(text or "")
+
+
+def _quote_in_item(item, quote):
+    return _quote_in_text(item.get("body") or "", quote)
 
 
 def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
@@ -2851,6 +3252,20 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
     coverage = evidence_pack.get("coverage") or {}
     research_type = evidence_pack.get("research_type") or coverage.get("research_type") or "projects"
     eval_by_key = {e["repo_key"]: e for e in (evaluation or {}).get("evaluations") or []}
+    requirement_issues = []
+    if research_type == "projects":
+        coverage_requirements = coverage.get("requirements")
+        if isinstance(coverage_requirements, list) and coverage_requirements:
+            requirements = coverage_requirements
+        elif coverage.get("hard_constraints"):
+            host_used = (coverage.get("query_expansion") or {}).get("host_terms_used") or []
+            requirements = build_requirement_profiles(coverage.get("hard_constraints") or [], host_used)
+        else:
+            requirements = []
+    else:
+        requirements = []
+    requirement_labels = [str(profile.get("label") or "") for profile in requirements
+                          if profile.get("label")]
     raw_entries = (synthesis.get("projects") if research_type == "projects" else synthesis.get("methods"))
     if raw_entries is None:
         raw_entries = synthesis.get("projects") or synthesis.get("methods") or []
@@ -2912,8 +3327,9 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
             insufficient.append({"name": name, "repo": key, "reason": "no_substantive_implementation_quote",
                                  "status": "insufficient"})
             continue
+        promotable_composite = str(eval_reason or "").startswith("composite_requirement_requires_evidence")
         if research_type == "projects" and eval_status not in ("recommended", "reference_only", None):
-            if eval_status == "needs_verification":
+            if eval_status == "needs_verification" and not promotable_composite:
                 needs_verification.append({"name": name, "repo": key,
                                            "reason": eval_reason or "evaluation_needs_verification",
                                            "status": "needs_verification",
@@ -2923,7 +3339,128 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
             needs_verification.append({"name": name, "repo": key, "reason": raw.get("reason") or "host_marked_needs_verification",
                                        "status": "needs_verification", "evidence": verified_evidence})
             continue
+        requirement_evidence = []
+        if research_type == "projects" and requirements:
+            conditions = raw.get("conditions")
+            if conditions is None:
+                conditions = raw.get("requirement_evidence")
+            condition_rows = conditions if isinstance(conditions, list) else []
+            by_requirement = {}
+            evaluation_profiles = {str(profile.get("label")): profile for profile in requirements}
+            for cond in condition_rows:
+                if not isinstance(cond, dict):
+                    requirement_issues.append({"repo": key, "requirement": None,
+                                               "reason": "condition_not_object"})
+                    continue
+                req = str(cond.get("requirement") or "").strip()
+                if req not in requirement_labels:
+                    requirement_issues.append({"repo": key, "requirement": req or None,
+                                               "reason": "unknown_requirement"})
+                    continue
+                eid = str(cond.get("evidence_id") or "")
+                quote = str(cond.get("quote") or "")
+                item = items.get(eid)
+                if item is None:
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "evidence_id": eid, "reason": "unknown_evidence_id"})
+                    continue
+                if not _quote_in_item(item, quote):
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "evidence_id": eid,
+                                               "reason": "quote_not_found_in_source"})
+                    continue
+                current_text = _strip_future_sections(item.get("body") or "")
+                if not _quote_in_text(current_text, quote):
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "evidence_id": eid,
+                                               "reason": "condition_quote_outside_current_capability"})
+                    continue
+                if item.get("kind") not in allowed_kinds:
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "evidence_id": eid,
+                                               "reason": "condition_not_substantive_source"})
+                    continue
+                matched, detail = _profile_match_in_quote(quote, evaluation_profiles[req])
+                if not matched:
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "evidence_id": eid,
+                                               "reason": "requirement_not_supported_by_quote"})
+                    continue
+                record = {"requirement": req, "evidence_id": eid, "quote": quote,
+                          "kind": item.get("kind"), "url": item.get("url"),
+                          "title": item.get("title"), "matched": detail}
+                by_requirement.setdefault(req, []).append(record)
+                if not any(ev["evidence_id"] == eid and ev["quote"] == quote
+                           for ev in verified_evidence):
+                    verified_evidence.append({"evidence_id": eid, "quote": quote,
+                                              "kind": item.get("kind"),
+                                              "url": item.get("url"), "title": item.get("title")})
+            for profile in requirements:
+                req = str(profile.get("label"))
+                if by_requirement.get(req):
+                    continue
+                # Legacy/host entries that list quotes only under evidence still
+                # pass when one verified substantive quote covers the condition.
+                for ev in verified_evidence:
+                    if ev.get("kind") not in allowed_kinds:
+                        continue
+                    ev_item = items.get(ev.get("evidence_id")) or {}
+                    ev_current = _strip_future_sections(ev_item.get("body") or "")
+                    if not _quote_in_text(ev_current, ev.get("quote") or ""):
+                        continue
+                    matched, detail = _profile_match_in_quote(ev.get("quote") or "", profile)
+                    if matched:
+                        by_requirement.setdefault(req, []).append({
+                            "requirement": req, "evidence_id": ev.get("evidence_id"),
+                            "quote": ev.get("quote"), "kind": ev.get("kind"),
+                            "url": ev.get("url"), "title": ev.get("title"),
+                            "matched": detail})
+                        break
+            missing_requirements = [
+                str(profile.get("label")) for profile in requirements
+                if not by_requirement.get(str(profile.get("label")))
+            ]
+            if missing_requirements:
+                for req in missing_requirements:
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "reason": "missing_requirement_evidence"})
+                needs_verification.append({
+                    "name": name, "repo": key,
+                    "reason": "insufficient_requirement_evidence:" + ",".join(missing_requirements),
+                    "status": "needs_verification", "evidence": verified_evidence,
+                    "requirements": [{"requirement": str(profile.get("label")),
+                                      "kind": profile.get("kind"),
+                                      "matched": bool(by_requirement.get(str(profile.get("label"))))}
+                                     for profile in requirements],
+                })
+                continue
+            requirement_evidence = [
+                by_requirement[str(profile.get("label"))][0] for profile in requirements
+            ]
+            impl_evidence = [e for e in verified_evidence if e.get("kind") in allowed_kinds]
         independent_sources = sorted({e["kind"] for e in verified_evidence})
+        evaluation_view = {k: evaluation_entry.get(k) for k in
+                           ("status", "reason", "score", "relevance", "implementation_strength",
+                            "maintenance", "completeness", "stars", "stars_aux", "pushed_at", "archived",
+                            "discovered_via", "implementation_paths", "code_file_count", "readme_chars",
+                            "mechanism_signature", "constraint_checks", "missing_constraints",
+                            "unverified_constraints")}
+        if research_type == "projects" and requirements:
+            evaluation_view["constraint_checks"] = [
+                {"constraint": record["requirement"],
+                 "kind": next((profile.get("kind") for profile in requirements
+                               if str(profile.get("label")) == record["requirement"]), "simple"),
+                 "matched": True, "matched_variant": record.get("matched"),
+                 "evidence_id": record.get("evidence_id")}
+                for record in requirement_evidence
+            ]
+            evaluation_view["missing_constraints"] = []
+            evaluation_view["unverified_constraints"] = []
+            if eval_status != "recommended":
+                evaluation_view["pre_synthesis_status"] = eval_status
+                evaluation_view["pre_synthesis_reason"] = eval_reason
+                evaluation_view["status"] = "recommended"
+                evaluation_view["reason"] = "requirement_evidence_verified"
         entry = {
             "name": name, "repo": key, "url": raw.get("url") or f"https://github.com/{key}",
             "mechanism": raw.get("mechanism") or raw.get("summary") or "",
@@ -2936,12 +3473,10 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
             "counterexample": raw.get("counterexample") or "",
             "evidence": verified_evidence, "independent_source_kinds": independent_sources,
             "implementation_evidence_count": len(impl_evidence),
+            "requirement_evidence": requirement_evidence,
+            "requirements_checked": [record["requirement"] for record in requirement_evidence],
             "score": evaluation_entry.get("score", 0.0),
-            "evaluation": {k: evaluation_entry.get(k) for k in
-                           ("status", "reason", "score", "relevance", "implementation_strength",
-                            "maintenance", "completeness", "stars", "stars_aux", "pushed_at", "archived",
-                            "discovered_via", "implementation_paths", "code_file_count", "readme_chars",
-                            "mechanism_signature", "constraint_checks", "missing_constraints")},
+            "evaluation": evaluation_view,
         }
         if entry["authored_example"]:
             entry["authored_example_note"] = "自拟示例：非来源引用，未做对比实验，不声称提升幅度"
@@ -3010,12 +3545,24 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
         completion["complete"] = False
         gaps.append({"platform": "validation", "kind": "unverified",
                      "detail": f"{len(citation_issues)} 条引文未能在来源中逐字定位，已丢弃"})
+    elif requirement_issues:
+        completion["status"] = "部分完成" if recommendations else "证据不足"
+        completion["complete"] = False
+        gaps.append({"platform": "validation", "kind": "insufficient_requirement_evidence",
+                     "detail": f"{len(requirement_issues)} 项必要条件缺少同句逐字原文依据，相关候选已降为待核实"})
     elif recommendations and completion.get("complete") is False and not gaps:
-        completion["status"] = "部分完成"
+        if (completion.get("requirement_evidence_pending")
+                and completion.get("required_sources_ok") is not False
+                and not completion.get("untracked_high_value_leads")):
+            completion["complete"] = True
+            completion["status"] = "完整通过"
+        else:
+            completion["status"] = "部分完成"
     elif recommendations and completion.get("complete"):
         completion["status"] = "完整通过"
     elif not recommendations:
         completion["status"] = "证据不足"
+    completion["has_recommendation"] = bool(recommendations)
     return {
         "schema": "air.research.discovery_validation.v1",
         "research_type": research_type,
@@ -3025,6 +3572,8 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
         "rejected": rejected,
         "duplicates_removed": duplicates,
         "citation_issues": citation_issues,
+        "requirement_issues": requirement_issues,
+        "requirements": requirements,
         "status_counts": status_counts,
         "recall": (evaluation or {}).get("recall") or {},
         "coverage": coverage,
@@ -3036,11 +3585,13 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
                 "每条推荐的 repo 能对应本轮证据条目",
                 "每条引文逐字（空白归一后）出现在对应 evidence_id 的来源正文中",
                 "至少一条引文来自 readme/tree/release（方法题可含社媒帖）",
+                "每个必要条件都有对应的逐字条件引文；组合条件必须在同一句或同一行原文中同时证明概念与全部公开动作/限制短语",
+                "缺少必要条件证据的候选降为待核实，不能进入正式推荐或完整通过",
                 "评估为 concept_only / off_topic 的仓库不能作为推荐",
                 "自拟示例标记 authored_example，不计入来源证据",
                 "按独立来源类型数、证据条数、评估分排序，不使用讨论热度或星标排名",
             ],
-            "semantic_boundary": "机制解读与推荐理由由宿主模型撰写，程序只校验来源绑定、实现证据门槛、去重与排序；不运行陌生仓库。",
+            "semantic_boundary": "机制解读、组合操作语义与推荐理由由宿主模型判断；程序校验逐条绑定、同句组合完整性、实现证据门槛、去重与排序，不运行陌生仓库。",
         },
     }
 
@@ -3059,6 +3610,31 @@ def _safe_url(url):
     if re.match(r"^https?://[^\s()<>]+$", url):
         return url
     return ""
+
+
+def _reason_text(reason):
+    """Turn machine requirement reasons into a readable short label."""
+    text = str(reason or "")
+    prefixes = (
+        ("composite_requirement_requires_evidence:", "组合条件缺少同句/同行原文依据："),
+        ("insufficient_requirement_evidence:", "必要条件缺少逐字依据，已降为待核实："),
+    )
+    for prefix, label in prefixes:
+        if text.startswith(prefix):
+            return label + text[len(prefix):]
+    return text
+
+
+_CONDITION_REASON_TEXT = {
+    "condition_not_object": "条件条目格式无效",
+    "unknown_requirement": "条件名称不在必要需求列表中",
+    "unknown_evidence_id": "证据编号不存在",
+    "quote_not_found_in_source": "引文未能逐字定位到来源",
+    "condition_quote_outside_current_capability": "引文来自未来/计划章节，不能证明当前能力",
+    "condition_not_substantive_source": "条件引文不是 README/目录/发布说明等实现依据",
+    "requirement_not_supported_by_quote": "该引文不能证明此项条件（组合条件需同一句/同一行同时覆盖）",
+    "missing_requirement_evidence": "缺少此项条件的逐字原文依据",
+}
 
 
 def render_discovery_report(*, plan, evidence_pack, validation, evaluation, report_path=None):
@@ -3098,7 +3674,7 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
         lines.append("  - 没有条目同时通过主题相关性与实现/内容证据门槛，不硬凑推荐。")
     if needs:
         suffix = f" 等 {len(needs)} 条" if len(needs) > 4 else ""
-        lines.append(f"- **待核实 {len(needs)} 条**：{'；'.join(_esc((n.get('repo') or n.get('name') or '') + '：' + str(n.get('reason'))) for n in needs[:4])}{suffix}。")
+        lines.append(f"- **待核实 {len(needs)} 条**：{'；'.join(_esc((n.get('repo') or n.get('name') or '') + '：' + _reason_text(n.get('reason'))) for n in needs[:4])}{suffix}。")
     if gaps:
         lines.append("- **缺口**：" + "；".join(_esc(f"{g.get('platform')}（{g.get('kind')}）") for g in gaps[:6]) + "。")
     history = validation.get("history") or {}
@@ -3179,11 +3755,24 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
             if checks:
                 check_bits = []
                 for check in checks:
+                    label = _esc(check.get("constraint"))
                     if check.get("matched"):
-                        check_bits.append(f"{_esc(check.get('constraint'))}✓（{_esc(check.get('matched_variant'))}）")
+                        if check.get("kind") == "composite":
+                            check_bits.append(f"「{label}」✓（同句/同行原文已核验）")
+                        else:
+                            check_bits.append(f"「{label}」✓（{_esc(check.get('matched_variant'))}）")
+                    elif check.get("kind") == "composite":
+                        check_bits.append(f"「{label}」✗（缺少同句/同行组合依据）")
                     else:
-                        check_bits.append(f"{_esc(check.get('constraint'))}✗（缺失）")
+                        check_bits.append(f"「{label}」✗（缺失）")
                 lines.append("- 条件依据：" + "；".join(check_bits))
+        req_rows = rec.get("requirement_evidence") or []
+        if req_rows:
+            lines.append("- 逐项条件依据：")
+            for row in req_rows:
+                link = _safe_url(row.get("url"))
+                target = f" [来源]({link})" if link else ""
+                lines.append(f"  - 「{_esc(row.get('requirement'))}」：`{_esc(row.get('evidence_id'))}`（{_esc(row.get('kind'))}）{target}：「{_esc(row.get('quote'))}」")
         lines.append("- 依据（逐字可定位）：")
         for item in rec.get("evidence") or []:
             link = _safe_url(item.get("url"))
@@ -3197,7 +3786,7 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
         lines.append("### 待核实")
         for n in needs:
             post = _safe_url(n.get("post"))
-            lines.append(f"- {_esc(n.get('repo') or n.get('name'))}：{_esc(n.get('reason'))}"
+            lines.append(f"- {_esc(n.get('repo') or n.get('name'))}：{_esc(_reason_text(n.get('reason')))}"
                          + (f"（线索：{post}）" if post else ""))
     if insuff:
         lines.append("### 证据不足 / 概念-only / 偏离主题")
@@ -3207,7 +3796,16 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
         lines.append("### 引文问题")
         for issue in validation["citation_issues"]:
             lines.append(f"- {_esc(issue.get('repo'))} `{_esc(issue.get('evidence_id'))}`：{_esc(issue.get('reason'))}")
-    if not needs and not insuff and not validation.get("citation_issues"):
+    if validation.get("requirement_issues"):
+        lines.append("### 条件核验问题")
+        for issue in validation["requirement_issues"]:
+            req = issue.get("requirement") or "—"
+            eid = issue.get("evidence_id")
+            suffix = f" `{_esc(eid)}`" if eid else ""
+            reason = _CONDITION_REASON_TEXT.get(str(issue.get("reason") or ""), issue.get("reason"))
+            lines.append(f"- {_esc(issue.get('repo'))} 条件「{_esc(req)}」{suffix}：{_esc(reason)}")
+    if (not needs and not insuff and not validation.get("citation_issues")
+            and not validation.get("requirement_issues")):
         lines.append("- 无。")
     lines.append("")
 
