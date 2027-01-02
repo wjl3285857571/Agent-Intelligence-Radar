@@ -69,6 +69,7 @@ def _reason_text(reason):
     prefixes = (
         ("composite_requirement_requires_evidence:", "组合条件缺少同句原文依据："),
         ("insufficient_requirement_evidence:", "必要条件缺少逐字依据，已降为待核实："),
+        ("host_requirement_contradicted:", "宿主判定必要条件与证据矛盾，已降为待核实："),
     )
     for prefix, label in prefixes:
         if text.startswith(prefix):

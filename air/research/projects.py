@@ -3185,9 +3185,9 @@ def discovery_instructions(research_type):
     if research_type == "projects":
         return {
             "role": "宿主模型只根据本轮已读来源写项目比较与推荐，不联网补料、不运行陌生仓库、不编造实现。",
-            "output": "写入 synthesis.json（schema=air.research.discovery_synthesis.v1）：{projects:[{name, repo, url, mechanism, why, evidence:[{evidence_id, quote}], conditions:[{requirement, evidence_id, quote}], limitations, alternatives, status}], comparison_notes, gaps}。conditions 必须覆盖 requirements 中每一条 label。",
+            "output": "写入 synthesis.json（schema=air.research.discovery_synthesis.v1）：{projects:[{name, repo, url, mechanism, why, evidence:[{evidence_id, quote}], conditions:[{requirement, evidence_id, quote, decision, rationale}], limitations, alternatives, status}], comparison_notes, gaps}。conditions 必须覆盖 requirements 中每一条 label，并逐条写宿主语义判定 decision。",
             "quote_rule": "quote 必须是对应 evidence_id 的 body 或 context 中逐字连续的短引；implementation evidence 至少一条来自 readme:/tree:/release: 条目，不能只引 repo_metadata 或社媒帖子。每条引用的采集端 meta.repo 必须与该项目的 repo 一致，不能把他仓原文放到本仓名下。",
-            "condition_rule": "逐条条件核验：对 requirements 中每个 label，在 conditions 写一条 requirement（与 label 完全一致）、evidence_id 与逐字 quote。组合条件（kind=composite）必须由同一句连续原文同时证明动作、对象与限制，拆成不同句或只证明其中名词不算；没有直接证据就不要推荐，写 needs_verification 或省略。程序会复核绑定、逐项覆盖与同句完整性。",
+            "condition_rule": "逐条条件核验：对 requirements 中每个 label，在 conditions 写一条 requirement（与 label 完全一致）、evidence_id、逐字 quote、宿主判定 decision（supports / contradicts / needs_verification）与简短 rationale。宿主负责判断该引文里的动作、对象与限制是否确实属于同一操作：组合条件（kind=composite）必须由同一句连续原文同时支持动作、对象与全部限制，像“批量缩放照片，但去背景仅支持单张”这类同句不同操作要判 contradicts 或 needs_verification；没有直接证据就不要判 supports，项目写 needs_verification 或省略。程序只校验逐字引文、仓库归属、来源类型、当前能力章节与判定绑定，不再用词语同现自动确认语义；缺少 decision 或宿主未判 supports 的一律不推荐。",
             "scoring_rule": "按机制、实现证据、完整性、维护情况、可借鉴之处与局限比较；星标只作辅助，不作为门槛，不因作者名气或同名推荐。",
         }
     return {
@@ -3211,6 +3211,25 @@ def _quote_in_item(item, quote):
 
 
 _REPO_SCOPED_EVIDENCE_KINDS = {"repo_metadata", "repo_readme", "repo_tree", "repo_release"}
+
+_HOST_SUPPORT_DECISIONS = {"supports", "support", "supported", "direct_support", "confirm", "confirmed"}
+_HOST_CONTRADICT_DECISIONS = {"contradicts", "contradict", "contradicted", "counterexample",
+                              "conflicts", "mismatch", "refutes"}
+_HOST_UNVERIFIED_DECISIONS = {"needs_verification", "insufficient_evidence", "background_only",
+                              "unclear", "unknown", "not_verified"}
+
+
+def _normalize_host_decision(value):
+    text = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if not text:
+        return None
+    if text in _HOST_SUPPORT_DECISIONS:
+        return "supports"
+    if text in _HOST_CONTRADICT_DECISIONS:
+        return "contradicts"
+    if text in _HOST_UNVERIFIED_DECISIONS:
+        return "needs_verification"
+    return "invalid"
 
 
 def _evidence_source_repo(item):
@@ -3336,13 +3355,11 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
         requirement_evidence = []
         if research_type == "projects" and requirements:
             conditions = raw.get("conditions")
-            explicit_conditions = conditions is not None
             if conditions is None:
                 conditions = raw.get("requirement_evidence")
-                explicit_conditions = conditions is not None
             condition_rows = conditions if isinstance(conditions, list) else []
             by_requirement = {}
-            evaluation_profiles = {str(profile.get("label")): profile for profile in requirements}
+            contradictory_requirements = set()
             for cond in condition_rows:
                 if not isinstance(cond, dict):
                     requirement_issues.append({"repo": key, "requirement": None,
@@ -3398,16 +3415,35 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
                                                "evidence_id": eid,
                                                "reason": "condition_source_repo_mismatch"})
                     continue
-                matched, detail = _profile_match_in_quote(quote, evaluation_profiles[req])
-                if not matched:
+                decision = _normalize_host_decision(
+                    cond.get("decision") or cond.get("semantic_decision") or cond.get("verdict"))
+                if decision is None:
                     requirement_issues.append({"repo": key, "requirement": req,
                                                "evidence_id": eid,
-                                               "reason": "requirement_not_supported_by_quote"})
+                                               "reason": "missing_host_decision"})
+                    continue
+                if decision == "invalid":
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "evidence_id": eid,
+                                               "reason": "invalid_host_decision"})
+                    continue
+                if decision == "contradicts":
+                    contradictory_requirements.add(req)
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "evidence_id": eid,
+                                               "reason": "host_decision_contradicts"})
+                    continue
+                if decision == "needs_verification":
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "evidence_id": eid,
+                                               "reason": "host_decision_needs_verification"})
                     continue
                 record = {"requirement": req, "evidence_id": eid, "quote": quote,
                           "kind": item.get("kind"), "url": item.get("url"),
                           "title": item.get("title"), "source_repo": source_repo,
-                          "matched": detail}
+                          "decision": "supports",
+                          "rationale": str(cond.get("rationale") or cond.get("why") or "").strip()[:400],
+                          "matched": "host_supports"}
                 by_requirement.setdefault(req, []).append(record)
                 if not any(ev["evidence_id"] == eid and ev["quote"] == quote
                            for ev in verified_evidence):
@@ -3417,44 +3453,33 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
                                               "source_repo": source_repo})
             for profile in requirements:
                 req = str(profile.get("label"))
-                if by_requirement.get(req):
+                if by_requirement.get(req) and req not in contradictory_requirements:
                     continue
-                if explicit_conditions:
-                    continue
-                # Legacy/host entries that list quotes only under evidence still
-                # pass when one verified substantive quote covers the condition.
-                for ev in verified_evidence:
-                    if ev.get("kind") not in allowed_kinds:
-                        continue
-                    if ev.get("source_repo") != key:
-                        continue
-                    ev_item = items.get(ev.get("evidence_id")) or {}
-                    ev_current = _strip_future_sections(ev_item.get("body") or "")
-                    if not _quote_in_text(ev_current, ev.get("quote") or ""):
-                        continue
-                    matched, detail = _profile_match_in_quote(ev.get("quote") or "", profile)
-                    if matched:
-                        by_requirement.setdefault(req, []).append({
-                            "requirement": req, "evidence_id": ev.get("evidence_id"),
-                            "quote": ev.get("quote"), "kind": ev.get("kind"),
-                            "url": ev.get("url"), "title": ev.get("title"),
-                            "source_repo": ev.get("source_repo"), "matched": detail})
-                        break
             missing_requirements = [
                 str(profile.get("label")) for profile in requirements
-                if not by_requirement.get(str(profile.get("label")))
+                if (not by_requirement.get(str(profile.get("label")))
+                    or str(profile.get("label")) in contradictory_requirements)
             ]
             if missing_requirements:
                 for req in missing_requirements:
                     requirement_issues.append({"repo": key, "requirement": req,
                                                "reason": "missing_requirement_evidence"})
+                reason_prefix = ("host_requirement_contradicted:"
+                                 if contradictory_requirements
+                                 else "insufficient_requirement_evidence:")
+                reason_labels = (sorted(contradictory_requirements)
+                                 if contradictory_requirements else missing_requirements)
                 needs_verification.append({
                     "name": name, "repo": key,
-                    "reason": "insufficient_requirement_evidence:" + ",".join(missing_requirements),
+                    "reason": reason_prefix + ",".join(reason_labels),
                     "status": "needs_verification", "evidence": verified_evidence,
                     "requirements": [{"requirement": str(profile.get("label")),
                                       "kind": profile.get("kind"),
-                                      "matched": bool(by_requirement.get(str(profile.get("label"))))}
+                                      "matched": bool(by_requirement.get(str(profile.get("label"))))
+                                      and str(profile.get("label")) not in contradictory_requirements,
+                                      "decision": ("contradicts"
+                                                   if str(profile.get("label")) in contradictory_requirements
+                                                   else ("supports" if by_requirement.get(str(profile.get("label"))) else None))}
                                      for profile in requirements],
                 })
                 continue
@@ -3475,6 +3500,7 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
                  "kind": next((profile.get("kind") for profile in requirements
                                if str(profile.get("label")) == record["requirement"]), "simple"),
                  "matched": True, "matched_variant": record.get("matched"),
+                 "decision": record.get("decision"), "rationale": record.get("rationale"),
                  "evidence_id": record.get("evidence_id")}
                 for record in requirement_evidence
             ]
@@ -3618,13 +3644,13 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
                 "每条引文逐字（空白归一后）出现在对应 evidence_id 的来源正文中",
                 "每条 evidence 与 conditions 引文都核对采集端 meta.repo 与目标仓库标准化标识，缺失或错仓只作线索、不为本仓能力背书",
                 "至少一条引文来自 readme/tree/release（方法题可含社媒帖）",
-                "每个必要条件都有对应的逐字条件引文；组合条件必须在同一句连续原文中同时证明概念与全部公开动作/限制短语（bulk、all ... at once 等通用批量表达仅在同一句内识别）",
-                "缺少必要条件证据的候选降为待核实，不能进入正式推荐或完整通过",
+                "每个必要条件都有宿主显式判定 decision=supports 的逐字引文绑定；程序不复用词语同现自动确认复合语义",
+                "宿主判 contradicts / needs_verification、缺少 decision 或缺少必要条件证据的候选降为待核实，不能进入正式推荐或完整通过",
                 "评估为 concept_only / off_topic 的仓库不能作为推荐",
                 "自拟示例标记 authored_example，不计入来源证据",
                 "按独立来源类型数、证据条数、评估分排序，不使用讨论热度或星标排名",
             ],
-            "semantic_boundary": "机制解读、组合操作语义与推荐理由由宿主模型判断；程序校验逐条绑定、同句组合完整性、实现证据门槛、去重与排序，不运行陌生仓库。",
+            "semantic_boundary": "动作、对象与限制是否属于同一操作的语义判断由宿主模型完成并写入 conditions.decision/rationale；程序只校验证据真实性、仓库归属、当前能力章节、逐项完整性与判定绑定，不再把词语同现当作语义确认，不运行陌生仓库。",
         },
     }
 
@@ -3651,6 +3677,7 @@ def _reason_text(reason):
     prefixes = (
         ("composite_requirement_requires_evidence:", "组合条件缺少同句原文依据："),
         ("insufficient_requirement_evidence:", "必要条件缺少逐字依据，已降为待核实："),
+        ("host_requirement_contradicted:", "宿主判定必要条件与证据矛盾，已降为待核实："),
     )
     for prefix, label in prefixes:
         if text.startswith(prefix):
@@ -3667,7 +3694,10 @@ _CONDITION_REASON_TEXT = {
     "condition_not_substantive_source": "条件引文不是 README/目录/发布说明等实现依据",
     "condition_source_repo_missing": "条件引文缺少采集端来源仓库归属，不能为本仓能力背书",
     "condition_source_repo_mismatch": "条件引文来源仓库与目标仓库不一致，只能作为线索",
-    "requirement_not_supported_by_quote": "该引文不能证明此项条件（组合条件需在同一句同时覆盖）",
+    "missing_host_decision": "缺少宿主对该条件的语义判定（supports/contradicts/needs_verification）",
+    "invalid_host_decision": "宿主语义判定取值无效",
+    "host_decision_contradicts": "宿主判定该引文与条件矛盾",
+    "host_decision_needs_verification": "宿主判定该条件仍需核实",
     "missing_requirement_evidence": "缺少此项条件的逐字原文依据",
 }
 
@@ -3793,9 +3823,9 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
                     label = _esc(check.get("constraint"))
                     if check.get("matched"):
                         if check.get("kind") == "composite":
-                            check_bits.append(f"「{label}」✓（同句原文已核验）")
+                            check_bits.append(f"「{label}」✓（宿主判定 supports；同句原文已核验）")
                         else:
-                            check_bits.append(f"「{label}」✓（{_esc(check.get('matched_variant'))}）")
+                            check_bits.append(f"「{label}」✓（宿主判定 supports）")
                     elif check.get("kind") == "composite":
                         check_bits.append(f"「{label}」✗（缺少同句组合依据）")
                     else:
@@ -3807,7 +3837,8 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
             for row in req_rows:
                 link = _safe_url(row.get("url"))
                 target = f" [来源]({link})" if link else ""
-                lines.append(f"  - 「{_esc(row.get('requirement'))}」：`{_esc(row.get('evidence_id'))}`（{_esc(row.get('kind'))}）{target}：「{_esc(row.get('quote'))}」")
+                rationale = f"；宿主理由：{_esc(row.get('rationale'))}" if row.get("rationale") else ""
+                lines.append(f"  - 「{_esc(row.get('requirement'))}」：`{_esc(row.get('evidence_id'))}`（{_esc(row.get('kind'))}）{target}：「{_esc(row.get('quote'))}」（宿主判定 {_esc(row.get('decision') or 'supports')}{rationale}）")
         lines.append("- 依据（逐字可定位）：")
         for item in rec.get("evidence") or []:
             link = _safe_url(item.get("url"))

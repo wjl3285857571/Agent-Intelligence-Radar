@@ -310,6 +310,14 @@ def test_b1_typed_validation_rejects_fabricated_and_concept_only_recommendations
                       "mechanism": "反思失败并重写自身提示词", "why": "README 与代码目录均有实现依据",
                       "evidence": [{"evidence_id": "readme:nagi-lab/aurora", "quote": quote},
                                    {"evidence_id": "tree:nagi-lab/aurora", "quote": "aurora/reflect.py"}],
+                      "conditions": [
+                          {"requirement": "Agent", "evidence_id": "readme:nagi-lab/aurora",
+                           "quote": quote, "decision": "supports",
+                           "rationale": "README 写明这是 agent runtime"},
+                          {"requirement": "自我进化", "evidence_id": "readme:nagi-lab/aurora",
+                           "quote": quote, "decision": "supports",
+                           "rationale": "README 写明反思失败并改写自身系统提示词"},
+                      ],
                       "limitations": "星标很少，属于早期实验", "alternatives": "Mira"},
                      {"name": "Agent Evolve", "repo": "star-big/agent-evolve",
                       "mechanism": "自称自我进化平台",
@@ -1646,7 +1654,8 @@ def test_composite_requirement_requires_same_unit_evidence_before_recommendation
              "evidence": [{"evidence_id": "readme:frame/photos",
                            "quote": "Works also if no internet connection is available."}],
              "conditions": [{"requirement": "离线使用", "evidence_id": "readme:frame/photos",
-                             "quote": "Works also if no internet connection is available."}]},
+                             "quote": "Works also if no internet connection is available.",
+                             "decision": "supports", "rationale": "README 写明无网络也能用"}]},
             {"name": "Flipfile", "repo": "flip/flipfile", "status": "recommended",
              "evidence": [{"evidence_id": "readme:flip/flipfile",
                            "quote": "**Remove BG** removes the background from photos in one click.\n"
@@ -1654,17 +1663,20 @@ def test_composite_requirement_requires_same_unit_evidence_before_recommendation
              "conditions": [
                  {"requirement": "批量去除照片背景", "evidence_id": "readme:flip/flipfile",
                   "quote": "**Remove BG** removes the background from photos in one click.\n"
-                           "**A whole batch at once** converts many documents together."},
+                           "**A whole batch at once** converts many documents together.",
+                  "decision": "needs_verification",
+                  "rationale": "去背景只写单张一键，批量那半句说的是转换文档，不是同一操作"},
                  {"requirement": "离线使用", "evidence_id": "readme:flip/flipfile",
-                  "quote": "Runs fully offline."}]},
+                  "quote": "Runs fully offline.", "decision": "supports"}]},
             {"name": "FakeFuture", "repo": "future/faker", "status": "recommended",
              "evidence": [{"evidence_id": "readme:future/faker",
                            "quote": "Batch remove background from photos in a future release."}],
              "conditions": [
                  {"requirement": "批量去除照片背景", "evidence_id": "readme:future/faker",
-                  "quote": "Batch remove background from photos in a future release."},
+                  "quote": "Batch remove background from photos in a future release.",
+                  "decision": "supports", "rationale": "引文在图里自述未来发布，程序按当前能力章节拒绝"},
                  {"requirement": "离线使用", "evidence_id": "readme:future/faker",
-                  "quote": "Offline photo utilities for your desktop."}]},
+                  "quote": "Offline photo utilities for your desktop.", "decision": "supports"}]},
         ],
     }
     neg_path = tmp_path / "negative.json"
@@ -1698,9 +1710,11 @@ def test_composite_requirement_requires_same_unit_evidence_before_recommendation
             "evidence": [{"evidence_id": "readme:pixcut/batchoffline", "quote": good_quote}],
             "conditions": [
                 {"requirement": "批量去除照片背景", "evidence_id": "readme:pixcut/batchoffline",
-                 "quote": good_quote},
+                 "quote": good_quote, "decision": "supports",
+                 "rationale": "同一句里批量修饰去背景，对象是照片"},
                 {"requirement": "离线使用", "evidence_id": "readme:pixcut/batchoffline",
-                 "quote": good_quote},
+                 "quote": good_quote, "decision": "supports",
+                 "rationale": "同一句写明 entirely offline"},
             ],
         }],
     }
@@ -1722,7 +1736,8 @@ def test_composite_requirement_requires_same_unit_evidence_before_recommendation
     assert verification["requirement_issues"] == []
     pos_report = (run_dir / "report.md").read_text(encoding="utf-8")
     assert "逐项条件依据" in pos_report
-    assert "批量去除照片背景」✓（同句原文已核验）" in pos_report
+    assert "批量去除照片背景」✓（宿主判定 supports；同句原文已核验）" in pos_report
+    assert "宿主理由" in pos_report
     pos_answer = (run_dir / "answer.md").read_text(encoding="utf-8")
     assert "逐项条件依据 2 条已核验" in pos_answer
 
@@ -1768,7 +1783,7 @@ def test_legacy_frozen_evidence_without_requirements_field_still_rejects_offline
     assert validation["completion"]["status"] == "证据不足"
     assert validation["completion"]["complete"] is False
     needs = {n["repo"]: n["reason"] for n in validation["needs_verification"]}
-    assert needs["frame/photos"] == "insufficient_requirement_evidence:批量去除照片背景"
+    assert needs["frame/photos"] == "insufficient_requirement_evidence:批量去除照片背景,离线使用"
     assert any(i["repo"] == "frame/photos" and i["requirement"] == "批量去除照片背景"
                and i["reason"] == "missing_requirement_evidence"
                for i in validation["requirement_issues"])
@@ -1852,13 +1867,14 @@ def test_cross_domain_composite_contract_scan_keeps_all_concepts_and_downgrades_
                           "quote": contract_only_quote}],
             "conditions": [
                 {"requirement": "合同扫描件", "evidence_id": "readme:template/contract-only",
-                 "quote": contract_only_quote},
+                 "quote": contract_only_quote, "decision": "needs_verification",
+                 "rationale": "引文只写合同模板，不能证明是扫描件"},
                 {"requirement": "表格", "evidence_id": "readme:template/contract-only",
-                 "quote": contract_only_quote},
+                 "quote": contract_only_quote, "decision": "supports"},
                 {"requirement": "识别", "evidence_id": "readme:template/contract-only",
-                 "quote": contract_only_quote},
+                 "quote": contract_only_quote, "decision": "supports"},
                 {"requirement": "提取", "evidence_id": "readme:template/contract-only",
-                 "quote": contract_only_quote},
+                 "quote": contract_only_quote, "decision": "supports"},
             ],
         }],
     }
@@ -1868,7 +1884,7 @@ def test_cross_domain_composite_contract_scan_keeps_all_concepts_and_downgrades_
     assert bad_out["status"] == "证据不足"
     verification = json.loads((run_dir / "verification.json").read_text(encoding="utf-8"))
     assert any(i["repo"] == "template/contract-only" and i["requirement"] == "合同扫描件"
-               and i["reason"] == "requirement_not_supported_by_quote"
+               and i["reason"] == "host_decision_needs_verification"
                for i in verification["requirement_issues"])
 
     good_quote = "Recognizes scanned contracts and extracts tables into spreadsheets."
@@ -1880,13 +1896,14 @@ def test_cross_domain_composite_contract_scan_keeps_all_concepts_and_downgrades_
             "evidence": [{"evidence_id": "readme:ocr/contract-table", "quote": good_quote}],
             "conditions": [
                 {"requirement": "合同扫描件", "evidence_id": "readme:ocr/contract-table",
-                 "quote": good_quote},
+                 "quote": good_quote, "decision": "supports",
+                 "rationale": "同一句写明识别扫描合同"},
                 {"requirement": "表格", "evidence_id": "readme:ocr/contract-table",
-                 "quote": good_quote},
+                 "quote": good_quote, "decision": "supports"},
                 {"requirement": "识别", "evidence_id": "readme:ocr/contract-table",
-                 "quote": good_quote},
+                 "quote": good_quote, "decision": "supports"},
                 {"requirement": "提取", "evidence_id": "readme:ocr/contract-table",
-                 "quote": good_quote},
+                 "quote": good_quote, "decision": "supports"},
             ],
         }],
     }
@@ -1924,7 +1941,7 @@ def test_evidence_ownership_binds_source_repo_for_evidence_conditions_and_fallba
                 "evidence": [{"evidence_id": evidence_id, "quote": quote}],
                 "conditions": [{"requirement": "离线使用",
                                 "evidence_id": condition_id or evidence_id,
-                                "quote": quote_id or quote}]}
+                                "quote": quote_id or quote, "decision": "supports"}]}
 
     # Normal same-repo evidence passes even when collector casing differs.
     normal = validate_discovery_synthesis({"projects": [entry("alpha/one", "readme:alpha/one")]},
@@ -1985,13 +2002,16 @@ def test_evidence_ownership_binds_source_repo_for_evidence_conditions_and_fallba
     assert any(i["reason"] == "condition_source_repo_missing"
                for i in missing_cond["requirement_issues"])
 
-    # Legacy entries without conditions still verify attribution on fallback.
+    # Entries without host decisions cannot be auto-promoted from keyword
+    # co-occurrence; attribution is still verified on the evidence path.
     legacy_ok = validate_discovery_synthesis(
         {"projects": [{"name": "alpha/one", "repo": "alpha/one",
                        "evidence": [{"evidence_id": "readme:alpha/one", "quote": quote}]}]},
         evidence_pack, {"evaluations": []})
-    assert [r["repo"] for r in legacy_ok["recommendations"]] == ["alpha/one"]
-    assert legacy_ok["recommendations"][0]["requirement_evidence"][0]["evidence_id"] == "readme:alpha/one"
+    assert legacy_ok["recommendations"] == []
+    assert any(i["reason"] == "missing_requirement_evidence"
+               for i in legacy_ok["requirement_issues"])
+    assert legacy_ok["ownership_issues"] == []
 
     legacy_bad = validate_discovery_synthesis(
         {"projects": [{"name": "gamma/three", "repo": "gamma/three",
@@ -2025,3 +2045,92 @@ def test_ownership_problems_render_readable_report_section():
     assert "### 证据归属问题" in report
     assert "### 跨仓线索（不计入本仓能力依据）" in report
     assert "来源" in report and "alpha/one" in report
+
+
+class SingleSentenceContradictionBackend(PhotoCompositeBackend):
+    """One sentence mentions batch photo resizing, but background removal is
+    explicitly limited to one photo at a time.  Retrieval sees the keywords;
+    only the host's semantic judgment can reject the mixed operation."""
+
+    def __init__(self):
+        super().__init__()
+        self.queries_seen = []
+        self.repos = {
+            "tricky/onesentence": self._photo_repo(
+                "tricky/onesentence",
+                "Batch resize photos with background removal",
+                "# Tricky One\n\nBatch resize photos, with background removal available for one photo at a time.\n",
+                ["tricky/resize.py", "README.md"]),
+        }
+
+
+def test_host_semantic_decision_blocks_same_sentence_different_operation(tmp_path):
+    question = "帮我在 GitHub 上找能批量去除照片背景的开源项目"
+    run_dir = tmp_path / "tricky-semantics"
+    backend = SingleSentenceContradictionBackend()
+    out = run_research(question, sources=["github"], depth="deep",
+                       search_terms=["background removal", "batch", "photos"],
+                       output_dir=str(run_dir), run_id="tricky-semantics",
+                       discovery_backend=backend, now=NOW)
+    assert out["status"] == "needs_host_synthesis"
+    evaluation = json.loads((run_dir / "evaluation.json").read_text(encoding="utf-8"))
+    by_repo = {e["repo"]: e for e in evaluation["evaluations"]}
+    # Keyword-level pre-screening alone sees all words in one sentence.
+    assert by_repo["tricky/onesentence"]["status"] == "recommended"
+    quote = ("Batch resize photos, with background removal available for one photo at a time.")
+
+    def synthesize(decision=None):
+        condition = {"requirement": "批量去除照片背景",
+                     "evidence_id": "readme:tricky/onesentence", "quote": quote}
+        if decision:
+            condition["decision"] = decision
+            condition["rationale"] = "批量修饰的是 resize photos，去背景限定 one photo at a time，不是同一操作"
+        return {"schema": "air.research.discovery_synthesis.v1", "projects": [{
+            "name": "Tricky One", "repo": "tricky/onesentence", "status": "recommended",
+            "mechanism": "批量缩放照片并支持单张去背景",
+            "why": "同一句提到批量缩放与单张去背景",
+            "evidence": [{"evidence_id": "readme:tricky/onesentence", "quote": quote}],
+            "conditions": [condition],
+        }]}
+
+    # Word co-occurrence with no host decision must not auto-confirm.
+    missing_path = tmp_path / "tricky-missing.json"
+    missing_path.write_text(json.dumps(synthesize(), ensure_ascii=False), encoding="utf-8")
+    missing_out = run_research(resume=str(run_dir), synthesis_path=str(missing_path), now=NOW)
+    assert missing_out["status"] == "证据不足"
+    ranking = json.loads((run_dir / "ranking.json").read_text(encoding="utf-8"))
+    assert ranking["recommendations"] == []
+    verification = json.loads((run_dir / "verification.json").read_text(encoding="utf-8"))
+    assert any(i["repo"] == "tricky/onesentence" and i["reason"] == "missing_host_decision"
+               for i in verification["requirement_issues"])
+
+    # Host explicitly judges the sentence as contradicting the requested
+    # operation; the program binds that judgment and keeps it out of ranking.
+    contradicted_path = tmp_path / "tricky-contradicts.json"
+    contradicted_path.write_text(json.dumps(synthesize("contradicts"), ensure_ascii=False),
+                                 encoding="utf-8")
+    contradicted_out = run_research(resume=str(run_dir), synthesis_path=str(contradicted_path), now=NOW)
+    assert contradicted_out["status"] == "证据不足"
+    ranking = json.loads((run_dir / "ranking.json").read_text(encoding="utf-8"))
+    assert ranking["recommendations"] == []
+    needs = {n["repo"]: n["reason"] for n in ranking["needs_verification"]}
+    assert needs["tricky/onesentence"] == "host_requirement_contradicted:批量去除照片背景"
+    verification = json.loads((run_dir / "verification.json").read_text(encoding="utf-8"))
+    assert any(i["requirement"] == "批量去除照片背景" and i["reason"] == "host_decision_contradicts"
+               for i in verification["requirement_issues"])
+    report = (run_dir / "report.md").read_text(encoding="utf-8")
+    assert "宿主判定该引文与条件矛盾" in report
+    answer = (run_dir / "answer.md").read_text(encoding="utf-8")
+    assert "宿主判定必要条件与证据矛盾" in answer
+
+    # The same sentence with an explicit host support judgment can recommend,
+    # proving the decision (not word co-occurrence) is the binding judgment.
+    supported_path = tmp_path / "tricky-supports.json"
+    supported_path.write_text(json.dumps(synthesize("supports"), ensure_ascii=False), encoding="utf-8")
+    supported_out = run_research(resume=str(run_dir), synthesis_path=str(supported_path), now=NOW)
+    assert supported_out["status"] == "完整通过"
+    ranking = json.loads((run_dir / "ranking.json").read_text(encoding="utf-8"))
+    assert [r["repo"] for r in ranking["recommendations"]] == ["tricky/onesentence"]
+    rec = ranking["recommendations"][0]
+    assert rec["requirement_evidence"][0]["decision"] == "supports"
+    assert rec["requirement_evidence"][0]["rationale"].startswith("批量修饰的是 resize photos")
