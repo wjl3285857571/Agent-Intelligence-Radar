@@ -1508,21 +1508,43 @@ def test_composite_photo_request_keeps_action_phrase_and_never_merges_synonyms()
     assert all("offline" not in terms for terms in clusters)
 
 
-def test_composite_same_line_multisentence_quote_counts_but_separate_lines_do_not():
+def test_composite_requires_same_sentence_and_accepts_generic_batch_phrasing():
     from air.research.projects import _profile_match_in_quote, build_requirement_profiles
 
     composite = build_requirement_profiles(
         ["批量去除照片背景", "离线使用"], ["background removal", "batch", "offline"])[0]
-    same_line = (
+    creative_line = (
         "- **Batch editing.** Apply a recipe to a whole folder. For example, use AI "
-        "background removal on all your product photos at once."
+        "background removal on all your product photos at once. "
+        "See [details](https://example.com/tools/background-removal.html)."
     )
-    assert _profile_match_in_quote(same_line, composite)[0] is True
+    assert _profile_match_in_quote(creative_line, composite)[0] is True
+    markdown_link = (
+        "For example, use [AI background removal](https://example.com/remove-background.html) "
+        "on all your product photos at once."
+    )
+    assert _profile_match_in_quote(markdown_link, composite)[0] is True
+    url_only = "[tool](https://example.com/batch/background-removal/photos)"
+    assert _profile_match_in_quote(url_only, composite)[0] is False
+    for sentence in (
+        "Bulk background removal for product photos.",
+        "Support multiple photos background removal in one run.",
+        "Remove background from many photos at a time.",
+    ):
+        assert _profile_match_in_quote(sentence, composite)[0] is True, sentence
+    unrelated_sentences_on_one_line = (
+        "Batch convert documents. Remove the background from photos."
+    )
+    assert _profile_match_in_quote(unrelated_sentences_on_one_line, composite)[0] is False
     separate_lines = (
         "- **Remove BG**: remove the background from photos.\n"
         "- **A whole batch at once**: convert many files together."
     )
     assert _profile_match_in_quote(separate_lines, composite)[0] is False
+    assert _profile_match_in_quote("Do not support bulk background removal for photos.",
+                                   composite)[0] is False
+    assert _profile_match_in_quote("This tool cannot bulk remove backgrounds from photos.",
+                                   composite)[0] is False
 
 
 def test_composite_requirement_requires_same_unit_evidence_before_recommendation(tmp_path):
@@ -1637,7 +1659,7 @@ def test_composite_requirement_requires_same_unit_evidence_before_recommendation
     assert verification["requirement_issues"] == []
     pos_report = (run_dir / "report.md").read_text(encoding="utf-8")
     assert "逐项条件依据" in pos_report
-    assert "批量去除照片背景」✓（同句/同行原文已核验）" in pos_report
+    assert "批量去除照片背景」✓（同句原文已核验）" in pos_report
     pos_answer = (run_dir / "answer.md").read_text(encoding="utf-8")
     assert "逐项条件依据 2 条已核验" in pos_answer
 

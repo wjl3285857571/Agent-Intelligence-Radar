@@ -67,7 +67,7 @@ def _reason_text(reason):
     """Render machine requirement reasons for the chat reply."""
     text = str(reason or "")
     prefixes = (
-        ("composite_requirement_requires_evidence:", "组合条件缺少同句/同行原文依据："),
+        ("composite_requirement_requires_evidence:", "组合条件缺少同句原文依据："),
         ("insufficient_requirement_evidence:", "必要条件缺少逐字依据，已降为待核实："),
     )
     for prefix, label in prefixes:

@@ -1481,13 +1481,15 @@ def constraint_variants(piece, host_terms=None):
 
 _NEGATION_MARKERS = ("不包含", "不支持", "不具备", "不含", "不做", "没有", "无需", "无法",
                      "不提供", "暂不", "尚未", "未提供", "not ", "no ", "without ", "doesn't",
-                     "does not", "don't")
+                     "does not", "don't", "cannot ", "can't ", "won't ")
 _POST_NEGATION_MARKERS = ("planned", "coming soon", "not yet", "not implemented", "not supported",
                           "future", "todo", "待开发", "计划中", "即将")
 _FUTURE_HEADING_TERMS = ("future", "roadmap", "planned", "upcoming", "todo", "coming soon",
                          "未来", "计划", "待办")
 _HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*$")
-_SENTENCE_BREAK_RE = re.compile(r"[.!?。！？\n；;]")
+_SENTENCE_BREAK_RE = re.compile(r"[。！？；]+|[\n\r]+|[.!?;]+(?=\s|$)")
+_MARKDOWN_URL_TARGET_RE = re.compile(r"\((?:https?://|www\.)[^)\s]+\)", re.IGNORECASE)
+_BARE_URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 
 
 def _strip_future_sections(text):
@@ -1541,22 +1543,19 @@ def _variant_present(haystack, variant):
 
 
 def _quote_units(text):
-    """Split source text into sentence/line units for one-operation checks."""
+    """Split source text into sentence units for one-operation checks."""
     raw = re.sub(r"<br\s*/?>", "\n", str(text or ""), flags=re.IGNORECASE)
-    return [part.strip() for part in re.split(r"[.!?。！？\n\r;；]+", raw) if part.strip()]
+    # ASCII sentence punctuation only ends a sentence when followed by
+    # whitespace/end, so periods inside URLs, paths and decimals do not split
+    # one sentence (and its Markdown link) into unrelated fragments.
+    parts = _SENTENCE_BREAK_RE.split(raw)
+    return [part.strip() for part in parts if part.strip()]
 
 
-def _quote_lines(text):
-    """Return physical lines as units, matching the documented "same line" rule.
-
-    A Markdown bullet such as "**Batch editing.** Apply a recipe ... For
-    example, use AI background removal on all product photos at once." is one
-    line; it should not be split at inner sentence stops.  Separate lines are
-    still never merged, so "remove background" on one line and "batch" on the
-    next remain unproven.
-    """
-    raw = re.sub(r"<br\s*/?>", "\n", str(text or ""), flags=re.IGNORECASE)
-    return [part.strip() for part in re.split(r"[\n\r]+", raw) if part.strip()]
+def _strip_url_targets(text):
+    """Keep link labels and prose, but do not treat URL slugs as capability text."""
+    value = _MARKDOWN_URL_TARGET_RE.sub(" ", str(text or ""))
+    return _BARE_URL_RE.sub(" ", value)
 
 
 def _position_negated(text, start, end):
@@ -1571,6 +1570,27 @@ def _position_negated(text, start, end):
         suffix = suffix[:suffix_break.start()]
     return (any(marker in prefix for marker in _NEGATION_MARKERS)
             or any(marker in suffix for marker in _POST_NEGATION_MARKERS))
+
+
+_BATCH_ALT_RE = re.compile(
+    r"\bbulk\b|\ball\b[^.!?。！？\n;；]{0,80}\bat once\b"
+    r"|\bmany\b[^.!?。！？\n;；]{0,60}\bat (?:once|a time)\b"
+    r"|\bmultiple\s+(?:files?|items?|photos?|images?|pictures?|videos?|documents?)\b",
+    re.IGNORECASE,
+)
+
+
+def _batch_alternative(text):
+    """Match ordinary English ways of saying "batch" without a literal batch.
+
+    "AI background removal on all your product photos at once" and "bulk
+    background removal" express the same quantity as "batch".  Each match is
+    still checked for nearby negation.
+    """
+    for match in _BATCH_ALT_RE.finditer(str(text or "")):
+        if not _position_negated(text, match.start(), match.end()):
+            return True
+    return False
 
 
 def _term_matches_unit(unit, term):
@@ -1589,6 +1609,8 @@ def _term_matches_unit(unit, term):
     if not words:
         return False
     for stem in dict.fromkeys(stems):
+        if stem == "batch" and _batch_alternative(text):
+            continue
         candidates = [match for match, word_stem in words if word_stem == stem]
         if not candidates:
             return False
@@ -1601,12 +1623,12 @@ def _profile_match_in_quote(quote, profile):
     """Return ``(matched, description)`` for one requirement against one quote.
 
     Simple requirements accept any canonical variant.  Composite requirements
-    must be established by one continuous sentence/line showing every known
-    concept and every free public term cluster together; with no public term
-    clusters the literal composite phrase itself is required (a known noun
-    alone is never enough).
+    must be established by one continuous sentence showing every known concept
+    and every free public term cluster together; with no public term clusters
+    the literal composite phrase itself is required (a known noun alone is
+    never enough).
     """
-    text = str(quote or "")
+    text = _strip_url_targets(quote)
     if profile.get("kind") == "simple":
         low = text.lower()
         for variant in profile.get("variants") or []:
@@ -1616,10 +1638,7 @@ def _profile_match_in_quote(quote, profile):
     label = str(profile.get("label") or "").lower()
     clusters = profile.get("term_clusters") or []
     concepts = profile.get("concepts") or []
-    units = _quote_units(text) + _quote_lines(text)
-    if not units:
-        units = [text]
-    for unit in units:
+    for unit in _quote_units(text) or [text]:
         low = unit.lower()
         if _has_cjk(label) and label and label in low:
             return True, unit[:200]
@@ -1658,7 +1677,7 @@ def _profile_match_in_quote(quote, profile):
 
 def _composite_match_in_text(text, profile):
     """Find the first single evidence unit satisfying a composite profile."""
-    for unit in _quote_units(text) + _quote_lines(text):
+    for unit in _quote_units(text):
         matched, description = _profile_match_in_quote(unit, profile)
         if matched:
             return description
@@ -3223,7 +3242,7 @@ def discovery_instructions(research_type):
             "role": "宿主模型只根据本轮已读来源写项目比较与推荐，不联网补料、不运行陌生仓库、不编造实现。",
             "output": "写入 synthesis.json（schema=air.research.discovery_synthesis.v1）：{projects:[{name, repo, url, mechanism, why, evidence:[{evidence_id, quote}], conditions:[{requirement, evidence_id, quote}], limitations, alternatives, status}], comparison_notes, gaps}。conditions 必须覆盖 requirements 中每一条 label。",
             "quote_rule": "quote 必须是对应 evidence_id 的 body 或 context 中逐字连续的短引；implementation evidence 至少一条来自 readme:/tree:/release: 条目，不能只引 repo_metadata 或社媒帖子。",
-            "condition_rule": "逐条条件核验：对 requirements 中每个 label，在 conditions 写一条 requirement（与 label 完全一致）、evidence_id 与逐字 quote。组合条件（kind=composite）必须由同一句或同一行连续原文同时证明动作、对象与限制，拆成不同句或只证明其中名词不算；没有直接证据就不要推荐，写 needs_verification 或省略。程序会复核绑定、逐项覆盖与同句完整性。",
+            "condition_rule": "逐条条件核验：对 requirements 中每个 label，在 conditions 写一条 requirement（与 label 完全一致）、evidence_id 与逐字 quote。组合条件（kind=composite）必须由同一句连续原文同时证明动作、对象与限制，拆成不同句或只证明其中名词不算；没有直接证据就不要推荐，写 needs_verification 或省略。程序会复核绑定、逐项覆盖与同句完整性。",
             "scoring_rule": "按机制、实现证据、完整性、维护情况、可借鉴之处与局限比较；星标只作辅助，不作为门槛，不因作者名气或同名推荐。",
         }
     return {
@@ -3585,7 +3604,7 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
                 "每条推荐的 repo 能对应本轮证据条目",
                 "每条引文逐字（空白归一后）出现在对应 evidence_id 的来源正文中",
                 "至少一条引文来自 readme/tree/release（方法题可含社媒帖）",
-                "每个必要条件都有对应的逐字条件引文；组合条件必须在同一句或同一行原文中同时证明概念与全部公开动作/限制短语",
+                "每个必要条件都有对应的逐字条件引文；组合条件必须在同一句连续原文中同时证明概念与全部公开动作/限制短语（bulk、all ... at once 等通用批量表达仅在同一句内识别）",
                 "缺少必要条件证据的候选降为待核实，不能进入正式推荐或完整通过",
                 "评估为 concept_only / off_topic 的仓库不能作为推荐",
                 "自拟示例标记 authored_example，不计入来源证据",
@@ -3616,7 +3635,7 @@ def _reason_text(reason):
     """Turn machine requirement reasons into a readable short label."""
     text = str(reason or "")
     prefixes = (
-        ("composite_requirement_requires_evidence:", "组合条件缺少同句/同行原文依据："),
+        ("composite_requirement_requires_evidence:", "组合条件缺少同句原文依据："),
         ("insufficient_requirement_evidence:", "必要条件缺少逐字依据，已降为待核实："),
     )
     for prefix, label in prefixes:
@@ -3632,7 +3651,7 @@ _CONDITION_REASON_TEXT = {
     "quote_not_found_in_source": "引文未能逐字定位到来源",
     "condition_quote_outside_current_capability": "引文来自未来/计划章节，不能证明当前能力",
     "condition_not_substantive_source": "条件引文不是 README/目录/发布说明等实现依据",
-    "requirement_not_supported_by_quote": "该引文不能证明此项条件（组合条件需同一句/同一行同时覆盖）",
+    "requirement_not_supported_by_quote": "该引文不能证明此项条件（组合条件需在同一句同时覆盖）",
     "missing_requirement_evidence": "缺少此项条件的逐字原文依据",
 }
 
@@ -3758,11 +3777,11 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
                     label = _esc(check.get("constraint"))
                     if check.get("matched"):
                         if check.get("kind") == "composite":
-                            check_bits.append(f"「{label}」✓（同句/同行原文已核验）")
+                            check_bits.append(f"「{label}」✓（同句原文已核验）")
                         else:
                             check_bits.append(f"「{label}」✓（{_esc(check.get('matched_variant'))}）")
                     elif check.get("kind") == "composite":
-                        check_bits.append(f"「{label}」✗（缺少同句/同行组合依据）")
+                        check_bits.append(f"「{label}」✗（缺少同句组合依据）")
                     else:
                         check_bits.append(f"「{label}」✗（缺失）")
                 lines.append("- 条件依据：" + "；".join(check_bits))
