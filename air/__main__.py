@@ -210,8 +210,10 @@ def build_parser():
                                  help="查看某次运行的宿主输入体量、检索请求与可观测用量")
     research_parser.add_argument("--answer", metavar="RUN_DIR",
                                  help="输出某次运行已校验的自然语言答复（answer.md）")
-    research_parser.add_argument("--background", default=None,
-                                 help="可选的宿主上下文（如任务场景）；缺省时问题不锁定编程场景")
+    research_parser.add_argument("--background", action="append", default=None,
+                                 help="仅本地理解的背景上下文；永不进入外部检索。可重复传入")
+    research_parser.add_argument("--search-terms", action="append", default=None,
+                                 help="显式授权外发的公开检索词；逗号分隔或重复传入（仅接受短词，不接受“检索词：”等标记）")
     research_parser.add_argument("--language", default=None, help="输出/来源语言偏好（用户明说要优先）")
     research_parser.add_argument("--exclude", action="append", default=None,
                                  help="要排除的来源或关键词，可重复或逗号分隔")
@@ -407,12 +409,14 @@ def main():
             exclusions = []
             for item in args.exclude or []:
                 exclusions.extend(part.strip() for part in str(item).split(",") if part.strip())
+            background = ("\n".join(args.background) if args.background else None)
             report = run_research(args.query, sources=sources, days=args.days, depth=args.depth,
                                   output_dir=args.output_dir, run_id=args.run_id,
                                   resume=args.resume, synthesis_path=args.synthesis,
                                   claim_review_path=args.claim_review,
                                   validate=args.validate, limits=overrides or None,
-                                  background=args.background, language=args.language,
+                                  background=background, search_terms=args.search_terms,
+                                  language=args.language,
                                   exclusions=exclusions or None, plan_only=args.plan_only,
                                   replan=args.replan, history_dir=args.history)
             if args.json:

@@ -452,7 +452,7 @@ def derive_search_terms(plan):
         if zh in cjk_text:
             for en in _ZH_TO_EN[zh]:
                 add(en)
-    for hint in _host_search_hints(plan):
+    for hint in _explicit_search_terms(plan):
         add(hint)
     for junk in ("how", "better", "write", "writing", "best", "about", "find"):
         if junk in terms and len(terms) > 1:
@@ -460,78 +460,25 @@ def derive_search_terms(plan):
     return terms
 
 
-# Only an explicitly marked, bounded public-term list may leave the machine.
-# Ordinary --background is for local understanding only: it is never tokenized,
-# translated or appended to retrieval queries.  A marker line ends at the first
-# sentence boundary/newline, so private narrative before or after it stays local.
-_HOST_HINT_MARKER_RE = re.compile(
-    r"(?:^|[\n。！？!?；;，,])[ \t]*(?:公开|可公开|补充|公开补充)?"
-    r"(?:检索词|搜索词|关键词|同义词|功能表达|query\s*terms?|search\s*terms?|synonyms?)"
-    r"[ \t]*[:：][ \t]*((?:(?!\.(?:\s|$))[^\n。！？!?；;])*)",
-    re.IGNORECASE,
-)
-_HOST_HINT_STOP = _GENERIC_EN_TERMS | {
-    "the", "and", "for", "with", "from", "that", "this", "into", "about", "open",
-    "source", "github", "keyword", "keywords", "term", "terms", "query", "search",
-}
-_HOST_HINT_PRIVATE_WORDS = {
-    "i", "me", "my", "mine", "we", "us", "our", "ours", "you", "your", "yours",
-    "he", "she", "him", "her", "his", "they", "them", "their",
-    "private", "secret", "confidential", "personal", "note", "notes", "memo",
-    "diary",
-}
-_HOST_HINT_PRIVATE_CJK = ("我", "你", "他", "她", "它", "私人", "隐私", "秘密",
-                          "备注", "日记")
+def _explicit_search_terms(plan):
+    """Return public terms only from the dedicated explicit entry point.
 
-
-def _host_search_hints(plan):
-    """Return only explicitly marked public search terms from ``--background``.
-
-    Ordinary background text is local context.  It is never returned, even
-    when the question still has untranslated words.  Explicitly marked terms
-    are parsed as bounded, comma-separated short keyword phrases on the marker
-    line; the rest of the background (other lines, earlier text, anything after
-    a sentence boundary, mixed-language narration or sentence-like wording) is
-    ignored.  Hints only widen retrieval and never become hard constraints.
+    ``--background`` is intentionally never inspected.  Older plans that only
+    stored marker prose under ``background`` therefore replay with zero public
+    hints; their owner must migrate those terms into ``--search-terms``.
     """
-    intent = plan.get("intent") if isinstance(plan.get("intent"), dict) else {}
-    background = str(intent.get("background") or plan.get("background") or "").strip()
-    if not background:
+    if not isinstance(plan, dict):
         return []
-    hints = []
-
-    for match in _HOST_HINT_MARKER_RE.finditer(background):
-        content = match.group(1).strip()
-        if not content:
-            continue
-        for segment in re.split(r"[，,、]+", content):
-            segment = segment.strip().strip("`*").strip()
-            segment = re.sub(r'^[\"\'“”‘’「」]+|[\"\'“”‘’「」]+$', "", segment).strip()
-            if not segment:
-                continue
-            has_cjk = _has_cjk(segment)
-            has_latin = bool(re.search(r"[A-Za-z]", segment))
-            invalid = (len(segment) > 60 or bool(re.search(r"[。！？!?；;:：]", segment))
-                       or (has_cjk and has_latin)
-                       or len(segment.split()) > 4)
-            if not invalid and has_cjk:
-                invalid = (len(segment) > 16
-                           or any(cue in segment for cue in _HOST_HINT_PRIVATE_CJK))
-                segment = segment.lower()
-            elif not invalid:
-                segment = " ".join(segment.split()).lower()
-                tokens = set(re.findall(r"[a-z0-9]+", segment.lower()))
-                invalid = bool(tokens & _HOST_HINT_PRIVATE_WORDS)
-            # A marker authorises only a clean leading list of short public
-            # terms.  At the first narrative-looking segment, stop parsing so
-            # private text after the list never becomes a search hint.
-            if invalid:
-                break
-            if segment not in hints and segment not in _HOST_HINT_STOP and len(segment) >= 2:
-                hints.append(segment)
-            if len(hints) >= 8:
-                return hints
-    return hints
+    raw = plan.get("search_terms")
+    if raw is None:
+        raw = ((plan.get("intent") or {}).get("explicit") or {}).get("search_terms")
+    if not raw:
+        return []
+    from .intent import normalize_search_terms
+    try:
+        return normalize_search_terms(raw)
+    except ValueError:
+        return []
 
 
 def _stem_token(token):
@@ -572,9 +519,7 @@ def _private_background_spans(plan, public_terms):
     background = str(intent.get("background") or plan.get("background") or "")
     if not background:
         return []
-    ordinary = _HOST_HINT_MARKER_RE.sub(" ", background)
-    if not ordinary.strip():
-        return []
+    ordinary = background
     public_text = " ".join([
         str(plan.get("query_raw") or ""), str(plan.get("topic_raw") or ""),
         str(plan.get("topic_en") or ""), " ".join(str(t) for t in (public_terms or [])),
@@ -848,7 +793,7 @@ def _phrase_list(terms):
 def plan_discovery_terms(plan):
     """Shared query/evaluation vocabulary for one plan (English + Chinese)."""
     terms = derive_search_terms(plan)
-    host_terms = _host_search_hints(plan)
+    search_terms = _explicit_search_terms(plan)
     pieces, verbs = [], []
     for source_text in (plan.get("topic_raw") or "", plan.get("query_raw") or ""):
         p2, v2 = chinese_query_parts(source_text)
@@ -859,7 +804,7 @@ def plan_discovery_terms(plan):
             if item not in verbs:
                 verbs.append(item)
     return {"en_terms": terms, "zh_pieces": pieces, "zh_verbs": verbs,
-            "host_terms": host_terms}
+            "search_terms": search_terms}
 
 
 def _unit_english_variants(unit, host_terms=None):
@@ -1009,7 +954,7 @@ def build_discovery_queries(plan, *, depth="standard"):
     terms = parsed["en_terms"]
     pieces = parsed["zh_pieces"]
     verbs = parsed["zh_verbs"]
-    host_terms = parsed.get("host_terms") or []
+    host_terms = parsed.get("search_terms") or []
     research_type = plan.get("research_type") or "projects"
     queries = {}
     gh = []
@@ -1929,9 +1874,9 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
     terms = parsed_terms["en_terms"]
     zh_pieces = parsed_terms["zh_pieces"]
     zh_verbs = parsed_terms["zh_verbs"]
-    host_terms = parsed_terms.get("host_terms") or []
+    search_terms = parsed_terms.get("search_terms") or []
     untranslated_terms = list(plan.get("untranslated_terms") or [])
-    groups = _term_groups(terms + zh_verbs + host_terms, extra_pieces=zh_pieces + host_terms)
+    groups = _term_groups(terms + zh_verbs + search_terms, extra_pieces=zh_pieces + search_terms)
     constraints = []
     if research_type == "projects":
         preferred_verbs = [verb for verb in zh_verbs if verb not in _LOW_SIGNAL_VERBS]
@@ -1939,24 +1884,24 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         for item in zh_pieces + selected_verbs:
             if item and item not in constraints and item not in _GENERIC_EN_TERMS:
                 constraints.append(item)
-    requirements = (build_requirement_profiles(constraints, host_terms)
+    requirements = (build_requirement_profiles(constraints, search_terms)
                     if research_type == "projects" else [])
     background_present = bool((plan.get("intent") or {}).get("background")
                               or plan.get("background"))
-    if host_terms:
+    if search_terms:
         query_expansion = {
-            "mode": "host_public_terms",
-            "host_terms_used": list(host_terms),
-            "host_terms_source": "explicit_public_marker",
+            "mode": "explicit_search_terms",
+            "search_terms_used": list(search_terms),
+            "search_terms_source": "explicit_search_terms",
             "private_background_excluded": background_present,
             "untranslated_terms": untranslated_terms,
-            "note": "仅显式标注的公开检索词进入外部查询；普通 --background 只用于本地理解，不参与查询，也不作为硬条件。",
+            "note": "只有 --search-terms 显式传入的公开检索词进入外部查询；--background 只用于本地理解，不参与查询，也不作为硬条件。",
         }
     elif untranslated_terms:
         query_expansion = {
             "mode": "original_phrase_only",
-            "host_terms_used": [],
-            "host_terms_source": "none",
+            "search_terms_used": [],
+            "search_terms_source": "none",
             "private_background_excluded": background_present,
             "untranslated_terms": untranslated_terms,
             "note": "没有显式公开检索词；保留原中文短语检索，普通 --background 不参与查询，未翻译部分可能降低英文 README 召回。",
@@ -1964,14 +1909,14 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
     else:
         query_expansion = {
             "mode": "glossary_covered",
-            "host_terms_used": [],
-            "host_terms_source": "none",
+            "search_terms_used": [],
+            "search_terms_source": "none",
             "private_background_excluded": background_present,
             "untranslated_terms": [],
             "note": "问题词已由通用词表覆盖，查询直接保留目标动作与对象。",
         }
     direct_repo = (plan.get("intent") or {}).get("direct_repo")
-    private_spans = _private_background_spans(plan, host_terms)
+    private_spans = _private_background_spans(plan, search_terms)
     guard_redactions = 0
 
     def _outbound(value):
@@ -2298,7 +2243,7 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         hay = "\n".join([cand["full_name"], cand.get("description", ""), cand.get("readme", ""),
                           "\n".join(cand.get("tree") or [])]).lower()
         covered = sum(1 for pc in constraints
-                      if any(str(v).lower() in hay for v in constraint_variants(pc, host_terms)))
+                      if any(str(v).lower() in hay for v in constraint_variants(pc, search_terms)))
         ratio = (covered / len(constraints)) if constraints else 1.0
         return len(meta_hits) + ratio
 
@@ -2366,7 +2311,7 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         seed_hay = _strip_future_sections(seed_hay)
         core_hits = []
         for piece in core_constraints:
-            matched = next((v for v in constraint_variants(piece, host_terms)
+            matched = next((v for v in constraint_variants(piece, search_terms)
                             if _variant_present(seed_hay, v)), None)
             if matched:
                 core_hits.append({"constraint": piece, "matched_variant": matched})
@@ -2475,7 +2420,7 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
         evaluation = _evaluate_candidate(cand, groups, research_type, now_iso=now_iso,
                                          aliases_ambiguous=bool(cand.get("alias_ambiguous")),
                                          constraints=([] if direct_repo else constraints),
-                                         direct=bool(direct_repo), host_terms=host_terms,
+                                         direct=bool(direct_repo), host_terms=search_terms,
                                          requirements=([] if direct_repo else requirements))
         evaluation["repo_key"] = key
         evaluation["discovered_via"] = cand["discovered_via"]
@@ -2664,7 +2609,7 @@ def run_project_discovery(plan, backend, run_dir, *, progress=None, max_requests
                              else "本次为独立新调研，不使用旧候选")},
         "direct_repo": direct_repo,
         "query_terms": {"english": terms, "chinese_pieces": zh_pieces, "chinese_verbs": zh_verbs,
-                        "host_terms": host_terms, "untranslated_terms": untranslated_terms},
+                        "search_terms": search_terms, "untranslated_terms": untranslated_terms},
         "query_expansion": query_expansion,
         "outbound_query_guard": {"private_background_detected": bool(private_spans),
                                  "outbound_redactions": guard_redactions},
@@ -3277,7 +3222,8 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
         if isinstance(coverage_requirements, list) and coverage_requirements:
             requirements = coverage_requirements
         elif coverage.get("hard_constraints"):
-            host_used = (coverage.get("query_expansion") or {}).get("host_terms_used") or []
+            host_used = ((coverage.get("query_expansion") or {}).get("search_terms_used")
+                         or (coverage.get("query_expansion") or {}).get("host_terms_used") or [])
             requirements = build_requirement_profiles(coverage.get("hard_constraints") or [], host_used)
         else:
             requirements = []
@@ -3835,8 +3781,9 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
     expansion = coverage.get("query_expansion") or recall.get("query_expansion") or {}
     if expansion.get("note"):
         lines.append(f"- 检索词补全：{_esc(expansion.get('note'))}")
-        if expansion.get("host_terms_used"):
-            lines.append("- 已消费宿主检索词：" + "、".join(_esc(v) for v in expansion["host_terms_used"]))
+        terms_used = expansion.get("search_terms_used") or expansion.get("host_terms_used") or []
+        if terms_used:
+            lines.append("- 已消费显式公开检索词：" + "、".join(_esc(v) for v in terms_used))
         if expansion.get("untranslated_terms"):
             lines.append("- 保留的未翻译原词：" + "、".join(_esc(v) for v in expansion["untranslated_terms"]))
     if recall.get("expansion_skipped"):

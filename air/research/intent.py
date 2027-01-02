@@ -76,6 +76,40 @@ _LANGUAGE_NAMES = {
 }
 
 
+def normalize_search_terms(value):
+    """Normalise explicitly public search terms; never parse ``--background``.
+
+    The field is deliberately separate from private background context.  It
+    accepts a string (comma/Chinese-comma/顿号/newline separated) or a list of
+    such strings.  Marker-like prefixes and narrative punctuation are rejected
+    so a pasted background paragraph cannot silently become public input.
+    """
+    raw_items = []
+    if isinstance(value, (list, tuple)):
+        raw_items.extend(value)
+    elif value is not None:
+        raw_items.append(value)
+    terms = []
+    for raw in raw_items:
+        for piece in re.split(r"[,，、\n\r]+", str(raw or "")):
+            segment = piece.strip().strip("`*").strip().strip("\"'“”‘’「」")
+            if not segment:
+                continue
+            if re.search(r"[:：。！？!?；;]", segment):
+                raise ValueError(
+                    "--search-terms accepts bare public terms only; do not include a "
+                    "marker suffix or narrative punctuation"
+                )
+            if len(segment) > 60 or len(segment.split()) > 6:
+                raise ValueError("--search-terms entries must be short public phrases")
+            lowered = " ".join(segment.split()).lower()
+            if lowered not in terms:
+                terms.append(lowered)
+    if len(terms) > 8:
+        raise ValueError("--search-terms accepts at most 8 public search terms")
+    return terms
+
+
 def _contains_any(text, terms):
     lowered = str(text or "").lower()
     hits = []
@@ -323,7 +357,7 @@ def detect_direct_repo(query):
 
 
 def decompose_intent(query, *, background=None, sources=None, days=None, language=None,
-                     exclusions=None, depth=None):
+                     exclusions=None, depth=None, search_terms=None):
     """Return the A1 intent bundle for ``query`` with optional context/limits."""
     raw = str(query or "").strip()
     if not raw:
@@ -336,6 +370,7 @@ def decompose_intent(query, *, background=None, sources=None, days=None, languag
     requested, sources_source = detect_requested_sources(raw, sources)
     detected_days, days_source = detect_time(raw, days)
     lang, lang_source = detect_language(raw, language)
+    public_terms = normalize_search_terms(search_terms)
     excl = [str(item).strip() for item in (exclusions or []) if str(item).strip()]
     for item in detect_exclusions(raw):
         if item not in excl:
@@ -388,6 +423,7 @@ def decompose_intent(query, *, background=None, sources=None, days=None, languag
             "language": lang if lang_source != "inferred_query_script" else None,
             "exclusions": excl,
             "scene": scene if scene_source == "explicit_query" else None,
+            "search_terms": public_terms,
         },
         "inferred": {
             "sources": requested if sources_source == "not_specified" else [],

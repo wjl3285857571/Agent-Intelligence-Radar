@@ -849,7 +849,7 @@ def _validate_discovery_run(run_dir, synthesis_path=None, *, progress=None):
             "gaps": validation["gaps"], "answer": chat_answer}
 
 
-def _replan(run_dir, *, background=None, sources=None, days=None, depth=None,
+def _replan(run_dir, *, background=None, search_terms=None, sources=None, days=None, depth=None,
             language=None, exclusions=None, progress=None):
     """A1: revise a saved plan's intent/parameters and keep a revision trail."""
     run_dir = Path(run_dir)
@@ -860,13 +860,18 @@ def _replan(run_dir, *, background=None, sources=None, days=None, depth=None,
     raw = plan["query_raw"]
     previous_intent = plan.get("intent") or {}
     prior_background = (previous_intent.get("scene_evidence") or {}).get("background")
+    prior_search_terms = plan.get("search_terms")
+    if prior_search_terms is None:
+        prior_search_terms = (previous_intent.get("explicit") or {}).get("search_terms")
     new_params = decompose(raw, sources=sources if sources is not None else plan.get("sources"),
                            days=days, depth=depth if depth is not None else plan.get("depth"),
                            background=background if background is not None else prior_background,
-                           language=language, exclusions=exclusions)
+                           language=language, exclusions=exclusions,
+                           search_terms=search_terms if search_terms is not None else prior_search_terms)
     now_utc = _utc_now()
     revisions = plan.get("intent_revisions") if isinstance(plan.get("intent_revisions"), list) else []
     revisions.append({"at": _iso(now_utc), "background": background,
+                      "search_terms": new_params.get("search_terms") or [],
                       "previous_type": previous_intent.get("research_type"),
                       "new_type": new_params["research_type"],
                       "previous_sources": plan.get("sources"), "new_sources": new_params["sources"],
@@ -899,8 +904,8 @@ def _replan(run_dir, *, background=None, sources=None, days=None, depth=None,
 def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=None,
                  run_id=None, resume=None, synthesis_path=None, claim_review_path=None, validate=None,
                  limits=None, progress=None, now=None, commands=None,
-                 background=None, language=None, exclusions=None, plan_only=False, replan=None,
-                 discovery_backend=None, history_dir=None):
+                 background=None, search_terms=None, language=None, exclusions=None,
+                 plan_only=False, replan=None, discovery_backend=None, history_dir=None):
     """Run, resume or validate one bounded research job.
 
     Modes:
@@ -910,8 +915,9 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
     """
     emit = _progress_printer(progress)
     if replan:
-        return _replan(replan, background=background, sources=sources, days=days, depth=depth,
-                       language=language, exclusions=exclusions, progress=progress)
+        return _replan(replan, background=background, search_terms=search_terms, sources=sources,
+                       days=days, depth=depth, language=language, exclusions=exclusions,
+                       progress=progress)
     if validate:
         run_dir = Path(validate)
         vplan = _load_json(run_dir / "plan.json") or {}
@@ -937,7 +943,7 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
     if not query:
         raise ValueError("research query must be non-empty")
     params = decompose(query, sources=sources, days=days, depth=depth, background=background,
-                       language=language, exclusions=exclusions)
+                       language=language, exclusions=exclusions, search_terms=search_terms)
     now_utc = now or _utc_now()
     if now_utc.tzinfo is None:
         now_utc = now_utc.replace(tzinfo=timezone.utc)
@@ -949,6 +955,8 @@ def run_research(query=None, *, sources=None, days=None, depth=None, output_dir=
     plan["reproduce_commands"] = [
         "air research " + json.dumps(params["query_raw"], ensure_ascii=False)
         + (f" --background {json.dumps(background, ensure_ascii=False)}" if background else "")
+        + "".join(f" --search-terms {json.dumps(term, ensure_ascii=False)}"
+                  for term in params.get("search_terms") or [])
         + f" --sources {','.join(params['sources'])}"
         + (f" --days {params['days']}" if params["days"] is not None else "")
         + f" --depth {params['depth']} --output-dir {run_dir} --json",

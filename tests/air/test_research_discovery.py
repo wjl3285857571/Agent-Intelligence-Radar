@@ -685,8 +685,9 @@ class WebMonitorBackend:
         return row
 
 
-def _run_with_background(question, backend, tmp_path, *, background=None):
-    plan = decompose(question, sources=["github"], depth="standard", background=background)
+def _run_with_background(question, backend, tmp_path, *, background=None, search_terms=None):
+    plan = decompose(question, sources=["github"], depth="standard", background=background,
+                     search_terms=search_terms)
     plan.update({"run_id": "web-monitor", "window": {"days": None, "start_utc": "1970-01-01T00:00:00Z",
                                                      "end_utc": "2027-01-01T12:00:00Z", "open_ended": True},
                  "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
@@ -736,21 +737,24 @@ def test_novel_chinese_request_keeps_core_functions_and_rejects_single_capabilit
     assert result["recall"]["expansion_skipped"] == skipped
 
 
-def test_novel_request_host_terms_enter_real_queries_but_not_hard_constraints(tmp_path):
+def test_explicit_search_terms_enter_real_queries_but_not_hard_constraints(tmp_path):
     question = "帮我在 GitHub 上找能自己部署、监控网页内容变化并发邮件提醒的开源项目"
     backend = WebMonitorBackend()
     plan, result = _run_with_background(
         question, backend, tmp_path,
-        background="检索词：changedetection, website watcher, email alerts")
+        background="我住在杭州，团队内部备注 sample-private-note。",
+        search_terms="changedetection, website watcher, email alerts")
     queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
     assert any("changedetection" in q.lower() for q in queries), queries
     expansion = result["coverage"]["query_expansion"]
-    assert expansion["mode"] == "host_public_terms"
-    assert expansion["host_terms_source"] == "explicit_public_marker"
-    assert expansion["host_terms_used"] == ["changedetection", "website watcher", "email alerts"]
+    assert expansion["mode"] == "explicit_search_terms"
+    assert expansion["search_terms_source"] == "explicit_search_terms"
+    assert expansion["search_terms_used"] == ["changedetection", "website watcher", "email alerts"]
     assert expansion["private_background_excluded"] is True
     assert not any(term in result["coverage"]["hard_constraints"]
-                   for term in expansion["host_terms_used"])
+                   for term in expansion["search_terms_used"])
+    outbound = _all_outbound_text(backend)
+    assert "sample-private-note" not in outbound and "杭州" not in outbound
 
 
 def test_no_host_keeps_original_phrase_and_records_missing_host_expansion(tmp_path):
@@ -763,7 +767,7 @@ def test_no_host_keeps_original_phrase_and_records_missing_host_expansion(tmp_pa
     expansion = result["coverage"]["query_expansion"]
     assert expansion["mode"] == "original_phrase_only"
     assert expansion["untranslated_terms"] == plan["untranslated_terms"]
-    assert expansion["host_terms_used"] == []
+    assert expansion["search_terms_used"] == []
     assert "显式公开检索词" in expansion["note"]
 
 
@@ -841,8 +845,8 @@ def test_ordinary_background_never_leaves_in_first_round_alias_or_relaxed_querie
         for marker in private_markers:
             assert marker not in outbound, (question, marker, outbound)
         expansion = result["coverage"]["query_expansion"]
-        assert expansion["host_terms_used"] == []
-        assert expansion["host_terms_source"] == "none"
+        assert expansion["search_terms_used"] == []
+        assert expansion["search_terms_source"] == "none"
         assert expansion["private_background_excluded"] is True
         assert result["coverage"]["outbound_query_guard"]["private_background_detected"] is True
     # The second case emits an on-demand relaxed query after empty results.
@@ -850,20 +854,16 @@ def test_ordinary_background_never_leaves_in_first_round_alias_or_relaxed_querie
     assert any(q.startswith("菜谱 ") for q in relaxed_queries), relaxed_queries
 
 
-@pytest.mark.parametrize("background, expected", [
-    ("我住在杭州，团队内部项目 demo-private-context-992。\n"
-     "检索词：background removal, batch, offline\n私人备注 sample-unrelated-note",
-     ["background removal", "batch", "offline"]),
-    ("检索词：background removal, batch, offline。我的私人备注 demo-private-context-992",
-     ["background removal", "batch", "offline"]),
-    ("检索词：background removal, batch, 私人备注 sample-unrelated-note",
-     ["background removal", "batch"]),
-    ("query terms: background removal, batch, offline. My private note secret-foo",
-     ["background removal", "batch", "offline"]),
-    ("检索词：离线抠图, background removal", ["离线抠图", "background removal"]),
+@pytest.mark.parametrize("background", [
+    "仅本地使用，关键词：moss441",
+    "检索词：recipe manager, 内部代号松柏",
+    "检索词：background removal, batch, offline。我的私人备注 demo-private-context-992",
+    "检索词：background removal, batch, 私人备注 sample-unrelated-note",
+    "query terms: background removal, batch, offline. My private note secret-foo",
+    "我住在杭州，团队内部项目 demo-private-context-992。\n"
+    "检索词：background removal, batch, offline\n私人备注 sample-unrelated-note",
 ])
-def test_marker_only_authorises_clean_public_terms_and_mixed_private_text_stays_local(
-        tmp_path, background, expected):
+def test_background_marker_text_is_never_promoted_to_public_search_terms(tmp_path, background):
     question = "帮我在 GitHub 上找能批量去除照片背景、支持离线使用的开源项目"
     backend = PrivacyProbeBackend()
     plan = decompose(question, sources=["github", "x", "reddit", "hackernews"], depth="standard",
@@ -875,12 +875,73 @@ def test_marker_only_authorises_clean_public_terms_and_mixed_private_text_stays_
     result = run_project_discovery(plan, backend, tmp_path, now=NOW)
     outbound = _all_outbound_text(backend)
     expansion = result["coverage"]["query_expansion"]
-    assert expansion["host_terms_used"] == expected
-    for public_term in expected:
-        assert public_term in outbound.lower()
-    for private in ("demo-private-context-992", "sample-unrelated-note", "secret-foo",
-                    "私人备注", "私人日记", "杭州", "private note"):
+    assert expansion["search_terms_used"] == []
+    for private in ("demo-private-context-992", "sample-unrelated-note", "secret-foo", "moss441",
+                    "松柏", "私人备注", "私人日记", "杭州", "private note"):
         assert private not in outbound, (private, outbound)
+
+
+def test_explicit_search_terms_are_public_while_mixed_background_stays_local(tmp_path):
+    question = "帮我在 GitHub 上找能批量去除照片背景、支持离线使用的开源项目"
+    backend = PrivacyProbeBackend()
+    background = (
+        "私人背景：我住在杭州，内部项目 demo-private-context-992。\n"
+        "旧标记说明：检索词：moss441, 内部代号松柏\n"
+        "私人备注 sample-unrelated-note"
+    )
+    plan = decompose(question, sources=["github", "x", "reddit", "hackernews"], depth="standard",
+                     background=background, search_terms=["background removal", "batch", "offline"])
+    plan.update({"run_id": "privacy-explicit", "window": {"days": None,
+                 "start_utc": "1970-01-01T00:00:00Z", "end_utc": "2027-01-01T12:00:00Z",
+                 "open_ended": True},
+                 "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+    result = run_project_discovery(plan, backend, tmp_path, now=NOW)
+    outbound = _all_outbound_text(backend).lower()
+    expansion = result["coverage"]["query_expansion"]
+    assert expansion["mode"] == "explicit_search_terms"
+    assert expansion["search_terms_used"] == ["background removal", "batch", "offline"]
+    for public_term in ("background removal", "batch", "offline"):
+        assert public_term in outbound
+    for private in ("demo-private-context-992", "sample-unrelated-note", "moss441",
+                    "松柏", "私人背景", "私人备注", "杭州", "内部项目", "旧标记说明"):
+        assert private not in outbound, (private, outbound)
+
+
+def test_legacy_plan_with_marker_background_replays_without_guessing_terms(tmp_path):
+    question = "找能管理菜谱的开源项目"
+    legacy = decompose(
+        question, sources=["github", "x", "reddit"], depth="standard",
+        background="私人背景 demo-private-context-992\n检索词：recipe manager, 内部代号松柏")
+    # Simulate a plan saved before --search-terms existed: only marker prose
+    # under background is present.
+    legacy.pop("search_terms", None)
+    legacy["intent"]["explicit"].pop("search_terms", None)
+    legacy.update({"run_id": "legacy-replay", "window": {"days": None,
+                  "start_utc": "1970-01-01T00:00:00Z", "end_utc": "2027-01-01T12:00:00Z",
+                  "open_ended": True},
+                  "limits": {"max_total_requests": 80, "deadline_seconds": 600.0}})
+    backend = PrivacyProbeBackend()
+    result = run_project_discovery(legacy, backend, tmp_path, now=NOW)
+    outbound = _all_outbound_text(backend)
+    assert result["coverage"]["query_expansion"]["search_terms_used"] == []
+    assert "recipe manager" not in outbound and "松柏" not in outbound
+    assert "demo-private-context-992" not in outbound
+
+
+def test_search_terms_cli_parser_and_marker_rejection():
+    from air.__main__ import build_parser
+    from air.research.intent import normalize_search_terms
+
+    args = build_parser().parse_args([
+        "research", "找开源项目", "--background", "仅本地备注 moss441",
+        "--search-terms", "recipe manager, pantry", "--search-terms", "inventory tracker",
+    ])
+    assert args.background == ["仅本地备注 moss441"]
+    assert args.search_terms == ["recipe manager, pantry", "inventory tracker"]
+    assert normalize_search_terms(args.search_terms) == [
+        "recipe manager", "pantry", "inventory tracker"]
+    with pytest.raises(ValueError, match="bare public terms"):
+        normalize_search_terms("检索词：moss441")
 
 
 def test_markerless_english_background_is_not_appended_even_for_untranslated_question(tmp_path):
@@ -894,7 +955,7 @@ def test_markerless_english_background_is_not_appended_even_for_untranslated_que
     result = run_project_discovery(plan, backend, tmp_path, now=NOW)
     outbound = _all_outbound_text(backend)
     assert "recipe-box-builder" not in outbound and "hangzhou" not in outbound.lower()
-    assert result["coverage"]["query_expansion"]["host_terms_used"] == []
+    assert result["coverage"]["query_expansion"]["search_terms_used"] == []
     queries = [c[1] for c in backend.calls if c[0] == "search_repos"]
     assert queries and any("菜谱" in q for q in queries)
 
@@ -924,11 +985,12 @@ def test_resumed_project_plan_round_trip_and_replan_keep_background_local(tmp_pa
     resumed = run_research(resume=str(source_dir))
     assert resumed["status"] == "needs_host_synthesis"
     assert len(backend.calls) == calls_before
-    # Replanning with an updated background + explicit public terms still keeps
-    # ordinary private narrative out of outbound requests.
+    # Old marker prose in background is never parsed during replanning; public
+    # terms must use the separate field.
     replanned = run_research(
         replan=str(source_dir),
-        background="私人日记 demo-private-context-992\n检索词：recipe manager, pantry tracker")
+        background="私人日记 demo-private-context-992\n检索词：recipe manager, pantry tracker",
+        search_terms="recipe manager, pantry tracker")
     assert replanned["status"] == "plan_revised"
     persisted = json.loads((source_dir / "plan.json").read_text(encoding="utf-8"))
     assert "private" not in persisted["query_raw"]
@@ -941,7 +1003,7 @@ def test_resumed_project_plan_round_trip_and_replan_keep_background_local(tmp_pa
     outbound = _all_outbound_text(fresh_backend)
     assert "recipe manager" in outbound and "pantry tracker" in outbound
     assert "demo-private-context-992" not in outbound and "私人日记" not in outbound
-    assert result["coverage"]["query_expansion"]["host_terms_used"] == [
+    assert result["coverage"]["query_expansion"]["search_terms_used"] == [
         "recipe manager", "pantry tracker"]
 
 
@@ -962,11 +1024,11 @@ def test_query_rewrites_different_domains_without_deployment_fallback(tmp_path):
     flight_plan, flight_result = _run_with_background(
         "帮我找能追踪特价机票变化并发邮件提醒的开源项目", flight_backend,
         tmp_path / "flight",
-        background="检索词：flight fare tracker, price alert")
+        search_terms="flight fare tracker, price alert")
     flight_queries = [c[1] for c in flight_backend.calls if c[0] == "search_repos"]
     assert any("flight" in q.lower() and "fare" in q.lower() for q in flight_queries), flight_queries
     assert any("email" in q or "邮件" in q for q in flight_queries), flight_queries
-    used = flight_result["coverage"]["query_expansion"]["host_terms_used"]
+    used = flight_result["coverage"]["query_expansion"]["search_terms_used"]
     assert "flight fare tracker" in used
     assert not any(term in flight_result["coverage"]["hard_constraints"] for term in used)
 
@@ -1483,14 +1545,14 @@ class PhotoCompositeBackend(FakeBackend):
 
 
 PHOTO_QUESTION = "帮我在 GitHub 上找能批量去除照片背景、支持离线使用的开源项目"
-PHOTO_BACKGROUND = "检索词：background removal, batch, offline"
+PHOTO_SEARCH_TERMS = ["background removal", "batch", "offline"]
 
 
 def test_composite_photo_request_keeps_action_phrase_and_never_merges_synonyms():
     from air.research.projects import build_requirement_profiles
 
     plan = decompose(PHOTO_QUESTION, sources=["github"], depth="standard",
-                     background=PHOTO_BACKGROUND)
+                     search_terms=PHOTO_SEARCH_TERMS)
     queries = [row["query"] for row in build_discovery_queries(plan, depth="standard")["github"]]
     assert any("批量去除照片背景" in q and "离线使用" in q for q in queries), queries
     assert any('"background removal"' in q and "batch" in q.lower()
@@ -1551,7 +1613,7 @@ def test_composite_requirement_requires_same_unit_evidence_before_recommendation
     backend = PhotoCompositeBackend()
     run_dir = tmp_path / "photo-run"
     out = run_research(PHOTO_QUESTION, sources=["github"], depth="deep",
-                       background=PHOTO_BACKGROUND, output_dir=str(run_dir),
+                       search_terms=PHOTO_SEARCH_TERMS, output_dir=str(run_dir),
                        run_id="photo-composite", discovery_backend=backend, now=NOW)
     assert out["status"] == "needs_host_synthesis"
     assert not any('"photos images"' in q for q in backend.queries_seen)
@@ -1681,7 +1743,8 @@ def test_composite_requirement_requires_same_unit_evidence_before_recommendation
 
 def test_legacy_frozen_evidence_without_requirements_field_still_rejects_offline_only_quote(tmp_path):
     backend = PhotoCompositeBackend()
-    plan = decompose(PHOTO_QUESTION, sources=["github"], depth="deep", background=PHOTO_BACKGROUND)
+    plan = decompose(PHOTO_QUESTION, sources=["github"], depth="deep",
+                     search_terms=PHOTO_SEARCH_TERMS)
     plan.update({"run_id": "legacy-frozen", "window": {"days": None,
                  "start_utc": "1970-01-01T00:00:00Z", "end_utc": "2027-01-01T12:00:00Z",
                  "open_ended": True},

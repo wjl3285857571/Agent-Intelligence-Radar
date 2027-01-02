@@ -11,7 +11,7 @@ question therefore produces a different plan, which the offline tests check.
 import re
 from datetime import timedelta
 
-from .intent import decompose_intent
+from .intent import decompose_intent, normalize_search_terms
 
 
 PRODUCT_CATALOG = (
@@ -326,7 +326,7 @@ def _detect_depth(query, explicit):
 
 
 def decompose(query, *, sources=None, days=None, depth=None, background=None,
-              language=None, exclusions=None):
+              language=None, exclusions=None, search_terms=None):
     """Turn a natural-language research question into explicit parameters and topic terms.
 
     A1: also returns ``research_type`` and an ``intent`` bundle that separates
@@ -338,8 +338,10 @@ def decompose(query, *, sources=None, days=None, depth=None, background=None,
     raw = str(query or "").strip()
     if not raw:
         raise ValueError("research query must be non-empty")
+    public_terms = normalize_search_terms(search_terms)
     intent = decompose_intent(raw, background=background, sources=sources, days=days,
-                              language=language, exclusions=exclusions, depth=depth)
+                              language=language, exclusions=exclusions, depth=depth,
+                              search_terms=public_terms)
     if intent["research_type"] in DISCOVERY_SOURCE_DEFAULTS:
         # Preserve caller order when explicit sources are given; otherwise
         # record the same default discovery set that retrieval will attempt.
@@ -390,6 +392,7 @@ def decompose(query, *, sources=None, days=None, depth=None, background=None,
         "pain_words": pain_words,
         "category": category,
         "products": [p["name"] for p in products],
+        "search_terms": public_terms,
         "untranslated_terms": untranslated,
         "zh_query": topic_raw if _has_cjk(topic_raw) else "",
         "en_query": topic_en,
