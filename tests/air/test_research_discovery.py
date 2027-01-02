@@ -1321,7 +1321,8 @@ def test_validation_keeps_pre_synthesis_exclusions_visible_in_brief():
         "window": {"end_utc": "2027-01-01T00:00:00Z", "open_ended": True},
         "coverage": coverage,
         "items": [{"evidence_id": "readme:demo/ok", "kind": "repo_readme", "url": "https://github.com/demo/ok",
-                   "title": "demo/ok", "body": "Self-evolving agents learn from their own traces."}],
+                   "title": "demo/ok", "meta": {"repo": "demo/ok"},
+                   "body": "Self-evolving agents learn from their own traces."}],
     }
     synthesis = {"projects": [{
         "name": "Demo OK", "repo": "demo/ok", "url": "https://github.com/demo/ok",
@@ -1896,3 +1897,131 @@ def test_cross_domain_composite_contract_scan_keeps_all_concepts_and_downgrades_
     ranking = json.loads((run_dir / "ranking.json").read_text(encoding="utf-8"))
     assert [r["repo"] for r in ranking["recommendations"]] == ["ocr/contract-table"]
     assert ranking["recommendations"][0]["requirements_checked"] == ["合同扫描件", "表格", "识别", "提取"]
+
+
+def test_evidence_ownership_binds_source_repo_for_evidence_conditions_and_fallback():
+    def item(eid, repo, body="Runs fully offline."):
+        return {"evidence_id": eid, "kind": "repo_readme", "platform": "github",
+                "url": f"https://github.com/{eid.split(':', 1)[1]}",
+                "title": eid, "meta": {"repo": repo} if repo else {}, "body": body}
+
+    evidence_pack = {
+        "research_type": "projects",
+        "window": {"end_utc": "2027-01-01T00:00:00Z", "open_ended": True},
+        "coverage": {"hard_constraints": ["离线使用"],
+                     "completion": {"status": "部分完成", "complete": False}},
+        "items": [
+            item("readme:alpha/one", "Alpha/One"),
+            item("readme:beta/two", "beta/two"),
+            item("readme:gamma/three", "gamma/three"),
+            item("readme:delta/four", None),
+        ],
+    }
+    quote = "Runs fully offline."
+
+    def entry(repo, evidence_id, condition_id=None, quote_id=None):
+        return {"name": repo, "repo": repo, "status": "recommended",
+                "evidence": [{"evidence_id": evidence_id, "quote": quote}],
+                "conditions": [{"requirement": "离线使用",
+                                "evidence_id": condition_id or evidence_id,
+                                "quote": quote_id or quote}]}
+
+    # Normal same-repo evidence passes even when collector casing differs.
+    normal = validate_discovery_synthesis({"projects": [entry("alpha/one", "readme:alpha/one")]},
+                                          evidence_pack, {"evaluations": []})
+    assert [r["repo"] for r in normal["recommendations"]] == ["alpha/one"]
+    assert normal["ownership_issues"] == [] and normal["cross_repo_clues"] == []
+    assert normal["recommendations"][0]["evidence"][0]["source_repo"] == "alpha/one"
+    assert normal["recommendations"][0]["requirement_evidence"][0]["source_repo"] == "alpha/one"
+
+    # Swapping the other repo's evidence and conditions is a cross-repo clue only.
+    swapped = validate_discovery_synthesis(
+        {"projects": [entry("beta/two", "readme:alpha/one")]}, evidence_pack, {"evaluations": []})
+    assert swapped["recommendations"] == []
+    reasons = {i["reason"] for i in swapped["ownership_issues"]}
+    assert "evidence_repo_mismatch" in reasons
+    assert {c["source_repo"] for c in swapped["cross_repo_clues"]} == {"alpha/one"}
+    assert swapped["completion"]["complete"] is False
+
+    # Swapping only conditions cannot fall back to the repo's own evidence.
+    cond_swapped = validate_discovery_synthesis(
+        {"projects": [dict(entry("beta/two", "readme:beta/two", "readme:alpha/one"))]},
+        evidence_pack, {"evaluations": []})
+    assert cond_swapped["recommendations"] == []
+    assert any(i["reason"] == "condition_source_repo_mismatch"
+               and i["repo"] == "beta/two" for i in cond_swapped["requirement_issues"])
+
+    # Swapping one ordinary evidence entry drops only that quote; a valid
+    # attributed quote and conditions can still stand on their own.
+    mixed_entry = entry("beta/two", "readme:beta/two", "readme:beta/two")
+    mixed_entry["evidence"].append({"evidence_id": "readme:alpha/one", "quote": quote})
+    ev_swapped = validate_discovery_synthesis({"projects": [mixed_entry]}, evidence_pack,
+                                              {"evaluations": []})
+    assert [r["repo"] for r in ev_swapped["recommendations"]] == ["beta/two"]
+    rec = ev_swapped["recommendations"][0]
+    assert all(e["evidence_id"] == "readme:beta/two" for e in rec["evidence"])
+    assert any(i["reason"] == "evidence_repo_mismatch" for i in ev_swapped["ownership_issues"])
+    assert any(c["evidence_id"] == "readme:alpha/one" for c in ev_swapped["cross_repo_clues"])
+    assert ev_swapped["completion"]["complete"] is False
+
+    # If ordinary evidence consists only of another repo's quote, valid
+    # conditions cannot silently substitute for it.
+    ev_only_swapped = validate_discovery_synthesis(
+        {"projects": [entry("beta/two", "readme:alpha/one", "readme:beta/two")]},
+        evidence_pack, {"evaluations": []})
+    assert ev_only_swapped["recommendations"] == []
+    assert any(i["reason"] == "evidence_repo_mismatch"
+               for i in ev_only_swapped["ownership_issues"])
+
+    # Missing collector attribution cannot back a repo.
+    missing = validate_discovery_synthesis(
+        {"projects": [entry("delta/four", "readme:delta/four")]}, evidence_pack, {"evaluations": []})
+    assert missing["recommendations"] == []
+    assert any(i["reason"] == "missing_source_repo" for i in missing["ownership_issues"])
+    missing_cond = validate_discovery_synthesis(
+        {"projects": [entry("beta/two", "readme:beta/two", "readme:delta/four")]},
+        evidence_pack, {"evaluations": []})
+    assert missing_cond["recommendations"] == []
+    assert any(i["reason"] == "condition_source_repo_missing"
+               for i in missing_cond["requirement_issues"])
+
+    # Legacy entries without conditions still verify attribution on fallback.
+    legacy_ok = validate_discovery_synthesis(
+        {"projects": [{"name": "alpha/one", "repo": "alpha/one",
+                       "evidence": [{"evidence_id": "readme:alpha/one", "quote": quote}]}]},
+        evidence_pack, {"evaluations": []})
+    assert [r["repo"] for r in legacy_ok["recommendations"]] == ["alpha/one"]
+    assert legacy_ok["recommendations"][0]["requirement_evidence"][0]["evidence_id"] == "readme:alpha/one"
+
+    legacy_bad = validate_discovery_synthesis(
+        {"projects": [{"name": "gamma/three", "repo": "gamma/three",
+                       "evidence": [{"evidence_id": "readme:alpha/one", "quote": quote}]}]},
+        evidence_pack, {"evaluations": []})
+    assert legacy_bad["recommendations"] == []
+    assert {r["repo"] for r in legacy_bad["insufficient"]} == {"gamma/three"}
+    assert any(i["reason"] == "evidence_repo_mismatch" for i in legacy_bad["ownership_issues"])
+
+
+def test_ownership_problems_render_readable_report_section():
+    from air.research.projects import render_discovery_report
+
+    plan = {"query_raw": "找离线可用项目", "run_id": "own", "depth": "standard",
+            "research_type": "projects"}
+    evidence_pack = {"research_type": "projects", "plan": plan, "coverage": {
+        "hard_constraints": ["离线使用"], "platforms": {}, "target_platforms": ["github"],
+        "completion": {"status": "部分完成", "complete": False}}, "items": [
+        {"evidence_id": "readme:beta/two", "kind": "repo_readme", "meta": {"repo": "alpha/one"},
+         "url": "https://github.com/alpha/one", "title": "alpha/one", "body": "Runs fully offline."}],
+        "window": {"end_utc": "2027-01-01T00:00:00Z", "open_ended": True}}
+    synthesis = {"projects": [{"name": "beta/two", "repo": "beta/two", "status": "recommended",
+                               "evidence": [{"evidence_id": "readme:beta/two",
+                                             "quote": "Runs fully offline."}],
+                               "conditions": [{"requirement": "离线使用",
+                                               "evidence_id": "readme:beta/two",
+                                               "quote": "Runs fully offline."}]}]}
+    validation = validate_discovery_synthesis(synthesis, evidence_pack, {"evaluations": []})
+    report = render_discovery_report(plan=plan, evidence_pack=evidence_pack,
+                                     validation=validation, evaluation={"evaluations": []})
+    assert "### 证据归属问题" in report
+    assert "### 跨仓线索（不计入本仓能力依据）" in report
+    assert "来源" in report and "alpha/one" in report

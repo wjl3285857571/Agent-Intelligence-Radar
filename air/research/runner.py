@@ -818,6 +818,8 @@ def _validate_discovery_run(run_dir, synthesis_path=None, *, progress=None):
         "schema": validation["schema"], "verification": validation["verification"],
         "citation_issues": validation["citation_issues"], "rejected": validation["rejected"],
         "requirements": validation["requirements"],
+        "ownership_issues": validation.get("ownership_issues") or [],
+        "cross_repo_clues": validation.get("cross_repo_clues") or [],
         "requirement_issues": validation["requirement_issues"],
         "duplicates_removed": validation["duplicates_removed"],
         "recall": validation["recall"], "completion": validation["completion"],

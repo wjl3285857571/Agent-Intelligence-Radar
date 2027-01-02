@@ -3186,7 +3186,7 @@ def discovery_instructions(research_type):
         return {
             "role": "宿主模型只根据本轮已读来源写项目比较与推荐，不联网补料、不运行陌生仓库、不编造实现。",
             "output": "写入 synthesis.json（schema=air.research.discovery_synthesis.v1）：{projects:[{name, repo, url, mechanism, why, evidence:[{evidence_id, quote}], conditions:[{requirement, evidence_id, quote}], limitations, alternatives, status}], comparison_notes, gaps}。conditions 必须覆盖 requirements 中每一条 label。",
-            "quote_rule": "quote 必须是对应 evidence_id 的 body 或 context 中逐字连续的短引；implementation evidence 至少一条来自 readme:/tree:/release: 条目，不能只引 repo_metadata 或社媒帖子。",
+            "quote_rule": "quote 必须是对应 evidence_id 的 body 或 context 中逐字连续的短引；implementation evidence 至少一条来自 readme:/tree:/release: 条目，不能只引 repo_metadata 或社媒帖子。每条引用的采集端 meta.repo 必须与该项目的 repo 一致，不能把他仓原文放到本仓名下。",
             "condition_rule": "逐条条件核验：对 requirements 中每个 label，在 conditions 写一条 requirement（与 label 完全一致）、evidence_id 与逐字 quote。组合条件（kind=composite）必须由同一句连续原文同时证明动作、对象与限制，拆成不同句或只证明其中名词不算；没有直接证据就不要推荐，写 needs_verification 或省略。程序会复核绑定、逐项覆盖与同句完整性。",
             "scoring_rule": "按机制、实现证据、完整性、维护情况、可借鉴之处与局限比较；星标只作辅助，不作为门槛，不因作者名气或同名推荐。",
         }
@@ -3210,6 +3210,19 @@ def _quote_in_item(item, quote):
     return _quote_in_text(item.get("body") or "", quote)
 
 
+_REPO_SCOPED_EVIDENCE_KINDS = {"repo_metadata", "repo_readme", "repo_tree", "repo_release"}
+
+
+def _evidence_source_repo(item):
+    """Return the canonical repo recorded by the collector in ``meta.repo``."""
+    if not isinstance(item, dict):
+        return None
+    meta = item.get("meta")
+    if not isinstance(meta, dict):
+        return None
+    return _canonical_repo(meta.get("repo"))
+
+
 def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
     """Typed validation for project/method recommendations (no vote ranking)."""
     items = {it["evidence_id"]: it for it in evidence_pack.get("items") or []}
@@ -3217,6 +3230,8 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
     research_type = evidence_pack.get("research_type") or coverage.get("research_type") or "projects"
     eval_by_key = {e["repo_key"]: e for e in (evaluation or {}).get("evaluations") or []}
     requirement_issues = []
+    ownership_issues = []
+    cross_repo_clues = []
     if research_type == "projects":
         coverage_requirements = coverage.get("requirements")
         if isinstance(coverage_requirements, list) and coverage_requirements:
@@ -3271,8 +3286,22 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
             if not _quote_in_item(item, quote):
                 citation_issues.append({"repo": key, "evidence_id": eid, "reason": "quote_not_found_in_source"})
                 continue
+            source_repo = _evidence_source_repo(item)
+            if source_repo is None:
+                ownership_issues.append({"repo": key, "evidence_id": eid,
+                                         "reason": "missing_source_repo"})
+                continue
+            if source_repo != key:
+                ownership_issues.append({"repo": key, "evidence_id": eid,
+                                         "source_repo": source_repo,
+                                         "reason": "evidence_repo_mismatch"})
+                cross_repo_clues.append({"target_repo": key, "source_repo": source_repo,
+                                         "evidence_id": eid, "quote": quote,
+                                         "kind": item.get("kind"), "where": "evidence"})
+                continue
             verified_evidence.append({"evidence_id": eid, "quote": quote, "kind": item.get("kind"),
-                                      "url": item.get("url"), "title": item.get("title")})
+                                      "url": item.get("url"), "title": item.get("title"),
+                                      "source_repo": source_repo})
         if not verified_evidence:
             insufficient.append({"name": name, "repo": key, "reason": "no_verified_source_quote",
                                  "status": "insufficient"})
@@ -3307,8 +3336,10 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
         requirement_evidence = []
         if research_type == "projects" and requirements:
             conditions = raw.get("conditions")
+            explicit_conditions = conditions is not None
             if conditions is None:
                 conditions = raw.get("requirement_evidence")
+                explicit_conditions = conditions is not None
             condition_rows = conditions if isinstance(conditions, list) else []
             by_requirement = {}
             evaluation_profiles = {str(profile.get("label")): profile for profile in requirements}
@@ -3345,6 +3376,28 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
                                                "evidence_id": eid,
                                                "reason": "condition_not_substantive_source"})
                     continue
+                source_repo = _evidence_source_repo(item)
+                if source_repo is None:
+                    ownership_issues.append({"repo": key, "requirement": req,
+                                             "evidence_id": eid,
+                                             "reason": "condition_source_repo_missing"})
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "evidence_id": eid,
+                                               "reason": "condition_source_repo_missing"})
+                    continue
+                if source_repo != key:
+                    ownership_issues.append({"repo": key, "requirement": req,
+                                             "evidence_id": eid,
+                                             "source_repo": source_repo,
+                                             "reason": "condition_source_repo_mismatch"})
+                    cross_repo_clues.append({"target_repo": key, "source_repo": source_repo,
+                                             "requirement": req, "evidence_id": eid,
+                                             "quote": quote, "kind": item.get("kind"),
+                                             "where": "conditions"})
+                    requirement_issues.append({"repo": key, "requirement": req,
+                                               "evidence_id": eid,
+                                               "reason": "condition_source_repo_mismatch"})
+                    continue
                 matched, detail = _profile_match_in_quote(quote, evaluation_profiles[req])
                 if not matched:
                     requirement_issues.append({"repo": key, "requirement": req,
@@ -3353,21 +3406,27 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
                     continue
                 record = {"requirement": req, "evidence_id": eid, "quote": quote,
                           "kind": item.get("kind"), "url": item.get("url"),
-                          "title": item.get("title"), "matched": detail}
+                          "title": item.get("title"), "source_repo": source_repo,
+                          "matched": detail}
                 by_requirement.setdefault(req, []).append(record)
                 if not any(ev["evidence_id"] == eid and ev["quote"] == quote
                            for ev in verified_evidence):
                     verified_evidence.append({"evidence_id": eid, "quote": quote,
                                               "kind": item.get("kind"),
-                                              "url": item.get("url"), "title": item.get("title")})
+                                              "url": item.get("url"), "title": item.get("title"),
+                                              "source_repo": source_repo})
             for profile in requirements:
                 req = str(profile.get("label"))
                 if by_requirement.get(req):
+                    continue
+                if explicit_conditions:
                     continue
                 # Legacy/host entries that list quotes only under evidence still
                 # pass when one verified substantive quote covers the condition.
                 for ev in verified_evidence:
                     if ev.get("kind") not in allowed_kinds:
+                        continue
+                    if ev.get("source_repo") != key:
                         continue
                     ev_item = items.get(ev.get("evidence_id")) or {}
                     ev_current = _strip_future_sections(ev_item.get("body") or "")
@@ -3379,7 +3438,7 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
                             "requirement": req, "evidence_id": ev.get("evidence_id"),
                             "quote": ev.get("quote"), "kind": ev.get("kind"),
                             "url": ev.get("url"), "title": ev.get("title"),
-                            "matched": detail})
+                            "source_repo": ev.get("source_repo"), "matched": detail})
                         break
             missing_requirements = [
                 str(profile.get("label")) for profile in requirements
@@ -3510,6 +3569,12 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
         completion["complete"] = False
         gaps.append({"platform": "validation", "kind": "unverified",
                      "detail": f"{len(citation_issues)} 条引文未能在来源中逐字定位，已丢弃"})
+    elif ownership_issues:
+        completion["status"] = "部分完成" if recommendations else "证据不足"
+        completion["complete"] = False
+        gaps.append({"platform": "validation", "kind": "evidence_ownership_mismatch",
+                     "detail": f"{len(ownership_issues)} 条证据的来源仓库与目标仓库不一致或缺少采集归属，"
+                               "已降为线索，不能为推荐背书"})
     elif requirement_issues:
         completion["status"] = "部分完成" if recommendations else "证据不足"
         completion["complete"] = False
@@ -3537,6 +3602,8 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
         "rejected": rejected,
         "duplicates_removed": duplicates,
         "citation_issues": citation_issues,
+        "ownership_issues": ownership_issues,
+        "cross_repo_clues": cross_repo_clues,
         "requirement_issues": requirement_issues,
         "requirements": requirements,
         "status_counts": status_counts,
@@ -3549,6 +3616,7 @@ def validate_discovery_synthesis(synthesis, evidence_pack, evaluation=None):
             "program_checks": [
                 "每条推荐的 repo 能对应本轮证据条目",
                 "每条引文逐字（空白归一后）出现在对应 evidence_id 的来源正文中",
+                "每条 evidence 与 conditions 引文都核对采集端 meta.repo 与目标仓库标准化标识，缺失或错仓只作线索、不为本仓能力背书",
                 "至少一条引文来自 readme/tree/release（方法题可含社媒帖）",
                 "每个必要条件都有对应的逐字条件引文；组合条件必须在同一句连续原文中同时证明概念与全部公开动作/限制短语（bulk、all ... at once 等通用批量表达仅在同一句内识别）",
                 "缺少必要条件证据的候选降为待核实，不能进入正式推荐或完整通过",
@@ -3597,6 +3665,8 @@ _CONDITION_REASON_TEXT = {
     "quote_not_found_in_source": "引文未能逐字定位到来源",
     "condition_quote_outside_current_capability": "引文来自未来/计划章节，不能证明当前能力",
     "condition_not_substantive_source": "条件引文不是 README/目录/发布说明等实现依据",
+    "condition_source_repo_missing": "条件引文缺少采集端来源仓库归属，不能为本仓能力背书",
+    "condition_source_repo_mismatch": "条件引文来源仓库与目标仓库不一致，只能作为线索",
     "requirement_not_supported_by_quote": "该引文不能证明此项条件（组合条件需在同一句同时覆盖）",
     "missing_requirement_evidence": "缺少此项条件的逐字原文依据",
 }
@@ -3769,8 +3839,26 @@ def render_discovery_report(*, plan, evidence_pack, validation, evaluation, repo
             suffix = f" `{_esc(eid)}`" if eid else ""
             reason = _CONDITION_REASON_TEXT.get(str(issue.get("reason") or ""), issue.get("reason"))
             lines.append(f"- {_esc(issue.get('repo'))} 条件「{_esc(req)}」{suffix}：{_esc(reason)}")
+    if validation.get("ownership_issues"):
+        lines.append("### 证据归属问题")
+        ownership_text = {"missing_source_repo": "证据缺少采集端来源仓库归属，未计入任何仓库的能力依据",
+                          "evidence_repo_mismatch": "证据来源仓库与目标仓库不一致，只作线索",
+                          "condition_source_repo_missing": "条件引文缺少采集端来源仓库归属，未计入本仓能力依据",
+                          "condition_source_repo_mismatch": "条件引文来源仓库与目标仓库不一致，只作线索"}
+        for issue in validation["ownership_issues"]:
+            label = ownership_text.get(str(issue.get("reason") or ""), str(issue.get("reason") or ""))
+            source = f"（来源 `{_esc(issue.get('source_repo'))}`）" if issue.get("source_repo") else ""
+            req = f" 条件「{_esc(issue.get('requirement'))}」" if issue.get("requirement") else ""
+            lines.append(f"- {_esc(issue.get('repo'))} `{_esc(issue.get('evidence_id'))}`{req}{source}：{_esc(label)}")
+    if validation.get("cross_repo_clues"):
+        lines.append("### 跨仓线索（不计入本仓能力依据）")
+        for clue in validation["cross_repo_clues"]:
+            req = f" 条件「{_esc(clue.get('requirement'))}」" if clue.get("requirement") else ""
+            lines.append(f"- 目标 `{_esc(clue.get('target_repo'))}`：来源 `{_esc(clue.get('source_repo'))}` 的 "
+                         f"`{_esc(clue.get('evidence_id'))}`{req}「{_esc(clue.get('quote'))}」")
     if (not needs and not insuff and not validation.get("citation_issues")
-            and not validation.get("requirement_issues")):
+            and not validation.get("requirement_issues")
+            and not validation.get("ownership_issues")):
         lines.append("- 无。")
     lines.append("")
 
