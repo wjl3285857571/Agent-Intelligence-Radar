@@ -3,7 +3,9 @@
 All notable changes to A.I.R (Agent Intelligence Radar) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] — 2027-01-02
+
+**AIR Research 专题调研上线：一句话检索、按需补搜、蒸馏、逐条原链与证据复核、宿主对话交付，并隔离公开检索词与私人背景。** 全部 1,855 项测试通过。真实 Muse VM 与未在隔离环境实测的平台能力仍标待验，不宣称套餐节省。
 
 ### Added
 
